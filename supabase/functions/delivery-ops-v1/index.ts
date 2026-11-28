@@ -668,7 +668,7 @@ async function adminDeliveryHistory(kind: string) {
   }
   if (kind !== "not_delivered") throw new ApiFailure("history_kind_invalid");
   const cases = await db.from("order_delivery_return_cases")
-    .select("id,order_id,attempt_number,status,failed_at,created_at,updated_at")
+    .select("id,order_id,attempt_number,status,failed_at,returned_at,closed_at")
     .order("failed_at", { ascending: false }).limit(500);
   if (cases.error) throw cases.error;
   const orders = await attachOrderWhatsappSource(await ordersByIds((cases.data || []).map((row: any) => row.order_id)));
