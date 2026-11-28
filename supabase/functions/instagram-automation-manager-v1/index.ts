@@ -1,11 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { Image } from "jsr:@matmen/imagescript@3.20.3";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_tFXHtH0HCXZepVtwgKElIg_DxS76Gu8";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const ADMIN_CODE = (Deno.env.get("DONA_ADMIN_CODE") || "").trim();
 const BUCKET = "daily-offer-status";
 const AUTOMATIONS = "da_instagram_automations_v1";
 const JOBS = "da_instagram_jobs_v1";
@@ -56,15 +56,6 @@ function json(req: Request, body: unknown, status = 200) {
       "Vary": "Origin",
     },
   });
-}
-function verifyAdminCode(supplied: string | null): "valid" | "invalid" | "not_configured" {
-  if (ADMIN_CODE.length < 13 || ADMIN_CODE.length > 128) return "not_configured";
-  if (typeof supplied !== "string" || supplied.length !== ADMIN_CODE.length) return "invalid";
-  let mismatch = 0;
-  for (let index = 0; index < ADMIN_CODE.length; index += 1) {
-    mismatch |= ADMIN_CODE.charCodeAt(index) ^ supplied.charCodeAt(index);
-  }
-  return mismatch === 0 ? "valid" : "invalid";
 }
 function decodeBase64Url(value: string): Uint8Array {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -1017,7 +1008,7 @@ Deno.serve(async (req: Request) => {
   }
   const origin = req.headers.get("origin") || "";
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(req, { ok: false, error: "origin_not_allowed" }, 403);
-  const auth = verifyAdminCode(req.headers.get("x-admin-code"));
+  const auth = (await verifyAdminRequest(req)).status;
   if (auth !== "valid") return json(req, { ok: false, error: auth === "not_configured" ? "admin_auth_not_configured" : "admin_code_invalid" }, auth === "not_configured" ? 503 : 401);
   if (action === "download_story") {
     try { return await downloadStoryDraft(req, input); }

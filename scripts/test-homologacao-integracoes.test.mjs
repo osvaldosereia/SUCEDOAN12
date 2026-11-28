@@ -32,7 +32,8 @@ const fixtureEnv = {
 };
 const edgeScripts = new Map();
 const adminCodeFile = new URL("../supabase/functions/_shared/admin-code-v1.ts", import.meta.url);
-const adminCode = stripTypeScriptTypes(readFileSync(adminCodeFile, "utf8")).replace(/^export /gm, "");
+const adminCode = stripTypeScriptTypes(readFileSync(adminCodeFile, "utf8")).replace(/^export /gm, "")
+  + '\nasync function verifyAdminRequest(req) { return { status: verifyAdminCode(req.headers.get("x-admin-code")) }; }';
 
 function edgeScript(service) {
   if (!edgeScripts.has(service)) {

@@ -1,11 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { Image } from "jsr:@matmen/imagescript@3.20.3";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const DONA_ADMIN_CODE = (Deno.env.get("DONA_ADMIN_CODE") || "").trim();
 const BUCKET = "daily-offer-status";
 const TABLE = "da_offer_status_images_v1";
 const MAX_IMAGE_BYTES = 100_000;
@@ -37,14 +37,6 @@ function secureEqual(left: string, right: string) {
   let mismatch = left.length ^ right.length;
   for (let i = 0; i < length; i++) mismatch |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
   return mismatch === 0;
-}
-
-function verifyAdminCode(supplied: string | null) {
-  if (DONA_ADMIN_CODE.length < 13 || DONA_ADMIN_CODE.length > 128) return "not_configured";
-  if (typeof supplied !== "string" || supplied.length !== DONA_ADMIN_CODE.length) return "invalid";
-  let mismatch = 0;
-  for (let i = 0; i < DONA_ADMIN_CODE.length; i++) mismatch |= DONA_ADMIN_CODE.charCodeAt(i) ^ supplied.charCodeAt(i);
-  return mismatch === 0 ? "valid" : "invalid";
 }
 
 function todayInCuiaba() {
@@ -408,7 +400,7 @@ Deno.serve(async (req: Request) => {
   const authorization = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const apiKey = req.headers.get("apikey") || "";
   const serviceAuthorized = secureEqual(authorization, SERVICE_ROLE_KEY) || secureEqual(apiKey, SERVICE_ROLE_KEY);
-  const adminStatus = verifyAdminCode(req.headers.get("x-admin-code"));
+  const adminStatus = (await verifyAdminRequest(req)).status;
   let cronAuthorized = false;
   if (!serviceAuthorized) {
     const token = req.headers.get("x-da-offer-cron-key") || "";

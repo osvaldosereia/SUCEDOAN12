@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
-import { verifyAdminCode } from "../_shared/admin-code-v1.ts";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -24,7 +24,7 @@ Deno.serve(async (req: Request) => {
   if(req.method!=="GET"&&req.method!=="POST")return respond(req,{ok:false,error:"method_not_allowed"},405);
   const origin=req.headers.get("origin")||"";
   if(origin&&!ORIGINS.has(origin))return respond(req,{ok:false,error:"origin_not_allowed"},403);
-  const authorization=verifyAdminCode(req.headers.get("x-admin-code"));
+  const authorization=(await verifyAdminRequest(req)).status;
   if(authorization!=="valid")return respond(req,{ok:false,error:authorization==="not_configured"?"admin_auth_not_configured":"admin_code_invalid"},authorization==="not_configured"?503:401);
   try {
     if(!SUPABASE_URL||!SERVICE_KEY)return respond(req,{ok:false,error:"server_config"},503);

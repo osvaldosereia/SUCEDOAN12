@@ -1,8 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const EXPECTED_ADMIN_CODE = (Deno.env.get("DONA_ADMIN_CODE") || "").trim();
 const ALLOWED_ORIGINS = new Set([
   "https://donaantonia.com.br",
   "https://www.donaantonia.com.br",
@@ -56,16 +56,6 @@ function validDateOnly(value: unknown) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
     ? text
     : "";
-}
-
-function verifyAdminCode(supplied: string | null) {
-  if (EXPECTED_ADMIN_CODE.length < 13 || EXPECTED_ADMIN_CODE.length > 128) return "not_configured";
-  if (typeof supplied !== "string" || supplied.length !== EXPECTED_ADMIN_CODE.length) return "invalid";
-  let mismatch = 0;
-  for (let index = 0; index < EXPECTED_ADMIN_CODE.length; index += 1) {
-    mismatch |= EXPECTED_ADMIN_CODE.charCodeAt(index) ^ supplied.charCodeAt(index);
-  }
-  return mismatch === 0 ? "valid" : "invalid";
 }
 
 function parseMoney(value: unknown) {
@@ -124,7 +114,7 @@ Deno.serve(async (req: Request) => {
     return errorResponse(req, "origin_not_allowed", "Origem não autorizada.", 403);
   }
 
-  const adminStatus = verifyAdminCode(req.headers.get("x-admin-code"));
+  const adminStatus = (await verifyAdminRequest(req)).status;
   if (adminStatus === "not_configured") {
     return errorResponse(req, "admin_auth_not_configured", "O código de acesso não está configurado.", 503);
   }
