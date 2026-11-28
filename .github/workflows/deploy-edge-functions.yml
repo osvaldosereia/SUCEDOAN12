@@ -107,12 +107,19 @@ jobs:
         env:
           SLUGS: ${{ steps.pick.outputs.slugs }}
         run: |
-          set -euo pipefail
+          # Uma função com problema não impede a publicação das outras; o fluxo falha no fim.
+          failed=""
           for slug in $SLUGS; do
             echo "::group::$slug"
-            npx --yes supabase@3.4.0 functions deploy "$slug" --use-api --remote="$SUPABASE_PROJECT_REF" --yes
+            if ! npx --yes supabase@3.4.0 functions deploy "$slug" --use-api --remote="$SUPABASE_PROJECT_REF" --yes; then
+              failed="$failed $slug"
+            fi
             echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Não foi possível publicar:$failed"
+            exit 1
+          fi
 
       - name: Conferir o que foi publicado
         if: steps.secret.outputs.ready == 'true' && steps.pick.outputs.slugs != ''
