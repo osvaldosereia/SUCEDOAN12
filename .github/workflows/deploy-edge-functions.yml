@@ -1,0 +1,122 @@
+name: Publicar Edge Functions
+
+# Publica no Supabase só as funções que mudaram na main, depois de rodar os testes.
+# Migrações do banco NÃO são aplicadas aqui.
+#
+# Antes de usar: crie o segredo SUPABASE_ACCESS_TOKEN (token sbp_...) em
+# Settings > Secrets and variables > Actions. Sem ele, o job de publicação só avisa e termina.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'Funções a publicar, separadas por espaço (vazio = as alteradas no último push)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-edge-functions
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ssbesxgaijknwsjbsbcz
+      BEFORE_SHA: ${{ github.event.before }}
+      INPUT_FUNCTIONS: ${{ inputs.functions }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Verificar o segredo do Supabase
+        id: secret
+        shell: bash
+        run: |
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::warning::O segredo SUPABASE_ACCESS_TOKEN não existe. Nada foi publicado."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Escolher as funções
+        id: pick
+        if: steps.secret.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_FUNCTIONS// /}" ]; then
+            slugs=""
+            for slug in $INPUT_FUNCTIONS; do
+              if ! [[ "$slug" =~ ^[a-z0-9-]+$ ]] || [ ! -d "supabase/functions/$slug" ]; then
+                echo "::error::Função desconhecida: $slug"
+                exit 1
+              fi
+              slugs="$slugs $slug"
+            done
+          else
+            base="$BEFORE_SHA"
+            if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base" 2>/dev/null || true
+            fi
+            if git cat-file -e "$base^{commit}" 2>/dev/null; then
+              slugs="$(node scripts/deploy/functions-to-deploy.mjs "$base" HEAD | tr '\n' ' ')"
+            else
+              echo "::warning::Commit anterior indisponível; usando só o último commit."
+              slugs="$(node scripts/deploy/functions-to-deploy.mjs HEAD~1 HEAD | tr '\n' ' ')"
+            fi
+          fi
+          echo "slugs=${slugs# }" >> "$GITHUB_OUTPUT"
+          echo "Funções a publicar: ${slugs:-nenhuma}"
+
+      - name: Publicar
+        if: steps.secret.outputs.ready == 'true' && steps.pick.outputs.slugs != ''
+        shell: bash
+        env:
+          SLUGS: ${{ steps.pick.outputs.slugs }}
+        run: |
+          set -euo pipefail
+          for slug in $SLUGS; do
+            echo "::group::$slug"
+            npx --yes supabase@3.4.0 functions deploy "$slug" --use-api --remote="$SUPABASE_PROJECT_REF" --yes
+            echo "::endgroup::"
+          done
+
+      - name: Conferir o que foi publicado
+        if: steps.secret.outputs.ready == 'true' && steps.pick.outputs.slugs != ''
+        shell: bash
+        env:
+          SLUGS: ${{ steps.pick.outputs.slugs }}
+        run: node scripts/deploy/verify-deployed.mjs $SLUGS
