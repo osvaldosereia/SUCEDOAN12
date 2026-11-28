@@ -13,7 +13,7 @@ Decisões do dono: **uma única pessoa (Osvaldo, papel `owner`, acesso total)**,
 | 2. Limite de tentativas | Feita e publicada: 10 erros do código em 15 minutos bloqueiam a origem. Tabela `admin_auth_failures_v1`, com limpeza diária. |
 | 3. Tela de login | Pronta neste pull request. **Só vale depois do merge na `main`**, porque o site publica a partir dela. |
 | 4. Papéis e auditoria | Papéis `owner` e `viewer` já são respeitados pela conferência. Registro de quem fez cada ação continua pendente. |
-| 5. Desligar o código | Pendente. Só deve ser feita depois de você entrar pela tela nova e confirmar que tudo funciona. |
+| 5. Desligar o código | **Feita em 28/11/2026.** O segredo `DONA_ADMIN_CODE` foi removido do Supabase depois que o dono entrou pelo login individual e as principais seções responderam normalmente. Para reativar em emergência, recrie o segredo `DONA_ADMIN_CODE` (13 a 128 caracteres) em Edge Functions, Secrets. O link "Entrar com código de acesso" ainda aparece na tela e leva a um aviso de acesso não configurado; sai na próxima limpeza de código. |
 
 ### Definir ou trocar a senha do Osvaldo
 
