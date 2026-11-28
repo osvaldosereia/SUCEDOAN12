@@ -1182,8 +1182,27 @@ async function customerAddressLookup(req:Request,input:any){
   if(verified.error)return verified;
   return {ok:true,found:true,customer:publicCheckoutCustomer(verified.customer)};
 }
+// No checkout, cadastro completo é nome + endereço utilizável; o documento não é exigido.
+function checkoutReady(customer:any){
+  if(!customer||typeof customer!=="object")return customer;
+  const a=customer.address||{};
+  const ok=Boolean(String(customer.display_name||"").trim()&&a.street&&a.number&&(a.neighborhood||a.district)&&a.city);
+  return {...customer,registration_complete:ok};
+}
+// Cliente identificado só pelo telefone (sem CPF), com o mesmo limite de tentativas da confirmação por documento.
+async function resolveCheckoutCustomerByPhone(req:Request,input:any){
+  const ph=phone(input?.phone);
+  if(!ph)return {error:"invalid_phone",status:400};
+  const gate=await allowCustomerAddressAttempts(req,ph);
+  if(gate.error)return gate;
+  const found=await lookupCustomer(ph);
+  if(found?.ambiguous)return {error:"ambiguous_phone",status:409};
+  if(!found?.found||!found?.customer?.id)return {error:"customer_not_found",status:404};
+  return {ok:true,phone:ph,customer:await loadCustomerForCheckout(found.customer.id)};
+}
 async function customerAddressAdd(req:Request,input:any){
-  const verified=await verifyCheckoutCustomerDocument(req,input);
+  const hasDocument=String(input?.document_last4||"").replace(/\D/g,"").length>0||String(input?.document||"").replace(/\D/g,"").length>0;
+  const verified=hasDocument?await verifyCheckoutCustomerDocument(req,input):await resolveCheckoutCustomerByPhone(req,input);
   if(verified.error)return verified;
   const ph=verified.phone;
   const customer=verified.customer;
@@ -1192,11 +1211,16 @@ async function customerAddressAdd(req:Request,input:any){
     neighborhood:txt(input?.neighborhood,120),city:txt(input?.city,100),state:"MT",
     postal_code:txt(input?.postal_code,12),reference:txt(input?.reference,220)
   };
-  const result=await db.rpc("ops3_storefront_customer_address_add_v1",{
-    p_customer_id:customer.id,p_phone:ph,
-    p_document_last4:verified.document_last4,
-    p_label:txt(input?.label,60)||"Outro endereço",p_address:address
-  });
+  const result=hasDocument
+    ?await db.rpc("ops3_storefront_customer_address_add_v1",{
+      p_customer_id:customer.id,p_phone:ph,
+      p_document_last4:verified.document_last4,
+      p_label:txt(input?.label,60)||"Outro endereço",p_address:address
+    })
+    :await db.rpc("ops3_storefront_customer_address_add_v2",{
+      p_customer_id:customer.id,p_phone:ph,
+      p_label:txt(input?.label,60)||"Outro endereço",p_address:address
+    });
   if(result.error)return {error:"address_save_unavailable",status:503};
   if(result.data?.ok!==true){
     const code=txt(result.data?.error,80)||"address_save_failed";
@@ -1205,7 +1229,7 @@ async function customerAddressAdd(req:Request,input:any){
   }
   const updatedCustomer=publicCheckoutCustomer(await loadCustomerForCheckout(customer.id));
   return {ok:true,created:result.data.created===true,address:result.data.address||null,
-    address_id:result.data.address?.id||null,customer:updatedCustomer};
+    address_id:result.data.address?.id||null,customer:checkoutReady(updatedCustomer)};
 }
 async function registerCustomer(req:Request,p:any){
   const ph=phone(p?.phone);if(!ph)return {error:"invalid_phone",status:400};
@@ -1216,24 +1240,28 @@ async function registerCustomer(req:Request,p:any){
   ]);
   if(a.error||b.error)return {error:"rate_limit_unavailable",status:503};if(a.data!==true||b.data!==true)return {error:"rate_limited",status:429};
   const document=txt(p?.document,30);
+  const documentDigits=document.replace(/\D/g,"");
   if(p?.source==="checkout"){
     const existingId=await customerIdByPhone(ph);
     if(existingId)return {error:"existing_customer_requires_verification",status:409};
-    const documentDigits=document.replace(/\D/g,"");
     if([11,14].includes(documentDigits.length)){
       const existingDocument=await db.rpc("ops2_site_admin_customer_by_document_v1",{p_document:documentDigits});
       if(existingDocument.error)return {error:"registration_unavailable",status:503};
       if(uid(existingDocument.data))return {error:"document_already_in_use",status:409};
     }
   }
-  const r=await db.rpc("ops3_storefront_customer_register_v1",{
-    p_phone:ph,p_name:txt(p?.name,180),p_document:document,p_street:txt(p?.street,180),p_number:txt(p?.number,40),
+  const registration={
+    p_phone:ph,p_name:txt(p?.name,180),p_street:txt(p?.street,180),p_number:txt(p?.number,40),
     p_neighborhood:txt(p?.neighborhood,120),p_city:txt(p?.city,100),p_complement:txt(p?.complement,180)||null,
     p_reference:txt(p?.reference,220)||null,p_postal_code:txt(p?.postal_code,12)||null,
     p_marketing_opt_in:typeof p?.marketing_opt_in==="boolean"?p.marketing_opt_in:null,
     p_source_key:p?.source==="checkout"?"site_checkout":"site_registration_page",
     p_address_label:txt(p?.label,60)||"Casa"
-  });
+  };
+  // Sem documento (checkout simples) usa a versão 2; com documento mantém o cadastro completo de antes.
+  const r=documentDigits
+    ?await db.rpc("ops3_storefront_customer_register_v1",{...registration,p_document:document})
+    :await db.rpc("ops3_storefront_customer_register_v2",registration);
   if(r.error)return {error:"registration_unavailable",status:503};
   if(r.data?.ok!==true){const e=txt(r.data?.error,100)||"registration_failed";return {error:e,status:["document_already_in_use","document_mismatch","identity_mismatch","existing_customer_requires_verification"].includes(e)?409:400};}
   let consentRecorded = false;
@@ -1257,7 +1285,7 @@ async function registerCustomer(req:Request,p:any){
     }
     consentRecorded = true;
   }
-  const customer=await loadCustomerForCheckout(r.data.customer_id);
+  const customer=checkoutReady(publicCheckoutCustomer(await loadCustomerForCheckout(r.data.customer_id)));
   return {ok:true,registration_complete:true,customer,consent_recorded:consentRecorded,bling_job_id:r.data.bling_job_id||null};
 }
 function kickWhatsappOrderOutbound(orderId:string){
