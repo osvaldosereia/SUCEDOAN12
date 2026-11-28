@@ -668,6 +668,19 @@
         }
         if (result.found === true) {
           checkoutPhone = normalized.phone;
+          // Servidor novo: já devolve o cliente com o endereço parcialmente oculto, sem pedir CPF.
+          if (customer && customer.requires_document_verification === false && Array.isArray(customer.addresses)) {
+            $("customer-document-verification").hidden = true;
+            $("customer-registration").hidden = true;
+            if (!customerHasCheckoutAddress(customer)) {
+              showRegistrationForm(customer, "add_address");
+              $("lookup-message").textContent = "Cadastro encontrado. Informe o endereço para este pedido.";
+              return;
+            }
+            setConfirmedCustomer(customer, normalized.phone);
+            $("lookup-message").textContent = "Cadastro encontrado. Escolha o endereço, a data e o pagamento.";
+            return;
+          }
           $("customer-document-verification").hidden = false;
           $("customer-document-last4").value = "";
           $("customer-document-verification-message").textContent = "";
@@ -992,7 +1005,7 @@
             payment_method: payment.value,
             expected_total_cents: expectedTotal,
             customer_details: {
-              name: customer.display_name || "",
+              name: customer.masked === true ? "" : customer.display_name || "",
               address_id: customer.address && customer.address.id || "",
               address: {
                 id: customer.address && customer.address.id || "",

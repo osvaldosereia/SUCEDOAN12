@@ -1085,6 +1085,18 @@ function publicCheckoutCustomer(customer:any){
     addresses,address:active||addresses[0]||null
   };
 }
+// Cliente reconhecido pelo telefone: só o necessário para escolher o endereço.
+// Primeiro nome, rua e bairro aparecem; número, complemento, CEP, referência e documento não.
+function maskedCheckoutCustomer(customer:any){
+  const pub=publicCheckoutCustomer(customer);
+  if(!pub)return null;
+  const mask=(a:any)=>a?{...a,number:a.number?"•••":"",complement:"",postal_code:"",reference:""}:null;
+  const addresses=pub.addresses.map(mask);
+  const active=pub.address?(addresses.find((a:any)=>a.id===pub.address.id)||mask(pub.address)):null;
+  const firstName=String(pub.display_name||"").trim().split(/\s+/)[0]||"";
+  const usable=addresses.some((a:any)=>a.street&&a.number&&a.neighborhood&&a.city);
+  return {display_name:firstName,phone:"",masked:true,registration_complete:Boolean(firstName&&usable),addresses,address:active};
+}
 async function publicCustomerLookup(req:Request,raw:any){
   const ph=phone(raw);
   const [phoneKey,ipKey]=await Promise.all([sha(ph||"invalid"),sha(ip(req)||"unknown")]);
@@ -1096,12 +1108,17 @@ async function publicCustomerLookup(req:Request,raw:any){
   if(phoneGate.data!==true||ipGate.data!==true)return {error:"rate_limited",status:429};
   const result=await lookupCustomer(raw);
   const found=result?.found===true&&Boolean(result?.customer);
-  return publicCustomerLookupResponse(found,result?.ambiguous===true);
+  let known:any=null;
+  if(found&&result?.ambiguous!==true&&result.customer?.id){
+    try{known=maskedCheckoutCustomer(await loadCustomerForCheckout(result.customer.id))}
+    catch(e){console.error("customer_lookup_profile",txt((e as any)?.message,160))}
+  }
+  return publicCustomerLookupResponse(found,result?.ambiguous===true,known);
 }
-function publicCustomerLookupResponse(found,ambiguous){
+function publicCustomerLookupResponse(found,ambiguous,known){
   const matched=found===true;
   return {ok:true,found:matched,ambiguous:ambiguous===true,
-    customer:matched?{requires_document_verification:true}:null};
+    customer:matched?{requires_document_verification:!known,...(known||{})}:null};
 }
 async function allowCustomerAddressAttempts(req:Request,ph:string){
   const [ipKey,phoneKey]=await Promise.all([sha(ip(req)||"unknown"),sha(ph)]);
