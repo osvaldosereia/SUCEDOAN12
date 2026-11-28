@@ -131,3 +131,8 @@ test("botão do WhatsApp só aparece depois de 3 falhas seguidas", () => {
   assert.match(src, /orderFailureCount < WHATSAPP_FALLBACK_AFTER_FAILURES/);
   assert.match(src, /if \(!conflictNames\.length\) orderFailureCount \+= 1;/);
 });
+
+test("pedido recusado grava só o código do motivo, sem atrapalhar a resposta", () => {
+  assert.match(edge, /from\("storefront_order_rejections_v1"\)\.insert\(\{error_code:/);
+  assert.doesNotMatch(edge, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*(phone|name|address)/i);
+});

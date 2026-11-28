@@ -1446,6 +1446,7 @@ async function submit(req:Request,p:any){
         ...(Number.isSafeInteger(actualTotal)&&actualTotal>=0&&actualTotal<=MAXIMUM_ORDER_CENTS?{actual_total_cents:actualTotal}:{})};
     }
     console.error("storefront_order_rejected",{error_code:e||"order_failed"});
+    try{await db.from("storefront_order_rejections_v1").insert({error_code:(e||"order_failed").slice(0,80)})}catch(_){/* o registro nunca pode atrapalhar a resposta ao cliente */}
     const stockConflictItems=STOCK_CONFLICT_CODES.has(e)?await stockConflictDetailsFromError(created.error,items):[];
     return {error:e||"order_failed",status:ORDER_CONFLICT_CODES.has(e)?409:400,minimum_order_cents:MINIMUM_ORDER_CENTS,stock_adjustment:stockAdjustment,adjusted_items:adjustedItems,stock_conflict_items:stockConflictItems.length?stockConflictItems:adjustedItems}
   }
