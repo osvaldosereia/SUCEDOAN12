@@ -8,77 +8,19 @@
   const REMEMBERED_ACCESS_KEY = "dona-antonia-admin-access-v1";
   const USER_SESSION_KEY = "dona-antonia-admin-user-session-v1";
   const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-  const SESSION_RENEW_MS = 12 * 60 * 60 * 1000;
   const REFRESH_MARGIN_MS = 60 * 1000;
   const USER_SESSION_MARKER = "user-session";
   const nativeFetch = window.fetch.bind(window);
   const $ = (id) => document.getElementById(id);
 
-  // ---------------------------------------------------------------------------
-  // Código de acesso (jeito antigo, mantido durante a transição)
-  // ---------------------------------------------------------------------------
-
-  function readRememberedAccess() {
-    try {
-      const raw = window.localStorage.getItem(REMEMBERED_ACCESS_KEY);
-      if (!raw) return null;
-      const saved = JSON.parse(raw);
-      const expiresAt = Number(saved && saved.expiresAt);
-      if (!saved || typeof saved.accessCode !== "string" || !saved.accessCode ||
-          !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-        window.localStorage.removeItem(REMEMBERED_ACCESS_KEY);
-        return null;
-      }
-      return { code: saved.accessCode, savedAt: Number(saved.savedAt) || 0 };
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function saveRememberedAccess(code) {
-    const now = Date.now();
-    try {
-      window.localStorage.setItem(REMEMBERED_ACCESS_KEY, JSON.stringify({
-        accessCode: code,
-        savedAt: now,
-        expiresAt: now + SESSION_TTL_MS,
-      }));
-      savedAt = now;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function clearRememberedAccess() {
-    try {
-      window.localStorage.removeItem(REMEMBERED_ACCESS_KEY);
-    } catch (_) {
-      // The current tab can still be signed out if browser storage is unavailable.
-    }
-  }
-
-  const rememberedAccess = readRememberedAccess();
-  let activeCode = rememberedAccess ? rememberedAccess.code : "";
-  let rememberAccess = Boolean(rememberedAccess);
-  let savedAt = rememberedAccess ? rememberedAccess.savedAt : 0;
-
-  async function verifyAccessCode(code) {
-    if (!supabaseUrl || !publishableKey) throw new Error("A configuração do admin está incompleta.");
-    const url = new URL(supabaseUrl + "/functions/v1/site-admin-v1");
-    url.searchParams.set("action", "admin_auth_check");
-    const response = await nativeFetch(url.toString(), {
-      headers: { apikey: publishableKey, "x-admin-code": code },
-      cache: "no-store",
-    });
-    const data = await response.json().catch(() => ({}));
-    if (data.error === "admin_auth_not_configured") {
-      throw new Error("O código de acesso ainda não foi configurado no servidor.");
-    }
-    if (response.status === 401 || data.error === "admin_code_invalid") {
-      throw new Error("Código de acesso inválido.");
-    }
-    if (!response.ok || data.ok === false) throw new Error("Não foi possível validar o código agora.");
+  // O código de acesso compartilhado foi desligado em 28/11/2026. Quem ainda tem o código salvo
+  // neste aparelho é avisado e precisa entrar com e-mail e senha.
+  let legacyCodeWasSaved = false;
+  try {
+    legacyCodeWasSaved = Boolean(window.localStorage.getItem(REMEMBERED_ACCESS_KEY));
+    window.localStorage.removeItem(REMEMBERED_ACCESS_KEY);
+  } catch (_) {
+    // Sem armazenamento, não há código salvo para remover.
   }
 
   // ---------------------------------------------------------------------------
@@ -228,13 +170,7 @@
   };
 
   window.DonaAdminAuth = {
-    getCode: () => {
-      if (session) return USER_SESSION_MARKER;
-      if (rememberAccess && activeCode && Date.now() - savedAt >= SESSION_RENEW_MS) {
-        rememberAccess = saveRememberedAccess(activeCode);
-      }
-      return activeCode;
-    },
+    getCode: () => (session ? USER_SESSION_MARKER : ""),
     isUserSession: () => Boolean(session),
     userEmail: () => (session ? session.email : ""),
   };
@@ -246,13 +182,6 @@
   function showApp() {
     $("admin-login").hidden = true;
     $("admin-app").hidden = false;
-  }
-
-  function showForm(which) {
-    $("admin-user-login-form").hidden = which !== "user";
-    $("admin-login-form").hidden = which !== "code";
-    const focusTarget = $(which === "user" ? "admin-email" : "admin-access-code");
-    if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
   }
 
   async function restoreUserSession() {
@@ -282,33 +211,6 @@
     }
   }
 
-  async function restoreRememberedAccess() {
-    if (!activeCode) return;
-    const button = $("admin-login-button");
-    const message = $("admin-login-message");
-    button.disabled = true;
-    button.textContent = "Restaurando…";
-    message.textContent = "Conferindo o acesso salvo…";
-    try {
-      await verifyAccessCode(activeCode);
-      saveRememberedAccess(activeCode);
-      showApp();
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : "";
-      if (errorMessage === "Código de acesso inválido.") {
-        activeCode = "";
-        rememberAccess = false;
-        clearRememberedAccess();
-        message.textContent = "O acesso salvo expirou. Digite o código novamente.";
-      } else {
-        message.textContent = "Não foi possível confirmar o acesso salvo. Confira a conexão e tente novamente.";
-      }
-    } finally {
-      button.disabled = false;
-      button.textContent = "Acessar admin";
-    }
-  }
-
   $("admin-user-login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const email = String($("admin-email").value || "").trim();
@@ -322,9 +224,6 @@
     try {
       const candidate = await passwordLogin(email, password, remember);
       await verifyUserToken(candidate.accessToken);
-      clearRememberedAccess();
-      activeCode = "";
-      rememberAccess = false;
       session = candidate;
       persistUserSession();
       $("admin-password").value = "";
@@ -340,51 +239,8 @@
     }
   });
 
-  $("admin-login-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const input = $("admin-access-code");
-    const button = $("admin-login-button");
-    const message = $("admin-login-message");
-    const rememberCheckbox = $("admin-remember-login");
-    const code = input.value;
-    const shouldRemember = Boolean(rememberCheckbox && rememberCheckbox.checked);
-    button.disabled = true;
-    button.textContent = "Validando…";
-    message.textContent = "";
-    activeCode = "";
-    rememberAccess = false;
-    try {
-      await verifyAccessCode(code);
-      activeCode = code;
-      rememberAccess = shouldRemember;
-      if (shouldRemember) {
-        if (!saveRememberedAccess(code)) {
-          rememberAccess = false;
-          rememberCheckbox.checked = false;
-        }
-      } else {
-        clearRememberedAccess();
-      }
-      input.value = "";
-      showApp();
-    } catch (error) {
-      message.textContent = error instanceof Error ? error.message : "Não foi possível validar o código agora.";
-      input.focus();
-      input.select();
-    } finally {
-      button.disabled = false;
-      button.textContent = "Acessar admin";
-    }
-  });
-
-  $("admin-use-code").addEventListener("click", () => showForm("code"));
-  $("admin-use-password").addEventListener("click", () => showForm("user"));
-
   $("admin-logout").addEventListener("click", async () => {
     const token = session ? session.accessToken : "";
-    activeCode = "";
-    rememberAccess = false;
-    clearRememberedAccess();
     clearUserSession();
     if (token) {
       try {
@@ -401,8 +257,8 @@
 
   if (session) {
     restoreUserSession();
-  } else if (activeCode) {
-    showForm("code");
-    restoreRememberedAccess();
+  } else if (legacyCodeWasSaved) {
+    $("admin-user-login-message").textContent =
+      "O acesso por código foi encerrado. Entre com seu e-mail e senha.";
   }
 })();

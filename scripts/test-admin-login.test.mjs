@@ -6,7 +6,6 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("../site/admin/admin-auth.js", import.meta.url), "utf8");
 const BASE = "https://fixture.supabase.test";
 const FUNCTION_URL = BASE + "/functions/v1/site-admin-v1?action=baskets";
-const LEGACY_CODE = "codigo-antigo-valido-123";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -19,7 +18,7 @@ function load({ stored = {}, allowUser = true } = {}) {
   const el = (id) => {
     if (!elements.has(id)) {
       elements.set(id, {
-        id, hidden: id === "admin-app" || id === "admin-login-form", value: "", checked: true, disabled: false,
+        id, hidden: id === "admin-app", value: "", checked: true, disabled: false,
         textContent: "", handlers: {},
         addEventListener(type, handler) { this.handlers[type] = handler; },
         focus() {}, select() {},
@@ -44,8 +43,6 @@ function load({ stored = {}, allowUser = true } = {}) {
     if (url.includes("/auth/v1/logout")) return new Response(null, { status: 204 });
     if (url.includes("action=admin_auth_check")) {
       const auth = headers.get("authorization") || "";
-      const code = headers.get("x-admin-code");
-      if (code) return code === LEGACY_CODE ? json({ ok: true }) : json({ ok: false, error: "admin_code_invalid" }, 401);
       return auth.startsWith("Bearer tok-") && state.allowUser ? json({ ok: true }) : json({ ok: false }, 401);
     }
     return json({ ok: true });
@@ -159,25 +156,14 @@ test("sair apaga a sessão, avisa o servidor e recarrega a página", async () =>
   assert.equal(env.state.reloads, 1);
 });
 
-test("o código de acesso antigo continua funcionando pelo link da tela", async () => {
-  const env = load();
-  env.el("admin-use-code").handlers.click();
-  assert.equal(env.el("admin-login-form").hidden, false);
-  assert.equal(env.el("admin-user-login-form").hidden, true);
-
-  env.el("admin-access-code").value = LEGACY_CODE;
-  await submit(env.el("admin-login-form"));
-  assert.equal(env.el("admin-app").hidden, false);
-  assert.equal(env.window.DonaAdminAuth.getCode(), LEGACY_CODE);
-
-  await env.window.fetch(FUNCTION_URL, { headers: { "x-admin-code": LEGACY_CODE } });
-  assert.equal(env.state.calls.at(-1).headers.get("x-admin-code"), LEGACY_CODE);
+test("aba com o código antigo salvo recebe o aviso e o código é apagado do aparelho", async () => {
+  const env = load({ stored: { "dona-antonia-admin-access-v1": JSON.stringify({ accessCode: "codigo-antigo", expiresAt: Date.now() + 1e9 }) } });
+  assert.equal(env.storage.has("dona-antonia-admin-access-v1"), false);
+  assert.equal(env.el("admin-user-login-message").textContent, "O acesso por código foi encerrado. Entre com seu e-mail e senha.");
+  assert.equal(env.el("admin-app").hidden, true);
+  assert.equal(env.window.DonaAdminAuth.getCode(), "");
 });
 
-test("código antigo errado mostra o aviso", async () => {
-  const env = load();
-  env.el("admin-access-code").value = "errado-errado-12345";
-  await submit(env.el("admin-login-form"));
-  assert.equal(env.el("admin-login-message").textContent, "Código de acesso inválido.");
-  assert.equal(env.el("admin-app").hidden, true);
+test("sem login individual, getCode devolve vazio", () => {
+  assert.equal(load().window.DonaAdminAuth.getCode(), "");
 });
