@@ -35,6 +35,50 @@
       const fourth = address.reference ? "Referência: " + address.reference : "";
       return [first, second, third, fourth].filter(Boolean);
     }
+
+    // Número de WhatsApp da loja usado quando o envio do pedido pelo site não dá certo.
+    const STORE_WHATSAPP_NUMBER = "5565998150975";
+
+    // Monta o link do WhatsApp com o pedido já escrito, para o cliente concluir mesmo se o site falhar.
+    function orderWhatsappFallbackUrl() {
+      const data = state.baskets.get(state.cartKey);
+      if (!data) return "";
+      const entries = orderReviewEntries(data).filter((entry) => entry.quantity > 0);
+      if (!entries.length) return "";
+      const customer = state.customer || {};
+      const payment = document.querySelector('input[name="payment"]:checked');
+      const dateSelect = $("delivery-date");
+      const dateOption = dateSelect && dateSelect.selectedOptions && dateSelect.selectedOptions[0];
+      const dateLabel = dateOption && dateSelect.value ? String(dateOption.textContent || "").trim() : "";
+      const paymentLabel = payment && payment.closest && payment.closest("label")
+        ? String(payment.closest("label").textContent || "").replace(/\s+/g, " ").trim() : "";
+      const kind = data.customOrder === true
+        ? "Pedido personalizado"
+        : String(data.basket && data.basket.name || data.summary && data.summary.name || "Cesta");
+      const lines = ["Olá! Tentei fazer meu pedido pelo site e não consegui concluir. Segue o pedido:", "", kind + ":"]
+        .concat(entries.map((entry) => "• " + entry.quantity + "x " + entry.name));
+      lines.push("", "Total: " + money(orderReviewTotalCents(data)));
+      if (dateLabel) lines.push("Entrega: " + dateLabel);
+      if (paymentLabel) lines.push("Pagamento: " + paymentLabel);
+      const identity = [customer.display_name, customer.phone].filter(Boolean).join(" · ");
+      if (identity) lines.push("", "Cliente: " + identity);
+      const address = addressLines(customer.address);
+      if (address.length) lines.push("Endereço: " + address.join(" · "));
+      return "https://wa.me/" + STORE_WHATSAPP_NUMBER + "?text=" + encodeURIComponent(lines.join("\n").slice(0, 1800));
+    }
+
+    function showOrderWhatsappFallback() {
+      const link = $("order-whatsapp-fallback");
+      if (!link) return;
+      const url = orderWhatsappFallbackUrl();
+      link.hidden = !url;
+      if (url) link.href = url;
+    }
+
+    function hideOrderWhatsappFallback() {
+      const link = $("order-whatsapp-fallback");
+      if (link) link.hidden = true;
+    }
   
 
     let lookupSequence = 0;
@@ -995,6 +1039,7 @@
       updateConfirmOrderAvailability();
       button.textContent = "Registrando…";
       setOrderSubmitMessage("", "");
+      hideOrderWhatsappFallback();
       renderStockConflictItems([]);
       try {
         const result = await request("submit_order", {
@@ -1144,6 +1189,7 @@
               ? "O estoque de um produto mudou. Seu carrinho foi mantido; confira os itens e tente novamente."
               : "Não recebemos a confirmação. O pedido pode ter sido registrado; antes de tentar novamente, fale com a loja pelo WhatsApp para evitar um pedido duplicado.");
         setOrderSubmitMessage(message, conflictNames.length ? "error" : (messages[reason] ? "error" : "warning"));
+        showOrderWhatsappFallback();
         toast(message);
       } finally {
         state.submittingOrder = false;
@@ -1277,7 +1323,7 @@
       updateSidebarCheckoutCount();
     }
 
-    return { init, loadDeliveryOptions, lookupCustomer, confirmOrder, refreshBasketStock, startCustomOrder, updateSidebarCheckoutCount };
+    return { init, loadDeliveryOptions, lookupCustomer, confirmOrder, refreshBasketStock, startCustomOrder, updateSidebarCheckoutCount, orderWhatsappFallbackUrl };
   }
 
   window.DonaStorefrontCheckout = { create, migrateSavedCartSnapshot };

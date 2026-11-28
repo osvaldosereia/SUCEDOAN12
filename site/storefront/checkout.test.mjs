@@ -111,3 +111,46 @@ test("confirmed version 2 baskets remain in the cart during migration", async ()
   assert.equal(migrated.items.length, 1);
   assert.equal(migrated.legacy_basket_preview, undefined);
 });
+
+test("quando o envio do pedido falha, o cliente pode mandar o pedido pronto pelo WhatsApp da loja", async () => {
+  const source = await readFile(new URL("./checkout.js", import.meta.url), "utf8");
+  const window = {};
+  const payment = { value: "pix", closest: () => ({ textContent: "  Pix  " }) };
+  const document = { querySelector: (selector) => (selector.includes("payment") ? payment : null) };
+  runInNewContext(source, { window, document, Map, Set, Number, String, Math, Array, Object, URL, Date, RegExp, encodeURIComponent });
+  const basketData = {
+    basket: { name: "Cesta Grande" },
+    items: [{ position_id: "rice", quantity: 4, selected_options: [{ product_id: "rice", quantity: 4, name: "Arroz" }] }],
+    totalCents: 40742,
+    extraSelections: new Map([["sugar", { id: "sugar", quantity: 3, name: "Açúcar" }]]),
+    orderable: true,
+  };
+  const state = {
+    activeKey: "grande", cartKey: "grande", baskets: new Map([["grande", basketData]]),
+    homeExtraSelections: new Map(),
+    customer: { display_name: "Maria", phone: "+5565999990000",
+      address: { street: "Rua A", number: "10", neighborhood: "Centro", city: "Cuiabá" } },
+  };
+  const elements = { "delivery-date": { value: "2026-12-01", selectedOptions: [{ textContent: "Segunda, 01/12" }] } };
+  const api = window.DonaStorefrontCheckout.create({
+    state, $: (id) => elements[id] || { textContent: "", hidden: false }, esc: String, phoneDigits: String,
+    money: (cents) => "R$ " + (cents / 100).toFixed(2), toast() {}, request: async () => ({}), whatsappNumber: String,
+    quantityOf: (item) => item.quantity, closeSheet() {}, showSheet() {}, changeBasketItemQuantity() {},
+    attachHomeSelections() {}, onHomeExtraQuantityChanged() {}, onCustomOrderSubmitted() {}, onCartCleared() {}, onOrderSubmitted() {},
+  });
+
+  const url = new URL(api.orderWhatsappFallbackUrl());
+  assert.equal(url.origin + url.pathname, "https://wa.me/5565998150975");
+  const text = url.searchParams.get("text");
+  assert.match(text, /Cesta Grande/);
+  assert.match(text, /4x Arroz/);
+  assert.match(text, /3x Açúcar/);
+  assert.match(text, /Total: R\$ \d+\.\d{2}/);
+  assert.match(text, /Entrega: Segunda, 01\/12/);
+  assert.match(text, /Pagamento: Pix/);
+  assert.match(text, /Cliente: Maria · \+5565999990000/);
+  assert.match(text, /Endereço: Rua A, 10 · Centro · Cuiabá/);
+
+  state.baskets.clear();
+  assert.equal(api.orderWhatsappFallbackUrl(), "", "sem carrinho não há o que enviar");
+});
