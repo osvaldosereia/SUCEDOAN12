@@ -60,7 +60,8 @@
       lines.push("", "Total: " + money(orderReviewTotalCents(data)));
       if (dateLabel) lines.push("Entrega: " + dateLabel);
       if (paymentLabel) lines.push("Pagamento: " + paymentLabel);
-      const identity = [customer.display_name, customer.phone].filter(Boolean).join(" · ");
+      const typedPhone = $("customer-phone") && String($("customer-phone").value || "").trim();
+      const identity = [customer.display_name, customer.phone || typedPhone].filter(Boolean).join(" · ");
       if (identity) lines.push("", "Cliente: " + identity);
       const address = addressLines(customer.address);
       if (address.length) lines.push("Endereço: " + address.join(" · "));
