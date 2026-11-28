@@ -238,6 +238,8 @@
 .admin-login-card .form-message { min-height: 1.25em; }
 .admin-logout { border: 0; background: transparent; color: var(--brand); font: inherit; cursor: pointer; }
 #admin-app[hidden], #admin-login[hidden] { display: none !important; }
+.admin-login-card[hidden] { display: none !important; }
+.admin-login-card .admin-link-button { padding: 0; border: 0; background: none; color: var(--brand); font: inherit; font-size: .88rem; text-align: left; text-decoration: underline; cursor: pointer; }
 @media (max-width: 480px) { .admin-login-main { padding: 24px 14px; } .admin-login-card { padding: 20px; } }
 
 

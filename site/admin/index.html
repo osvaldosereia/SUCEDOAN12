@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title>Admin · Dona Antônia</title>
   <link rel="stylesheet" href="../styles.css?v=5">
-  <link rel="stylesheet" href="admin.css?v=60">
+  <link rel="stylesheet" href="admin.css?v=61">
   <link rel="stylesheet" href="daily-offers-admin.css?v=4">
   <link rel="stylesheet" href="instagram-admin.css?v=3">
   <link rel="stylesheet" href="taxonomy-admin.css?v=1">
@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="../ean-camera.css?v=2">
   <script src="../config.js?v=3"></script>
   <script src="../ean-camera.js?v=2" defer></script>
-  <script src="admin-auth.js?v=3" defer></script>
+  <script src="admin-auth.js?v=4" defer></script>
   <script src="catalog-admin.js?v=22" defer></script>
   <script src="daily-offers-admin.js?v=5" defer></script>
   <script src="instagram-admin.js?v=3" defer></script>
@@ -46,7 +46,22 @@
 </head>
 <body class="admin-page">
   <main id="admin-login" class="admin-login-main">
-    <form id="admin-login-form" class="admin-login-card">
+    <form id="admin-user-login-form" class="admin-login-card">
+      <p class="eyebrow">Área restrita</p>
+      <h1>Administração</h1>
+      <p>Entre com seu e-mail e senha.</p>
+      <label for="admin-email">E-mail</label>
+      <input id="admin-email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" required>
+      <label for="admin-password">Senha</label>
+      <input id="admin-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+      <label class="admin-remember-login" for="admin-user-remember"><input id="admin-user-remember" type="checkbox" checked><span>Manter conectado por até 30 dias neste aparelho</span></label>
+      <p class="admin-remember-note">O prazo se renova quando você usa o admin. Use apenas em aparelho confiável.</p>
+      <button id="admin-user-login-button" class="button button-primary button-wide" type="submit">Entrar</button>
+      <p id="admin-user-login-message" class="form-message" role="status" aria-live="polite"></p>
+      <button id="admin-use-code" class="admin-link admin-link-button" type="button">Entrar com código de acesso</button>
+      <a class="admin-link" href="../">Voltar à loja</a>
+    </form>
+    <form id="admin-login-form" class="admin-login-card" hidden>
       <p class="eyebrow">Área restrita</p>
       <h1>Administração</h1>
       <p>Digite o código de acesso para continuar.</p>
@@ -56,6 +71,7 @@
       <p class="admin-remember-note">O prazo se renova quando você usa o admin. Use apenas em aparelho confiável.</p>
       <button id="admin-login-button" class="button button-primary button-wide" type="submit">Acessar admin</button>
       <p id="admin-login-message" class="form-message" role="status" aria-live="polite"></p>
+      <button id="admin-use-password" class="admin-link admin-link-button" type="button">Entrar com e-mail e senha</button>
       <a class="admin-link" href="../">Voltar à loja</a>
     </form>
   </main>

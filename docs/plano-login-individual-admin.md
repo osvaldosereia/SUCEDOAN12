@@ -1,6 +1,34 @@
 # Plano: login individual no Admin
 
-Estado em 28/11/2026. Este documento é só o desenho; nada foi alterado.
+Atualizado em 28/11/2026.
+
+## Andamento
+
+Decisões do dono: **uma única pessoa (Osvaldo, papel `owner`, acesso total)**, sem verificação em duas etapas, sem convite por e-mail e com a senha definida por ele.
+
+| Etapa | Situação |
+|---|---|
+| 0. Uma só conferência | Feita e publicada: `_shared/admin-access-v1.ts` substituiu 7 cópias em 10 funções. |
+| 1. Aceitar login individual | Feita e publicada. As 3 funções que já aceitavam o token (`admin-whatsapp-templates-v1`, `product-image-openai-v1`, `admin-marketing-campaign-report-v1`) não precisaram mudar. |
+| 2. Limite de tentativas | Feita e publicada: 10 erros do código em 15 minutos bloqueiam a origem. Tabela `admin_auth_failures_v1`, com limpeza diária. |
+| 3. Tela de login | Pronta neste pull request. **Só vale depois do merge na `main`**, porque o site publica a partir dela. |
+| 4. Papéis e auditoria | Papéis `owner` e `viewer` já são respeitados pela conferência. Registro de quem fez cada ação continua pendente. |
+| 5. Desligar o código | Pendente. Só deve ser feita depois de você entrar pela tela nova e confirmar que tudo funciona. |
+
+### Definir ou trocar a senha do Osvaldo
+
+O usuário `junior.sereia@hotmail.com` já existe e já tem senha. Se não lembrar dela, defina uma nova no **SQL Editor** do painel do Supabase (a senha nunca passa pelo chat). Troque `NOVA_SENHA_AQUI` por uma senha de **12 ou mais caracteres**:
+
+```sql
+update auth.users
+set encrypted_password = extensions.crypt('NOVA_SENHA_AQUI', extensions.gen_salt('bf')),
+    updated_at = now()
+where email = 'junior.sereia@hotmail.com';
+```
+
+Depois de rodar, apague essa consulta do histórico do SQL Editor, para a senha não ficar salva ali.
+
+## Desenho original (28/11/2026)
 
 ## Como é hoje
 
