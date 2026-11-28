@@ -1,6 +1,6 @@
 # Revisão de segurança do banco e do login (28/11/2026)
 
-Revisão só de leitura do projeto `ssbesxgaijknwsjbsbcz`. **Nada abaixo foi aplicado na produção.** O SQL da seção "Mudanças propostas" está aqui para revisão.
+Revisão do projeto `ssbesxgaijknwsjbsbcz`. A análise foi só de leitura. Depois dela foram aplicados, com autorização do dono, os itens 1, 2, 5 e 6 da tabela (cadastro público fechado, privilégios removidos, endereço do Auth e senha mínima), conforme a seção "Aplicado em 28/11/2026". Os demais seguem como proposta.
 
 ## Conclusão
 
@@ -44,3 +44,14 @@ alter default privileges in schema public revoke truncate, trigger, references o
 2. Fazer as Edge Functions de administração aceitarem o token do usuário em vez do código compartilhado, conferindo o papel em `admin_users`.
 3. Manter o código compartilhado funcionando durante a transição, com limite de tentativas, e removê-lo no fim.
 4. Registrar quem fez cada ação sensível (preço, estoque, cliente).
+
+## Aplicado em 28/11/2026
+
+| Item | O que foi feito | Valor anterior (para desfazer) |
+|---|---|---|
+| 1 | Cadastro público de contas desativado (`disable_signup = true`) | `false` |
+| 2 | `TRUNCATE`, `TRIGGER` e `REFERENCES` revogados de `anon` e `authenticated` (migração `20261128213650_revoke_unused_table_privileges_v1`) | 30 tabelas com os 3 privilégios |
+| 5 | Senha mínima do Auth em 12 caracteres | 6 |
+| 6 | `site_url` do Auth em `https://donaantonia.com.br` | `http://localhost:3000` |
+
+Conferido depois: as configurações foram lidas de volta, a migração está registrada e a loja, o Admin e o WhatsApp seguem respondendo normalmente.
