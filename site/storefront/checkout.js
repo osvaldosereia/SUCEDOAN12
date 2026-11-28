@@ -138,8 +138,8 @@
       $("customer-document-verification").hidden = true;
       $("customer-document-last4").value = "";
       $("customer-document-verification-message").textContent = "";
-      $("customer-document-field").hidden = false;
-      $("customer-document").required = true;
+      $("customer-document-field").hidden = true;
+      $("customer-document").required = false;
       $("customer-document-note").hidden = true;
       $("payment-options").disabled = true;
       clearPaymentSelection();
@@ -176,8 +176,8 @@
 
       $("customer-name-field").hidden = existingAddressMode;
       $("customer-name").required = !existingAddressMode;
-      $("customer-document-field").hidden = existingAddressMode;
-      $("customer-document").required = !existingAddressMode;
+      $("customer-document-field").hidden = true;
+      $("customer-document").required = false;
       $("customer-document").value = "";
       $("customer-document-note").hidden = true;
       $("customer-marketing-consent").hidden = existingAddressMode;

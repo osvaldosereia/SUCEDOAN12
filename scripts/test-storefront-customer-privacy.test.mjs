@@ -88,3 +88,39 @@ test("o checkout público usa o cliente mascarado e não manda o primeiro nome c
     assert.match(page, /id="customer-document-verification"/, "a tela de confirmação segue disponível como reserva");
   }
 });
+
+test("sem CPF, cadastro e novo endereço usam as funções v2 e o cadastro é completo com nome e endereço", () => {
+  const helpers = edge.split("\n").filter((line) => /^const (txt|uid)=/.test(line)).join("\n");
+  const start = edge.indexOf("function checkoutReady(");
+  const end = edge.indexOf("// Cliente identificado só pelo telefone", start);
+  const context = {};
+  runInNewContext(stripTypeScriptTypes(helpers + "\n" + edge.slice(start, end) + "\nglobalThis.checkoutReady = checkoutReady;"), context);
+  const base = { display_name: "Maria", registration_complete: false,
+    address: { street: "Rua A", number: "10", neighborhood: "Centro", city: "Cuiabá" } };
+  assert.equal(context.checkoutReady(base).registration_complete, true);
+  assert.equal(context.checkoutReady({ ...base, address: { street: "Rua A" } }).registration_complete, false);
+  assert.equal(context.checkoutReady({ ...base, display_name: "" }).registration_complete, false);
+
+  const addressAdd = edge.slice(edge.indexOf("async function customerAddressAdd("), edge.indexOf("async function registerCustomer("));
+  assert.match(addressAdd, /ops3_storefront_customer_address_add_v2/);
+  assert.match(addressAdd, /resolveCheckoutCustomerByPhone\(req,input\)/);
+  assert.match(addressAdd, /ops3_storefront_customer_address_add_v1/, "com documento segue o fluxo antigo");
+  const register = edge.slice(edge.indexOf("async function registerCustomer("), edge.indexOf("function kickWhatsappOrderOutbound("));
+  assert.match(register, /documentDigits\s*\?await db\.rpc\("ops3_storefront_customer_register_v1"/);
+  assert.match(register, /ops3_storefront_customer_register_v2/);
+});
+
+test("o formulário do checkout não mostra nem exige CPF", () => {
+  assert.doesNotMatch(checkout, /customer-document"\)\.required = true/);
+  assert.doesNotMatch(checkout, /customer-document-field"\)\.hidden = false/);
+  assert.match(checkout, /customer-document-field"\)\.hidden = true/);
+});
+
+test("as funções v2 do banco só podem ser executadas pelo servidor (service_role)", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/20261128230000_storefront_customer_without_document_v2.sql", import.meta.url), "utf8");
+  for (const name of ["ops3_storefront_customer_register_v2", "ops3_storefront_customer_address_add_v2"]) {
+    assert.match(sql, new RegExp("revoke all on function public\\." + name + "\\([^)]*\\) from public, anon, authenticated"));
+    assert.match(sql, new RegExp("grant execute on function public\\." + name + "\\([^)]*\\) to service_role"));
+  }
+  assert.doesNotMatch(sql, /cpf_cnpj\s*=/i, "não grava documento");
+});
