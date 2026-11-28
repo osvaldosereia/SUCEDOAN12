@@ -68,9 +68,17 @@
       return "https://wa.me/" + STORE_WHATSAPP_NUMBER + "?text=" + encodeURIComponent(lines.join("\n").slice(0, 1800));
     }
 
+    // O botão do WhatsApp é a última saída: só aparece depois de várias tentativas que falharam.
+    const WHATSAPP_FALLBACK_AFTER_FAILURES = 3;
+    let orderFailureCount = 0;
+
     function showOrderWhatsappFallback() {
       const link = $("order-whatsapp-fallback");
       if (!link) return;
+      if (orderFailureCount < WHATSAPP_FALLBACK_AFTER_FAILURES) {
+        link.hidden = true;
+        return;
+      }
       const url = orderWhatsappFallbackUrl();
       link.hidden = !url;
       if (url) link.href = url;
@@ -1190,6 +1198,7 @@
               ? "O estoque de um produto mudou. Seu carrinho foi mantido; confira os itens e tente novamente."
               : "Não recebemos a confirmação. O pedido pode ter sido registrado; antes de tentar novamente, fale com a loja pelo WhatsApp para evitar um pedido duplicado.");
         setOrderSubmitMessage(message, conflictNames.length ? "error" : (messages[reason] ? "error" : "warning"));
+        if (!conflictNames.length) orderFailureCount += 1;
         showOrderWhatsappFallback();
         toast(message);
       } finally {

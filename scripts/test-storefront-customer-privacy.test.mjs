@@ -124,3 +124,10 @@ test("as funções v2 do banco só podem ser executadas pelo servidor (service_r
   }
   assert.doesNotMatch(sql, /cpf_cnpj\s*=/i, "não grava documento");
 });
+
+test("botão do WhatsApp só aparece depois de 3 falhas seguidas", () => {
+  const src = readFileSync(new URL("../site/storefront/checkout.js", import.meta.url), "utf8");
+  assert.match(src, /WHATSAPP_FALLBACK_AFTER_FAILURES = 3/);
+  assert.match(src, /orderFailureCount < WHATSAPP_FALLBACK_AFTER_FAILURES/);
+  assert.match(src, /if \(!conflictNames\.length\) orderFailureCount \+= 1;/);
+});
