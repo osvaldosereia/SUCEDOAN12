@@ -117,7 +117,7 @@ test("o formulário do checkout não mostra nem exige CPF", () => {
 });
 
 test("as funções v2 do banco só podem ser executadas pelo servidor (service_role)", () => {
-  const sql = readFileSync(new URL("../supabase/migrations/20261128230000_storefront_customer_without_document_v2.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../supabase/migrations/20261128230118_storefront_customer_without_document_v2.sql", import.meta.url), "utf8");
   for (const name of ["ops3_storefront_customer_register_v2", "ops3_storefront_customer_address_add_v2"]) {
     assert.match(sql, new RegExp("revoke all on function public\\." + name + "\\([^)]*\\) from public, anon, authenticated"));
     assert.match(sql, new RegExp("grant execute on function public\\." + name + "\\([^)]*\\) to service_role"));
