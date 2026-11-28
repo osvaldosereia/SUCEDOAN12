@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
-import { verifyAdminCode } from "../_shared/admin-code-v1.ts";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { sendTextViaMeta, sendMediaViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMediaContent, uploadMetaMedia, fetchMetaMediaInfo, fetchMetaMediaResponse, MetaMediaError } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
@@ -5455,7 +5455,7 @@ Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY) return json(req, { ok: false, error: "server_config" }, 500);
   const origin = req.headers.get("origin") || "";
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(req, { ok: false, error: "origin_not_allowed" }, 403);
-  const adminCodeStatus = verifyAdminCode(req.headers.get("x-admin-code"));
+  const adminCodeStatus = (await verifyAdminRequest(req)).status;
   if (adminCodeStatus === "not_configured") return json(req, { ok: false, error: "admin_auth_not_configured" }, 503);
   if (adminCodeStatus !== "valid") return json(req, { ok: false, error: "admin_code_invalid" }, 401);
 

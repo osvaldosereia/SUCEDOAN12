@@ -1,34 +1,95 @@
 project_id = "ssbesxgaijknwsjbsbcz"
 
-[functions.delivery-ops-v1]
-verify_jwt = false
-
-[functions.site-card-admin-v1]
-verify_jwt = false
+# verify_jwt precisa refletir a produção. Sem esta entrada, o deploy pelo CLI usa true
+# e derruba webhooks e endpoints públicos. O teste scripts/test-functions-config.test.mjs
+# exige uma entrada para cada pasta em supabase/functions/.
 
 [functions.admin-basket-guided-v1]
 verify_jwt = true
 
-[functions.admin-store-baskets-v1]
-verify_jwt = true
-
-[functions.basket-lot-image-v1]
+[functions.admin-marketing-campaign-report-v1]
 verify_jwt = false
-
-[functions.admin-marketing-strategy-v1]
-verify_jwt = true
 
 [functions.admin-marketing-strategy-campaign-v1]
 verify_jwt = true
 
+[functions.admin-marketing-strategy-v1]
+verify_jwt = true
+
+[functions.admin-orders-v1]
+verify_jwt = false
+
+[functions.admin-products-live-v1]
+verify_jwt = false
+
+[functions.admin-service-intelligence-v1]
+verify_jwt = false
+
+[functions.admin-store-baskets-v1]
+verify_jwt = true
+
+[functions.admin-whatsapp-templates-v1]
+verify_jwt = false
+
+[functions.basket-lot-image-v1]
+verify_jwt = false
+
 [functions.daily-offer-status-images-v1]
 verify_jwt = false
 
-[functions.publish-daily-offer-instagram-stories-v1]
+[functions.delivery-ops-v1]
 verify_jwt = false
 
 [functions.instagram-automation-manager-v1]
 verify_jwt = false
 
+[functions.order-customer-actions-v1]
+verify_jwt = false
+
+[functions.order-public-view-v1]
+verify_jwt = false
+
+[functions.order-separation-notify-v1]
+verify_jwt = false
+
+[functions.product-image-openai-v1]
+verify_jwt = false
+
+[functions.publish-daily-offer-instagram-stories-v1]
+verify_jwt = false
+
+[functions.site-admin-v1]
+verify_jwt = false
+
+[functions.site-card-admin-v1]
+verify_jwt = false
+
 [functions.site-maintenance-v1]
+verify_jwt = false
+
+[functions.site-order-message-admin-v1]
+verify_jwt = false
+
+[functions.site-order-separation-message-admin-v1]
+verify_jwt = false
+
+[functions.site-product-taxonomy-v1]
+verify_jwt = false
+
+[functions.storefront-v2]
+verify_jwt = false
+
+[functions.whatsapp-1018-basket-flow-v1]
+verify_jwt = false
+
+[functions.whatsapp-ana-worker-v1]
+verify_jwt = false
+
+[functions.whatsapp-flow-data-exchange-v1]
+verify_jwt = false
+
+[functions.whatsapp-meta-webhook-v1]
+verify_jwt = false
+
+[functions.whatsapp-papoai-guard-v1]
 verify_jwt = false

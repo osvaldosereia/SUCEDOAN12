@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
-import { verifyAdminCode } from "../_shared/admin-code-v1.ts";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
 import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
@@ -94,7 +94,7 @@ const paymentLabel = (method: unknown, paidAhead = false) => {
 };
 
 async function requireAdmin(req: Request) {
-  const status = verifyAdminCode(req.headers.get("x-admin-code"));
+  const status = (await verifyAdminRequest(req)).status;
   if (status === "not_configured") throw new ApiFailure("admin_auth_not_configured", 503);
   if (status !== "valid") throw new ApiFailure("admin_code_invalid", 401);
 }

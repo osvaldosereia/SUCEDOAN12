@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 
 const baseUrl = Deno.env.get("SUPABASE_URL") || "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -11,15 +12,6 @@ const allowedOrigins = new Set([
 const db = createClient(baseUrl, serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
-
-function verifyAdminCode(supplied: string | null): "valid" | "invalid" | "not_configured" {
-  const expected = (Deno.env.get("DONA_ADMIN_CODE") || "").trim();
-  if (expected.length < 13 || expected.length > 128) return "not_configured";
-  if (typeof supplied !== "string" || supplied.length !== expected.length) return "invalid";
-  let mismatch = 0;
-  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
-  return mismatch === 0 ? "valid" : "invalid";
-}
 
 function headers(req: Request) {
   const origin = req.headers.get("origin") || "";
@@ -42,7 +34,7 @@ Deno.serve(async (req: Request) => {
   if (!baseUrl || !serviceKey) return respond(req, { ok: false, error: "server_config" }, 500);
   const origin = req.headers.get("origin") || "";
   if (origin && !allowedOrigins.has(origin)) return respond(req, { ok: false, error: "origin_not_allowed" }, 403);
-  const access = verifyAdminCode(req.headers.get("x-admin-code"));
+  const access = (await verifyAdminRequest(req)).status;
   if (access !== "valid") return respond(req,
     { ok: false, error: access === "not_configured" ? "admin_auth_not_configured" : "admin_code_invalid" },
     access === "not_configured" ? 503 : 401);

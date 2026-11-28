@@ -8,6 +8,8 @@ import { basketSellableStock, todayInCuiaba } from "../supabase/functions/_share
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const source = stripTypeScriptTypes(
   read("supabase/functions/_shared/admin-code-v1.ts").replace(/^export /gm, "") +
+  // A conferência real (login individual + código) é testada em test-admin-access.test.mjs.
+  'async function verifyAdminRequest(req) { return { status: verifyAdminCode(req.headers.get("x-admin-code")) }; }\n' +
   read("supabase/functions/site-admin-v1/index.ts").replace(/^import .*;\s*$/gm, ""),
 );
 const testCode = "fixture-admin-access";
