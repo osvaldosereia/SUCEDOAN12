@@ -304,6 +304,38 @@
     }, 0);
   }
 
+  // Produtos da composição padrão que a loja não consegue vender (vencido, sem saldo, inativo...).
+  // A loja tira esses produtos da cesta e desconta o preço deles, então o valor exibido fica
+  // abaixo do valor padrão digitado aqui. Este aviso mostra o tamanho do desconto e o motivo.
+  function basketUnavailableImpact(basketId) {
+    const items = [];
+    let cents = 0;
+    state.types.forEach((type) => {
+      (type.options || []).forEach((option) => {
+        const quantity = Number(option.quantities?.[basketId] || 0);
+        if (!Number.isFinite(quantity) || quantity <= 0) return;
+        const product = option.product || productCache.get(String(option.product_id)) || {};
+        if (canSelectAsBasketDefault(product)) return;
+        const unitPrice = Number(product.effective_price_cents ?? effectivePrice(product)) || 0;
+        const lineCents = Math.round(unitPrice) * quantity;
+        const status = productStatus(product);
+        cents += lineCents;
+        items.push({ name: String(product.name || "Produto"), reason: status.text, quantity, cents: lineCents });
+      });
+    });
+    return { cents, items };
+  }
+
+  function basketUnavailableNoticeMarkup(basketId) {
+    const impact = basketUnavailableImpact(basketId);
+    if (!impact.items.length) return "";
+    const list = impact.items.map((item) =>
+      "<li>" + esc(item.quantity + "x " + item.name) + " — <b>" + esc(item.reason) + "</b></li>").join("");
+    return '<strong>A loja vai mostrar ' + money(impact.cents) + ' a menos que o valor digitado.</strong>' +
+      '<span>Estes produtos da composição padrão não podem ser vendidos agora e saem da cesta:</span><ul>' + list + '</ul>' +
+      '<span>Troque o produto padrão, informe a nova validade ou remova-o da cesta.</span>';
+  }
+
   function basketProductsCostSummary(basketId) {
     let totalCents = 0;
     let missingProducts = 0;
@@ -364,6 +396,11 @@
         : "";
       summary.dataset.incomplete = cost.missingProducts ? "true" : "false";
     });
+    document.querySelectorAll("[data-basket-unavailable]").forEach((notice) => {
+      const html = basketUnavailableNoticeMarkup(notice.dataset.basketUnavailable);
+      notice.innerHTML = html;
+      notice.hidden = !html;
+    });
     document.querySelectorAll("[data-basket-price-markup]").forEach((summary) => {
       const card = summary.closest("[data-basket-card]");
       const input = card?.querySelector("[data-basket-price]");
@@ -387,7 +424,10 @@
           : '<span class="basket-state-badge is-draft">Rascunho · fora da loja</span>';
         const activateButton = basketIsActive ? ""
           : '<button class="button button-outline basket-activate-button" type="button" data-activate-basket="' + esc(basket.id) + '">Ativar na loja</button>';
-        return '<div class="basket-default-price" data-basket-card="' + esc(basket.id) + '"><div class="basket-default-price-heading"><span>' + esc(basket.name) + '</span>' + status + '</div><label class="basket-default-price-input"><span>R$</span><input type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="' + esc(defaultPrice) + '" data-basket-price="' + esc(basket.id) + '" aria-label="Valor padrão da cesta ' + esc(basket.name) + '"></label><small class="basket-default-price-sum" data-basket-product-sum="' + esc(basket.id) + '" aria-live="polite">Soma de venda: <strong>' + money(basketProductsSumCents(basket.id)) + '</strong></small><small class="basket-default-price-sum basket-default-price-cost" data-basket-product-cost="' + esc(basket.id) + '" data-incomplete="' + (cost.missingProducts ? "true" : "false") + '" aria-live="polite"><span class="basket-default-price-cost-label">' + (cost.missingProducts ? "Custo parcial:" : "Soma de custo:") + '</span><strong>' + money(cost.totalCents) + '</strong><span class="basket-default-price-cost-note">' + (cost.missingProducts ? " · " + cost.missingProducts + (cost.missingProducts === 1 ? " produto sem custo" : " produtos sem custo") : "") + '</span></small><small class="basket-default-price-sum basket-default-price-markup" data-basket-price-markup="' + esc(basket.id) + '" data-state="' + markup.state + '" aria-live="polite" title="(preço manual − custo total) ÷ custo total × 100">Diferença sobre custo: <strong>' + esc(markup.value) + '</strong></small>' + activateButton + '</div>';
+        return '<div class="basket-default-price" data-basket-card="' + esc(basket.id) + '"><div class="basket-default-price-heading"><span>' + esc(basket.name) + '</span>' + status + '</div><label class="basket-default-price-input"><span>R$</span><input type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="' + esc(defaultPrice) + '" data-basket-price="' + esc(basket.id) + '" aria-label="Valor padrão da cesta ' + esc(basket.name) + '"></label><small class="basket-default-price-sum" data-basket-product-sum="' + esc(basket.id) + '" aria-live="polite">Soma de venda: <strong>' + money(basketProductsSumCents(basket.id)) + '</strong></small><small class="basket-default-price-sum basket-default-price-cost" data-basket-product-cost="' + esc(basket.id) + '" data-incomplete="' + (cost.missingProducts ? "true" : "false") + '" aria-live="polite"><span class="basket-default-price-cost-label">' + (cost.missingProducts ? "Custo parcial:" : "Soma de custo:") + '</span><strong>' + money(cost.totalCents) + '</strong><span class="basket-default-price-cost-note">' + (cost.missingProducts ? " · " + cost.missingProducts + (cost.missingProducts === 1 ? " produto sem custo" : " produtos sem custo") : "") + '</span></small><small class="basket-default-price-sum basket-default-price-markup" data-basket-price-markup="' + esc(basket.id) + '" data-state="' + markup.state + '" aria-live="polite" title="(preço manual − custo total) ÷ custo total × 100">Diferença sobre custo: <strong>' + esc(markup.value) + '</strong></small>' + (function () {
+          const notice = basketUnavailableNoticeMarkup(basket.id);
+          return '<div class="basket-unavailable-notice" role="alert" data-basket-unavailable="' + esc(basket.id) + '"' + (notice ? "" : " hidden") + '>' + notice + '</div>';
+        })() + activateButton + '</div>';
       }).join("") + '</div></section>';
   }
 

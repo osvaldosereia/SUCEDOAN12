@@ -1578,3 +1578,8 @@
   .basket-grid-option .basket-option-quantities { grid-column: 1 / -1; }
   .basket-grid-option .basket-option-quantities .basket-type-quantity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.basket-unavailable-notice { display: grid; gap: 4px; margin-top: 8px; padding: 10px 12px; border: 1px solid #e0a8a0; border-left: 4px solid #b3261e; border-radius: 10px; background: #fdf1ef; color: #5c1a14; font-size: .82rem; line-height: 1.4; }
+.basket-unavailable-notice[hidden] { display: none; }
+.basket-unavailable-notice strong { color: #b3261e; }
+.basket-unavailable-notice ul { margin: 2px 0; padding-left: 18px; }
