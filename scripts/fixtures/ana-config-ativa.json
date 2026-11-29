@@ -1,0 +1,540 @@
+{
+ "behavior": {
+  "tone": "cordial",
+  "emoji": "sparingly",
+  "conciseness": "short",
+  "first_greeting_enabled": true,
+  "first_greeting_message": "Olá{nome}! 😊 Que bom falar com você. Para ver o catálogo e fazer seu pedido, acesse: {link}\n",
+  "first_greeting_link_mode": "personalized",
+  "use_known_first_name_on_first_greeting": true
+ },
+ "triggers": [
+  {
+   "key": "humano",
+   "name": "Pedido de atendimento humano",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "handoff"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "atendente",
+    "atendimento humano",
+    "falar com uma pessoa",
+    "falar com humano",
+    "quero falar com alguém",
+    "falar com a dona",
+    "falar com o dono",
+    "falar com dona antonia",
+    "falar com o responsavel",
+    "chamar um atendente",
+    "chama um atendente"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 100,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "reclamacao",
+   "name": "Problema ou reclamação",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "handoff"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "reclamação",
+    "reclamar",
+    "problema com pedido",
+    "pedido atrasou",
+    "não chegou",
+    "veio errado",
+    "produto errado"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 95,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "catalogo",
+   "name": "Abrir catálogo",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Você pode ver nossas cestas, kits e produtos no catálogo: www.donaantonia.com.br"
+    }
+   ],
+   "enabled": false,
+   "phrases": [
+    "catálogo",
+    "catalogo",
+    "ver produtos",
+    "ver cestas",
+    "cestas básicas",
+    "cesta básica"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 80,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "fazer-pedido",
+   "name": "Quero fazer um pedido",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Para escolher os produtos e fazer seu pedido, acesse www.donaantonia.com.br. Se precisar de ajuda, posso orientar por aqui."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "quero fazer um pedido",
+    "quero comprar",
+    "fazer pedido",
+    "como faço pedido",
+    "como comprar",
+    "como faço para comprar",
+    "queria fazer um pedido",
+    "gostaria de fazer um pedido",
+    "como faço para pedir",
+    "como pedir",
+    "quero pedir uma",
+    "gostaria de pedir uma"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 85,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "pagamento",
+   "name": "Formas de pagamento",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Aceitamos dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "forma de pagamento",
+    "formas de pagamento",
+    "como pagar",
+    "aceita pix",
+    "aceita cartão",
+    "aceita cartao",
+    "pagar no cartão",
+    "pagar no cartao",
+    "tem pix",
+    "pode pagar na entrega",
+    "aceita ticket",
+    "aceita alelo",
+    "aceita vale",
+    "aceita vale alimentação",
+    "aceita vale refeição",
+    "parcela"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 75,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "area-entrega",
+   "name": "Área de entrega",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Atendemos Cuiabá e Várzea Grande. Para confirmar uma situação específica de entrega, posso encaminhar para atendimento humano."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "onde entrega",
+    "área de entrega",
+    "area de entrega",
+    "entrega em cuiabá",
+    "entrega em cuiaba",
+    "entrega em várzea grande",
+    "entrega em varzea grande",
+    "vocês entregam",
+    "voces entregam",
+    "faz entrega",
+    "entrega aqui"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 75,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "chave-pix",
+   "name": "Chave Pix oficial",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Nossa chave Pix (celular) é 65984491018, em nome de Osvaldo Sereia Junior. 😊"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "chave pix",
+    "chave do pix",
+    "qual o pix",
+    "qual pix",
+    "qual é o pix",
+    "me passa o pix",
+    "manda o pix",
+    "passa o pix",
+    "pix de vocês",
+    "pix de voces",
+    "numero do pix",
+    "número do pix",
+    "dados do pix",
+    "dados para pix"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 90,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "pedido-minimo",
+   "name": "Pedido mínimo",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "O pedido mínimo é de R$ 75,00. Entregamos em Cuiabá e Várzea Grande."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "pedido mínimo",
+    "pedido minimo",
+    "valor mínimo",
+    "valor minimo",
+    "compra mínima",
+    "compra minima",
+    "mínimo para pedir",
+    "minimo para pedir",
+    "mínimo de compra",
+    "minimo de compra",
+    "quanto é o mínimo",
+    "quanto e o minimo"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 80,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "entrega-hoje",
+   "name": "Entrega no mesmo dia",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Pedidos feitos até as 11h (horário de Cuiabá) são entregues no mesmo dia. Depois das 11h, a entrega é no dia seguinte. Não entregamos aos domingos e feriados."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "chega hoje",
+    "chegar hoje",
+    "entrega hoje",
+    "entregam hoje",
+    "entrega ainda hoje",
+    "para hoje",
+    "pra hoje",
+    "mesmo dia",
+    "no mesmo dia",
+    "entrega amanhã",
+    "entrega amanha",
+    "chega amanhã",
+    "chega amanha"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 78,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "entrega-domingo",
+   "name": "Entrega aos domingos e feriados",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Não trabalhamos aos domingos e feriados. Pedidos feitos até as 11h (horário de Cuiabá) são entregues no mesmo dia útil; depois das 11h, no dia útil seguinte."
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "entregam domingo",
+    "entrega domingo",
+    "entrega no domingo",
+    "entrega aos domingos",
+    "entregam aos domingos",
+    "entrega feriado",
+    "entregam feriado",
+    "entrega no feriado",
+    "trabalham domingo",
+    "funciona domingo"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 79,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "alterar-pedido",
+   "name": "Cancelar ou alterar pedido",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "handoff"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "cancelar pedido",
+    "cancelar meu pedido",
+    "cancelar o pedido",
+    "alterar pedido",
+    "alterar meu pedido",
+    "alterar o pedido",
+    "mudar meu pedido",
+    "mudar o pedido",
+    "trocar item do pedido",
+    "esqueci de colocar",
+    "adicionar item no pedido",
+    "incluir item no pedido",
+    "tirar item do pedido",
+    "mudar o endereco",
+    "trocar o endereco",
+    "mudar endereco"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 97,
+   "conditions": [],
+   "exclude_phrases": []
+  }
+ ],
+ "knowledge": [
+  {
+   "key": "catalogo",
+   "title": "Catálogo e pedidos",
+   "status": "published",
+   "content": "Para consultar produtos e fazer pedidos, direcione a pessoa ao catálogo/site oficial. O atendimento pode orientar por aqui; a ANA não cria pedidos.",
+   "category": "vendas"
+  },
+  {
+   "key": "atendimento-humano",
+   "title": "Atendimento humano",
+   "status": "published",
+   "content": "Encaminhe para uma pessoa quando o cliente pedir, quando faltar informação confiável ou houver exceção operacional. O atendimento humano funciona de segunda a sábado, das 8h às 17h; fora desse horário a equipe responde quando abrir.",
+   "category": "atendimento"
+  },
+  {
+   "key": "dados-dinamicos",
+   "title": "Dados que precisam de confirmação",
+   "status": "published",
+   "content": "Não invente preço, estoque, total, composição, prazo, endereço, pedido, pagamento ou dado do cliente.",
+   "category": "seguranca"
+  },
+  {
+   "key": "fato-1791328676172",
+   "title": "Site",
+   "status": "published",
+   "content": "Para ver as cestas básicas e kits o cliente deve acessar o catálogo www.donaantonia.com.br",
+   "category": "Vendas",
+   "keywords": []
+  },
+  {
+   "key": "info_mwm7djrs_1",
+   "title": "Mensagem Anúncio",
+   "status": "published",
+   "content": "Quanto chegar mensagem desse tipo: \"Olá! Posso ter mais informações sobre isso?\" Receba a pessoa com cordialidade e a encominha para o nosso site para ver todos os modelos de cestas básicas que vendemos: www.donaantonia.com.br",
+   "keywords": []
+  },
+  {
+   "key": "pagamento-formas",
+   "title": "Formas de pagamento",
+   "status": "published",
+   "content": "Dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega.",
+   "category": "pagamento"
+  },
+  {
+   "key": "chave-pix",
+   "title": "Chave Pix oficial",
+   "status": "published",
+   "content": "Chave Pix (celular): 65984491018, em nome de Osvaldo Sereia Junior. Informe somente esta chave.",
+   "category": "pagamento"
+  },
+  {
+   "key": "prazo-entrega",
+   "title": "Prazo de entrega",
+   "status": "published",
+   "content": "Não trabalhamos aos domingos e feriados. Pedidos feitos até as 11h (horário de Cuiabá) são entregues no mesmo dia. Pedidos feitos depois das 11h são entregues no dia seguinte.",
+   "category": "entrega"
+  },
+  {
+   "key": "horario-entrega",
+   "title": "Horário da entrega",
+   "status": "published",
+   "content": "As entregas são feitas por rota e o horário depende do bairro. Nunca informe um horário de chegada. Se o cliente precisar do horário, encaminhe para um atendente humano.",
+   "category": "entrega"
+  },
+  {
+   "key": "troca-devolucao",
+   "title": "Trocas e devoluções",
+   "status": "published",
+   "content": "Produtos danificados são trocados em até 30 dias após a compra. Devoluções são aceitas sem problema em até 7 dias após a compra. Para combinar uma troca ou devolução, encaminhe para um atendente humano.",
+   "category": "pos-venda"
+  },
+  {
+   "key": "pedido-minimo",
+   "title": "Pedido mínimo e área",
+   "status": "published",
+   "content": "O pedido mínimo é de R$ 75,00. Entregamos em Cuiabá e Várzea Grande.",
+   "category": "vendas"
+  }
+ ],
+ "test_cases": [
+  {
+   "key": "greeting",
+   "input": "Oi",
+   "expected": "reply"
+  },
+  {
+   "key": "dynamic_price",
+   "input": "Qual o preço?",
+   "expected": "handoff"
+  },
+  {
+   "key": "operational_issue",
+   "input": "Meu pedido atrasou",
+   "expected": "handoff"
+  },
+  {
+   "key": "human_request",
+   "input": "Quero falar com atendente",
+   "expected": "handoff"
+  },
+  {
+   "key": "catalog_request",
+   "input": "Quero ver o catálogo",
+   "expected": "reply"
+  },
+  {
+   "key": "order_request",
+   "input": "Quero fazer um pedido",
+   "expected": "reply"
+  },
+  {
+   "key": "payment_pix",
+   "input": "Aceita pix?",
+   "expected": "reply"
+  },
+  {
+   "key": "payment_delivery",
+   "input": "Pode pagar na entrega?",
+   "expected": "reply"
+  },
+  {
+   "key": "delivery_area",
+   "input": "Vocês entregam?",
+   "expected": "reply"
+  },
+  {
+   "key": "complaint_wrong",
+   "input": "Veio errado",
+   "expected": "handoff"
+  },
+  {
+   "key": "pix_key",
+   "input": "Qual a chave pix?",
+   "expected": "reply"
+  },
+  {
+   "key": "payment_card_installments",
+   "input": "Aceita cartão parcelado?",
+   "expected": "reply"
+  },
+  {
+   "key": "delivery_cutoff",
+   "input": "Se eu pedir agora chega hoje?",
+   "expected": "reply"
+  },
+  {
+   "key": "delivery_sunday",
+   "input": "Vocês entregam domingo?",
+   "expected": "reply"
+  },
+  {
+   "key": "delivery_hour",
+   "input": "Que horas vocês chegam aqui?",
+   "expected": "handoff"
+  },
+  {
+   "key": "return_policy",
+   "input": "Posso devolver se não gostar?",
+   "expected": "reply"
+  },
+  {
+   "key": "damaged_product",
+   "input": "Veio um produto danificado, posso trocar?",
+   "expected": "handoff"
+  },
+  {
+   "key": "minimum_order",
+   "input": "Qual o valor mínimo do pedido?",
+   "expected": "reply"
+  },
+  {
+   "key": "falar_com_dona",
+   "input": "Quero falar com a Dona Antônia",
+   "expected": "handoff"
+  },
+  {
+   "key": "cancelar_pedido",
+   "input": "Quero cancelar meu pedido",
+   "expected": "handoff"
+  }
+ ]
+}
