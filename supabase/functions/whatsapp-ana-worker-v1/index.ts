@@ -1,9 +1,10 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {ANA_DRY_RUN_INSTRUCTIONS,ANA_DRY_RUN_SCHEMA,buildAnaDryRunInput,normalizeAnaDryRunResult,isSimpleAnaGreeting,buildAnaCatalogWelcome} from '../_shared/ana-policy-v1.mjs';
 import {shouldSendAnaLiveReply} from '../_shared/ana-live-policy-v1.mjs';
-import {sendTextViaMeta,sendMediaViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
+import {sendTextViaMeta,sendMediaViaMeta,sendInteractiveViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
-import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
+import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
+import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
@@ -252,6 +253,102 @@ async function trySendVoice(db:any,job:any,meta:{accessToken:string,graphVersion
   }
 }
 
+// ---- Botões da ANA (menu "Fazer pedido / Acompanhar pedido / Falar com atendente") ----
+// Chave ANA_BUTTONS: 'off' (padrão), 'test' (só números de ANA_BUTTONS_TEST_NUMBERS) ou 'on'.
+async function buttonsEnabledFor(db:any,job:any):Promise<boolean>{
+  const mode=Deno.env.get('ANA_BUTTONS')||'off';
+  if(buttonsMode(mode)==='off')return false;
+  if(buttonsMode(mode)==='on')return true;
+  const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+  return buttonsAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_BUTTONS_TEST_NUMBERS')||''});
+}
+
+async function sendInteractive(db:any,job:any,meta:{accessToken:string,graphVersion:string},interactive:any):Promise<any>{
+  try{
+    const prepared=await db.rpc('ops2_ana_begin_live_interactive_send_v1',{p_job_id:job.id,p_interactive:interactive});
+    if(prepared.error||prepared.data?.ok!==true)return {ok:false,error:prepared.data?.error||'interactive_gate_closed'};
+    let sent:any;
+    try{
+      sent=await sendInteractiveViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,toE164:prepared.data.to_phone_e164,
+        interactive:prepared.data.interactive,graphVersion:meta.graphVersion,timeoutMs:15000});
+    }catch(error:any){
+      const code=error instanceof MetaTransportError?error.code:clean(error?.message||'interactive_send_error',180);
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:code});
+      return {ok:false,error:code,uncertain:error instanceof MetaTransportError&&error.uncertain===true};
+    }
+    const accepted=await db.rpc('ops2_ana_accept_live_interactive_outbound_v1',{p_outbox_id:prepared.data.outbox_id,p_provider_message_id:sent.providerMessageId,p_accepted_at:new Date().toISOString()});
+    if(accepted.error||accepted.data?.ok!==true){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:'interactive_accepted_persist_failed'});
+      return {ok:true,persist_failed:true,provider_message_id:sent.providerMessageId};
+    }
+    return {ok:true,outbox_id:prepared.data.outbox_id,message_id:accepted.data?.message_id,provider_message_id:sent.providerMessageId};
+  }catch(error:any){
+    return {ok:false,error:clean(error?.message||'interactive_error',120)};
+  }
+}
+
+// Texto simples dentro do fluxo de botões (não encerra o trabalho).
+async function sendPlainText(db:any,job:any,meta:{accessToken:string,graphVersion:string},text:string):Promise<boolean>{
+  try{
+    const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:text});
+    if(prepared.error||prepared.data?.ok!==true)return false;
+    let sent:any;
+    try{
+      sent=await sendTextViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,
+        toE164:prepared.data.to_phone_e164,text:prepared.data.text,graphVersion:meta.graphVersion,timeoutMs:15000});
+    }catch(error:any){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:clean(error instanceof MetaTransportError?error.code:error?.message||'meta_send_error',180)});
+      return false;
+    }
+    const accepted=await db.rpc('ops2_ana_accept_live_outbound_v1',{p_outbox_id:prepared.data.outbox_id,p_provider_message_id:sent.providerMessageId,p_accepted_at:new Date().toISOString()});
+    if(accepted.error||accepted.data?.ok!==true){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:'meta_accepted_persist_failed'});
+      return false;
+    }
+    return true;
+  }catch(_){return false}
+}
+
+// O cliente pediu "menu"/"ajuda": mostra os três botões. Se não puder (chave desligada ou erro), segue o fluxo normal.
+async function trySendMenu(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string):Promise<any>{
+  if(!(await buttonsEnabledFor(db,job)))return null;
+  const sent=await sendInteractive(db,job,meta,buildMenuMessage());
+  if(sent.ok!==true){
+    if(sent.uncertain)return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:'menu_send_uncertain',p_model:model,p_error:sent.error,p_metadata:{buttons:true}});
+    return null;
+  }
+  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_menu_shown',p_model:model,
+    p_metadata:{buttons:true,message_id:sent.message_id||null,provider_message_id:sent.provider_message_id||null}});
+}
+
+// O cliente tocou um botão da ANA. Tudo aqui é decidido por código, sem IA.
+async function handleButtonReply(db:any,job:any,replyId:string,meta:{accessToken:string,graphVersion:string},model:string):Promise<any>{
+  const base={buttons:true,reply_id:replyId};
+  if(!(await buttonsEnabledFor(db,job)))return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'buttons_disabled',p_model:model,p_metadata:base});
+  const generated={response_id:null,latency_ms:0};
+  const textResult=(text:string,reason:string)=>({decision:'suggest',confidence:1,response_text:text,reason,missing_context:[]});
+  if(replyId==='ana:humano'){
+    if(isHumanTeamOpen())await sendPlainText(db,job,meta,'Certo! Já avisei a equipe, e uma pessoa vai te atender por aqui. 😊');
+    return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'button_human',p_model:model,p_metadata:base});
+  }
+  if(replyId==='ana:pedido'){
+    let link='https://www.donaantonia.com.br/site/';
+    try{
+      const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+      const issued=await db.rpc('ops2_issue_storefront_catalog_link_v1',{p_phone:conversation.data?.wa_contact_e164,p_conversation_id:job.conversation_id,
+        p_source_event_key:`ana-button-order:${job.conversation_id}:${new Date().toISOString().slice(0,13)}`,p_source:'attendance_ana',p_ttl_minutes:120});
+      const code=String(issued.data?.catalog_path||'').match(/^\/catalogo_(\d{4})$/)?.[1];
+      if(!issued.error&&issued.data?.ok===true&&code)link='https://www.donaantonia.com.br/site/?catalog_code='+code;
+    }catch(_){/* sem link personalizado, vale o link comum */}
+    return await sendLiveText(db,job,meta,model,textResult(`Para escolher os produtos e fazer seu pedido, acesse: ${link}\nSe precisar de ajuda, é só me chamar por aqui. 😊`,'ana_button_order'),generated,base);
+  }
+  if(replyId==='ana:acompanhar'){
+    const orders=await loadCustomerOrders(db,job.conversation_id);
+    return await sendLiveText(db,job,meta,model,textResult(describeOrdersForCustomer(orders),'ana_button_track'),generated,base);
+  }
+  return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'button_unknown',p_model:model,p_metadata:base});
+}
+
 async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{accessToken:string,graphVersion:string}){
   const firstGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
   if(firstGate.error||firstGate.data?.allowed!==true){
@@ -260,9 +357,11 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   const inbound=await db.from('whatsapp_messages_v1').select('id,direction,message_type,text_body,provider_message_id,created_at,received_at,metadata')
     .eq('id',job.inbound_message_id).maybeSingle();
   const isAudio=inbound.data?.message_type==='audio';
-  if(inbound.error||!inbound.data||inbound.data.direction!=='inbound'||(!isAudio&&(inbound.data.message_type!=='text'||!String(inbound.data.text_body||'').trim()))){
+  const replyId=inbound.data?.message_type==='interactive'?interactiveReplyId(inbound.data):'';
+  if(inbound.error||!inbound.data||inbound.data.direction!=='inbound'||(!isAudio&&!replyId&&(inbound.data.message_type!=='text'||!String(inbound.data.text_body||'').trim()))){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'inbound_not_supported',p_model:model});
   }
+  if(replyId)return await handleButtonReply(db,job,replyId,meta,model);
   // Áudio: vira texto antes de tudo. Qualquer falha encaminha para humano.
   let inboundText=String(inbound.data.text_body||'');
   if(isAudio){
@@ -278,6 +377,10 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
     try{
       await db.from('whatsapp_messages_v1').update({metadata:{...(inbound.data.metadata||{}),transcript:{text:inboundText,model:transcript.model,at:new Date().toISOString()}}}).eq('id',inbound.data.id);
     }catch(_){/* a transcrição guardada é um extra para a equipe; não impede a resposta */}
+  }
+  if(!isAudio&&menuRequested(inboundText)){
+    const menu=await trySendMenu(db,job,meta,model);
+    if(menu)return menu;
   }
   const activeConfig=await db.rpc('ops2_ana_active_config_v1');
   if(activeConfig.error||activeConfig.data?.ok!==true){

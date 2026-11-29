@@ -123,3 +123,19 @@ export async function fetchCustomerOrders(db, conversationId, now = new Date()) 
     return [];
   }
 }
+
+// Texto fixo (sem IA) para o botão "Acompanhar pedido". Nunca informa horário de chegada.
+export function describeOrdersForCustomer(orders = []) {
+  const list = (Array.isArray(orders) ? orders : []).slice(0, MAX_ORDERS).filter((order) => order && (order.code || order.status));
+  if (!list.length) {
+    return 'Não encontrei pedidos recentes neste número. Se você pediu com outro número, me diga o código do pedido ou toque em "Falar com atendente".';
+  }
+  const lines = list.map((order) => {
+    const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(order.delivery_date || ''));
+    const day = date ? `${date[3]}/${date[2]}` : '';
+    const when = order.delivered || order.cancelled || !day ? '' : ` Entrega: ${order.delivery_day ? order.delivery_day + ' (' + day + ')' : day}.`;
+    const total = order.total ? ` Total ${order.total}.` : '';
+    return `• Pedido ${order.code || ''}: ${order.status}.${when}${total}`.replace(/\s+/g, ' ').trim();
+  });
+  return `${list.length > 1 ? 'Seus pedidos recentes' : 'Seu pedido recente'}:\n${lines.join('\n')}\nO horário exato da entrega depende da rota; se precisar dele, toque em "Falar com atendente".`;
+}

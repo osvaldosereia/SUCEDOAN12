@@ -183,3 +183,35 @@ export async function sendMediaViaMeta({ accessToken, phoneNumberId, toE164, med
   const media = { id: request.id }; if (request.type !== 'audio' && request.caption) media.caption = request.caption; if (request.type === 'document' && request.filename) media.filename = request.filename; if (request.type === 'audio' && voice === true) media.voice = true;
   return await postMetaMessage(request, { messaging_product: 'whatsapp', recipient_type: 'individual', to: request.to, type: request.type, [request.type]: media }, fetchImpl);
 }
+
+// Botões (até 3) e lista (até 10 linhas). A validação aqui é a barreira final antes de falar com a Meta.
+function validateInteractive(interactive) {
+  const textOk = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+  if (!interactive || typeof interactive !== 'object' || !textOk(interactive.body?.text, 1024)) throw invalidRequest();
+  if (interactive.type === 'button') {
+    const buttons = interactive.action?.buttons;
+    if (!Array.isArray(buttons) || buttons.length < 1 || buttons.length > 3) throw invalidRequest();
+    for (const button of buttons) if (button?.type !== 'reply' || !textOk(button.reply?.id, 256) || !textOk(button.reply?.title, 20)) throw invalidRequest();
+    return interactive;
+  }
+  if (interactive.type === 'list') {
+    const sections = interactive.action?.sections;
+    if (!textOk(interactive.action?.button, 20) || !Array.isArray(sections) || sections.length < 1 || sections.length > 10) throw invalidRequest();
+    let rows = 0;
+    for (const section of sections) {
+      if (!Array.isArray(section?.rows) || !section.rows.length) throw invalidRequest();
+      for (const row of section.rows) {
+        rows += 1;
+        if (!textOk(row?.id, 200) || !textOk(row?.title, 24) || (row.description !== undefined && !textOk(row.description, 72))) throw invalidRequest();
+      }
+    }
+    if (rows > 10) throw invalidRequest();
+    return interactive;
+  }
+  throw invalidRequest();
+}
+export async function sendInteractiveViaMeta({ accessToken, phoneNumberId, toE164, interactive, graphVersion, timeoutMs = 10000, fetchImpl = globalThis.fetch } = {}) {
+  const request = validateCommonRequest({ accessToken, phoneNumberId, toE164, graphVersion, timeoutMs, fetchImpl });
+  const safe = validateInteractive(interactive);
+  return await postMetaMessage(request, { messaging_product: 'whatsapp', recipient_type: 'individual', to: request.to, type: 'interactive', interactive: safe }, fetchImpl);
+}
