@@ -117,10 +117,15 @@ export function deliveryButtonsMessage(options, basketName) {
   });
 }
 
+// Complemento do cadastro às vezes vem com campos vazios ("Quadra: . Frente: ."): tira os rótulos sem valor.
+export function cleanComplement(value) {
+  return clean(value, 120).replace(/[\p{L}]+:\s*(?:[.,;-]+\s*)?(?=[\p{L}]+:|$)/gu, '').replace(/\s+/g, ' ').trim().replace(/^[.,;-]+|[.,;-]+$/g, '').trim().slice(0, 60);
+}
+
 export function formatAddress(address) {
   const parts = [
     [clean(address?.street, 120), clean(address?.number, 20)].filter(Boolean).join(', '),
-    clean(address?.complement, 60),
+    cleanComplement(address?.complement),
     clean(address?.neighborhood, 80),
     [clean(address?.city, 60), clean(address?.state, 2)].filter(Boolean).join('/'),
   ].filter(Boolean);
