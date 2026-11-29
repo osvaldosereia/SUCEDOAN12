@@ -85,6 +85,7 @@ test("worker e banco: só com ANA_PHOTOS, foto com travas do atendimento e acess
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
   assert.match(worker, /ANA_PHOTOS'\)\|\|'off'/);
   assert.match(worker, /photoRequest\(inboundText\)/);
+  assert.match(worker, /photo_results:photoResults/);
   assert.match(worker, /ops2_ana_begin_live_image_send_v1/);
   assert.match(worker, /ops2_ana_accept_live_image_outbound_v1/);
   assert.match(worker, /mimeType:'image\/jpeg'/);

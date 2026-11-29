@@ -379,17 +379,22 @@ async function trySendPhotoRequest(db:any,job:any,meta:{accessToken:string,graph
   const targets=(wanted.key?catalog.filter((item:any)=>item.key===wanted.key):catalog).slice(0,5);
   if(!targets.length)return null;
   let sentCount=0;
+  const photoResults:any[]=[];
   for(let index=0;index<targets.length;index+=1){
     const result=await sendPhoto(db,job,meta,targets[index].key,photoCaption(targets[index]),index);
+    photoResults.push({key:targets[index].key,ok:result.ok===true,error:result.error||null});
     if(result.ok===true)sentCount+=1;
-    else if(result.uncertain)break;
+    else{
+      console.error('ana photo failed',targets[index].key,String(result.error||'unknown').slice(0,120));
+      if(result.uncertain)break;
+    }
   }
   if(!sentCount)return null;
   const tail=(await buttonsEnabledFor(db,job))
     ?'Para ver o que vem em cada cesta e fazer o pedido por aqui, mande *menu*. 😊'
     :`Para ver o que vem em cada cesta e fazer o pedido, acesse: ${await issueCatalogLink(db,job)}`;
   await sendPlainText(db,job,meta,tail);
-  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photos_sent',p_model:model,p_metadata:{photos:sentCount,photo_key:wanted.key}});
+  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photos_sent',p_model:model,p_metadata:{photos:sentCount,photo_key:wanted.key,photo_results:photoResults}});
 }
 
 // Link do catálogo com código pessoal (vale 2 h). Sem ele, vale o link comum.
