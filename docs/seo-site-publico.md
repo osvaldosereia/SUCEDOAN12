@@ -18,7 +18,11 @@ Análise de 29/11/2026 de `https://donaantonia.com.br/site/`.
 
 ## Ainda pendente
 
-1. **Peso das imagens:** `site/img` tem cerca de 158 MB no repositório. Converter para WebP, redimensionar e servir fora do GitHub melhora a velocidade (LCP) no celular.
+1. **Peso das imagens (medido em 29/11/2026, celular 390 px):**
+   - Página inicial: 465 KB no total e LCP de 1,6 s. Está bom.
+   - Página de uma cesta: 1,4 MB, quase tudo fotos de produto em PNG de 100 a 200 KB cada, servidas por `raw.githubusercontent.com`.
+   - Servir as mesmas fotos pelo próprio domínio (GitHub Pages) não muda a velocidade: ambos passam pelo mesmo CDN e o tempo foi igual nos testes. Não vale o risco.
+   - O ganho real é converter as fotos para WebP (cerca de 70% menor). Isso exige mudar o fluxo de envio de imagens do Admin para gerar o WebP e atualizar os endereços no banco. Fica como decisão do dono; não foi feito.
 2. **Páginas por cesta/categoria:** hoje a loja é uma página só. Páginas próprias (por exemplo, uma por cesta) dariam mais portas de entrada pelo Google, mas exigem decisão de produto.
 3. **Google Meu Negócio:** cadastrar/atualizar a ficha da Dona Antônia (endereço, horários, telefone, link da loja) é o maior ganho local para Cuiabá e Várzea Grande. Só o dono pode fazer.
 4. **Search Console:** após esta publicação, enviar `https://donaantonia.com.br/sitemap.xml` e pedir indexação de `/site/`.
