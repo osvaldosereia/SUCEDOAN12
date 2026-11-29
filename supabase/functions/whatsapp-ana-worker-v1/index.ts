@@ -1,10 +1,12 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {ANA_DRY_RUN_INSTRUCTIONS,ANA_DRY_RUN_SCHEMA,buildAnaDryRunInput,normalizeAnaDryRunResult,isSimpleAnaGreeting,buildAnaCatalogWelcome} from '../_shared/ana-policy-v1.mjs';
 import {shouldSendAnaLiveReply} from '../_shared/ana-live-policy-v1.mjs';
-import {sendTextViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
+import {sendTextViaMeta,sendMediaViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
+import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
+import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
 import {isHumanTeamOpen,AFTER_HOURS_MESSAGE,AFTER_HOURS_NOTICE_WINDOW_HOURS} from '../_shared/ana-hours-v1.mjs';
 import {buildAnaRuntimeInstructions,routeAnaMessage} from '../_shared/ana-admin-config-v1.mjs';
 
@@ -165,6 +167,82 @@ async function finishHandoff(db:any,job:any,meta:{accessToken:string,graphVersio
   return await finishLive(db,noticed?{...args,p_metadata:{...(args.p_metadata||{}),after_hours_notice:true}}:args);
 }
 
+async function sendLiveText(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,result:any,generated:any,routeMetadata:any,extra:any={}){
+  const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:result.response_text});
+  if(prepared.error||prepared.data?.ok!==true){
+    return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
+      p_reason:prepared.data?.error||'live_send_gate_closed',p_model:model,p_provider_response_id:generated.response_id||null,p_metadata:{...routeMetadata,...extra}});
+  }
+  let sent:any;
+  try{
+    sent=await sendTextViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,
+      toE164:prepared.data.to_phone_e164,text:prepared.data.text,graphVersion:meta.graphVersion,timeoutMs:15000});
+  }catch(error:any){
+    const code=error instanceof MetaTransportError?error.code:clean(error?.message||'meta_send_error',180);
+    await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:code});
+    return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
+      p_reason:'meta_send_failed',p_model:model,p_provider_response_id:generated.response_id||null,p_error:code,
+      p_metadata:{...routeMetadata,...extra,uncertain:error instanceof MetaTransportError&&error.uncertain===true}});
+  }
+  const acceptedAt=new Date().toISOString();
+  const accepted=await db.rpc('ops2_ana_accept_live_outbound_v1',{p_outbox_id:prepared.data.outbox_id,p_provider_message_id:sent.providerMessageId,p_accepted_at:acceptedAt});
+  if(accepted.error||accepted.data?.ok!==true){
+    await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:'meta_accepted_persist_failed'});
+    return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:'meta_accepted_persist_failed',p_model:model,
+      p_provider_response_id:generated.response_id||null,p_error:'meta_accepted_persist_failed',p_metadata:{...routeMetadata,...extra,provider_message_id:sent.providerMessageId}});
+  }
+  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_text:result.response_text,p_confidence:result.confidence,
+    p_reason:result.reason,p_model:model,p_provider_response_id:generated.response_id||null,
+    p_metadata:{...routeMetadata,...extra,outbox_id:prepared.data.outbox_id,message_id:accepted.data?.message_id,provider_message_id:sent.providerMessageId,
+      missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
+}
+
+// Resposta em áudio: só para quem mandou áudio e só se a chave ANA_VOICE permitir. Qualquer falha devolve {sent:false}
+// e o texto é enviado normalmente. Se o envio ficar incerto (a Meta pode ter entregue), o texto NÃO é reenviado.
+async function trySendVoice(db:any,job:any,meta:{accessToken:string,graphVersion:string},apiKey:string,text:string):Promise<any>{
+  try{
+    const mode=Deno.env.get('ANA_VOICE')||'off';
+    if(voiceMode(mode)==='off'||!canSpeak(text))return {sent:false,reason:'voice_off'};
+    const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+    if(!voiceAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_VOICE_TEST_NUMBERS')||''}))return {sent:false,reason:'voice_not_allowed'};
+    const voice=await synthesizeVoice({apiKey,text,model:Deno.env.get('ANA_VOICE_MODEL')||DEFAULT_VOICE_MODEL,voice:Deno.env.get('ANA_VOICE_NAME')||DEFAULT_VOICE_NAME});
+    if(!voice.ok)return {sent:false,reason:voice.error};
+    const prepared=await db.rpc('ops2_ana_begin_live_audio_send_v1',{p_job_id:job.id,p_text:text});
+    if(prepared.error||prepared.data?.ok!==true)return {sent:false,reason:prepared.data?.error||'voice_gate_closed'};
+    const outboxId=prepared.data.outbox_id;
+    let sent:any,mediaId='';
+    try{
+      const uploaded=await uploadMetaMedia({accessToken:meta.accessToken,graphVersion:meta.graphVersion,phoneNumberId:prepared.data.phone_number_id,
+        mimeType:'audio/ogg',filename:'ana.ogg',bytes:voice.bytes});
+      mediaId=uploaded.mediaId;
+      sent=await sendMediaViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,toE164:prepared.data.to_phone_e164,
+        mediaType:'audio',mediaId,voice:true,graphVersion:meta.graphVersion,timeoutMs:15000});
+    }catch(error:any){
+      const code=error instanceof MetaTransportError?error.code:clean(error?.message||'voice_send_error',180);
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:outboxId,p_reason:code});
+      return {sent:false,reason:code,uncertain:error instanceof MetaTransportError&&error.uncertain===true};
+    }
+    const accepted=await db.rpc('ops2_ana_accept_live_audio_outbound_v1',{p_outbox_id:outboxId,p_provider_message_id:sent.providerMessageId,p_provider_media_id:mediaId,p_accepted_at:new Date().toISOString()});
+    if(accepted.error||accepted.data?.ok!==true){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:outboxId,p_reason:'voice_accepted_persist_failed'});
+      return {sent:true,reason:'voice_accepted_persist_failed',provider_message_id:sent.providerMessageId};
+    }
+    // Cópia para o player do Admin (30 dias). Extra: se falhar, o áudio já foi entregue ao cliente.
+    try{
+      const messageId=String(accepted.data.message_id);
+      const objectPath='outbound/'+messageId+'/ana.ogg';
+      const up=await db.storage.from('attendance-media-v1').upload(objectPath,new Blob([voice.bytes],{type:'audio/ogg'}),{contentType:'audio/ogg',upsert:true});
+      if(!up.error){
+        const row=await db.from('attendance_media_cache_v1').insert({message_id:messageId,object_path:objectPath,mime_type:'audio/ogg',filename:'ana.ogg',expires_at:new Date(Date.now()+30*86400000).toISOString()});
+        if(row.error)await db.storage.from('attendance-media-v1').remove([objectPath]);
+      }
+    }catch(_){/* player do Admin é um extra */}
+    return {sent:true,message_id:accepted.data.message_id,outbox_id:outboxId,provider_message_id:sent.providerMessageId};
+  }catch(error:any){
+    return {sent:false,reason:clean(error?.message||'voice_error',120)};
+  }
+}
+
 async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{accessToken:string,graphVersion:string}){
   const firstGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
   if(firstGate.error||firstGate.data?.allowed!==true){
@@ -275,33 +353,22 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
       p_reason:'human_review_required',p_model:model,p_provider_response_id:generated.response_id||null,
       p_metadata:{...routeMetadata,source_reason:result.reason,missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
   }
-  const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:result.response_text});
-  if(prepared.error||prepared.data?.ok!==true){
-    return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
-      p_reason:prepared.data?.error||'live_send_gate_closed',p_model:model,p_provider_response_id:generated.response_id||null,p_metadata:routeMetadata});
+  let voiceMeta:any={};
+  if(isAudio){
+    const voice=await trySendVoice(db,job,meta,apiKey,result.response_text);
+    voiceMeta={voice_sent:voice.sent===true,voice_reason:voice.reason||null};
+    if(voice.uncertain){
+      return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
+        p_reason:'voice_send_uncertain',p_model:model,p_provider_response_id:generated.response_id||null,p_error:voice.reason,p_metadata:{...routeMetadata,...voiceMeta}});
+    }
+    if(voice.sent&&!needsTextCompanion(result.response_text)){
+      return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_text:result.response_text,p_confidence:result.confidence,
+        p_reason:result.reason,p_model:model,p_provider_response_id:generated.response_id||null,
+        p_metadata:{...routeMetadata,...voiceMeta,message_id:voice.message_id,outbox_id:voice.outbox_id,provider_message_id:voice.provider_message_id,
+          missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
+    }
   }
-  let sent:any;
-  try{
-    sent=await sendTextViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,
-      toE164:prepared.data.to_phone_e164,text:prepared.data.text,graphVersion:meta.graphVersion,timeoutMs:15000});
-  }catch(error:any){
-    const code=error instanceof MetaTransportError?error.code:clean(error?.message||'meta_send_error',180);
-    await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:code});
-    return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
-      p_reason:'meta_send_failed',p_model:model,p_provider_response_id:generated.response_id||null,p_error:code,
-      p_metadata:{...routeMetadata,uncertain:error instanceof MetaTransportError&&error.uncertain===true}});
-  }
-  const acceptedAt=new Date().toISOString();
-  const accepted=await db.rpc('ops2_ana_accept_live_outbound_v1',{p_outbox_id:prepared.data.outbox_id,p_provider_message_id:sent.providerMessageId,p_accepted_at:acceptedAt});
-  if(accepted.error||accepted.data?.ok!==true){
-    await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:'meta_accepted_persist_failed'});
-    return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:'meta_accepted_persist_failed',p_model:model,
-      p_provider_response_id:generated.response_id||null,p_error:'meta_accepted_persist_failed',p_metadata:{...routeMetadata,provider_message_id:sent.providerMessageId}});
-  }
-  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_text:result.response_text,p_confidence:result.confidence,
-    p_reason:result.reason,p_model:model,p_provider_response_id:generated.response_id||null,
-    p_metadata:{...routeMetadata,outbox_id:prepared.data.outbox_id,message_id:accepted.data?.message_id,provider_message_id:sent.providerMessageId,
-      missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
+  return await sendLiveText(db,job,meta,model,result,generated,routeMetadata,voiceMeta);
 }
 
 async function processJob(db:any,job:any,apiKey:string,model:string){

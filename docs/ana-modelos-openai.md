@@ -22,3 +22,11 @@ Conferido em 29/11/2026, direto na lista de modelos da conta (o campo `shutdown_
 ## Como conferir de novo
 
 A lista de modelos da conta (`GET /v1/models`) traz `shutdown_date` por modelo. Vale repetir a conferência antes de qualquer data acima e a cada troca de modelo.
+
+## Resposta em áudio (voz)
+
+- Só responde em áudio quem mandou áudio. Respostas com número, valor, data, link ou Pix vão **também por texto**.
+- Modelo `gpt-audio-1.5`, voz `sage`, formato opus, enviado como mensagem de voz do WhatsApp.
+- Se a voz falhar por qualquer motivo, a ANA envia o texto normalmente. Se o envio do áudio ficar incerto (Meta pode ter entregue), o texto não é reenviado.
+- Chaves (segredos do Supabase): `ANA_VOICE` = `off` (padrão), `test` (só números em `ANA_VOICE_TEST_NUMBERS`, separados por vírgula) ou `on` (todos). Opcionais: `ANA_VOICE_MODEL`, `ANA_VOICE_NAME`.
+- O texto falado fica guardado em `metadata.transcript` da mensagem e uma cópia do áudio fica 30 dias no Admin.

@@ -178,8 +178,8 @@ export async function sendTemplateViaMeta({ accessToken, phoneNumberId, toE164, 
   const request = validateTemplateRequest({ accessToken, phoneNumberId, toE164, templateName, languageCode, components, graphVersion, timeoutMs, fetchImpl });
   return await postMetaMessage(request, { messaging_product: 'whatsapp', recipient_type: 'individual', to: request.to, type: 'template', template: { name: request.name, language: { code: request.language }, components: request.components } }, fetchImpl);
 }
-export async function sendMediaViaMeta({ accessToken, phoneNumberId, toE164, mediaType, mediaId, caption = '', filename = '', graphVersion, timeoutMs = 10000, fetchImpl = globalThis.fetch } = {}) {
+export async function sendMediaViaMeta({ accessToken, phoneNumberId, toE164, mediaType, mediaId, caption = '', filename = '', voice = false, graphVersion, timeoutMs = 10000, fetchImpl = globalThis.fetch } = {}) {
   const request = validateMediaRequest({ accessToken, phoneNumberId, toE164, graphVersion, timeoutMs, fetchImpl, mediaType, mediaId, caption, filename });
-  const media = { id: request.id }; if (request.type !== 'audio' && request.caption) media.caption = request.caption; if (request.type === 'document' && request.filename) media.filename = request.filename;
+  const media = { id: request.id }; if (request.type !== 'audio' && request.caption) media.caption = request.caption; if (request.type === 'document' && request.filename) media.filename = request.filename; if (request.type === 'audio' && voice === true) media.voice = true;
   return await postMetaMessage(request, { messaging_product: 'whatsapp', recipient_type: 'individual', to: request.to, type: request.type, [request.type]: media }, fetchImpl);
 }
