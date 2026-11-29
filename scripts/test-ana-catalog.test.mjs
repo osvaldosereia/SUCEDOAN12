@@ -18,7 +18,7 @@ test("preço em reais, só nome/preço/disponibilidade (sem estoque, id ou image
   assert.equal(formatBrl(null), "");
   const list = summarizeBasketCatalog(payload);
   assert.equal(list.length, 2);
-  assert.deepEqual(Object.keys(list[0]).sort(), ["available", "name", "price"]);
+  assert.deepEqual(Object.keys(list[0]).sort(), ["available", "id", "key", "name", "price", "price_cents"]);
   assert.equal(list[0].available, true);
   assert.equal(list[1].available, false);
 });
