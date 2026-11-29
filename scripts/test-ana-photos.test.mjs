@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
-  basketPhotoUrl, fetchBasketPhoto, photoCaption, photoRequest, photosAllowed, photosMode, resetPhotoCache,
+  PHOTO_BASE_URL, PHOTO_KEYS, basketPhotoUrl, fetchBasketPhoto, photoCaption, photoRequest, photosAllowed, photosMode, resetPhotoCache,
 } from "../supabase/functions/_shared/ana-photos-v1.mjs";
 import { advanceOrderFlow } from "../supabase/functions/_shared/ana-order-flow-v1.mjs";
 
@@ -21,8 +21,8 @@ test("pedido de foto: precisa falar de foto E de cesta; reconhece o tamanho", ()
 });
 
 test("a foto vem do site (JPEG leve); chave inválida não vira endereço", () => {
-  assert.equal(basketPhotoUrl("grande"), "https://donaantonia.com.br/site/assets/cestas/cesta-grande.jpg");
-  assert.equal(basketPhotoUrl("ECONOMICA"), "https://donaantonia.com.br/site/assets/cestas/cesta-economica.jpg");
+  assert.equal(basketPhotoUrl("grande"), "https://donaantonia.com.br/site/assets/cestas-wa/cesta-grande.jpg");
+  assert.equal(basketPhotoUrl("ECONOMICA"), "https://donaantonia.com.br/site/assets/cestas-wa/cesta-economica.jpg");
   assert.equal(basketPhotoUrl("../../etc/passwd"), "");
   assert.equal(basketPhotoUrl("gigante"), "");
   assert.equal(basketPhotoUrl(null), "");
@@ -97,4 +97,15 @@ test("worker e banco: só com ANA_PHOTOS, foto com travas do atendimento e acess
   assert.match(sql, /'ana-live-image:'/);
   assert.match(sql, /revoke execute on function public\.ops2_ana_begin_live_image_send_v1\(uuid, text, integer\) from public, anon, authenticated/);
   assert.match(sql, /grant execute on function public\.ops2_ana_accept_live_image_outbound_v1\(uuid, text, text, timestamptz\) to service_role/);
+});
+
+test("as fotos enviadas existem no repositório e são JPEG de verdade (nada de PNG com nome .jpg)", () => {
+  assert.equal(PHOTO_BASE_URL, "https://donaantonia.com.br/site/assets/cestas-wa/");
+  for (const key of PHOTO_KEYS) {
+    const path = `site/assets/cestas-wa/cesta-${key}.jpg`;
+    assert.ok(existsSync(path), path);
+    const bytes = readFileSync(path);
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff], `${path} não é JPEG`);
+    assert.ok(bytes.byteLength > 5000 && bytes.byteLength < 1.5 * 1024 * 1024, `${path} com tamanho estranho`);
+  }
 });
