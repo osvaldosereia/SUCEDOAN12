@@ -90,6 +90,8 @@
     }
   
 
+    const AUTO_LOOKUP_FULL_MS = 350;
+    const AUTO_LOOKUP_SHORT_MS = 1400;
     let lookupSequence = 0;
     let checkoutPhone = "";
     let verifiedCustomerDocumentLast4 = "";
@@ -688,6 +690,33 @@
           };
         })
       }, ...products];
+    }
+
+    // Busca o cadastro sozinho quando o telefone parece completo, sem o cliente apertar "Buscar".
+    // Com 11 dígitos (DDD + celular) busca logo; com 10 espera um pouco, pois o cliente pode
+    // estar digitando o nono dígito. O botão "Buscar" continua funcionando.
+    let autoLookupTimer = 0;
+    let lastAutoLookupPhone = "";
+
+    function typedPhoneDigits() {
+      let digits = phoneDigits($("customer-phone").value);
+      if (digits.startsWith("00")) digits = digits.slice(2);
+      if (digits.startsWith("55") && (digits.length === 12 || digits.length === 13)) digits = digits.slice(2);
+      return digits;
+    }
+
+    function scheduleAutoLookup() {
+      window.clearTimeout(autoLookupTimer);
+      const digits = typedPhoneDigits();
+      // 11 dígitos = DDD + celular completo. 10 dígitos só vale se for telefone fixo
+      // (um celular com 10 dígitos ainda está sendo digitado).
+      const complete = digits.length === 11 || (digits.length === 10 && !/[6-9]/.test(digits.charAt(2)));
+      if (!complete || digits === lastAutoLookupPhone) return;
+      autoLookupTimer = window.setTimeout(() => {
+        if (typedPhoneDigits() !== digits) return;
+        lastAutoLookupPhone = digits;
+        lookupCustomer();
+      }, digits.length === 11 ? AUTO_LOOKUP_FULL_MS : AUTO_LOOKUP_SHORT_MS);
     }
 
     async function lookupCustomer() {
@@ -1293,6 +1322,7 @@
         resetCustomerState($("customer-phone").value.trim()
           ? "O telefone mudou. Busque novamente."
           : "Informe seu WhatsApp para buscar o cadastro ou criar um novo.");
+        scheduleAutoLookup();
       });
       $("customer-phone").addEventListener("keydown", (event) => { if (event.key === "Enter") lookupCustomer(); });
       $("customer-registration").addEventListener("submit", saveCustomerRegistration);
