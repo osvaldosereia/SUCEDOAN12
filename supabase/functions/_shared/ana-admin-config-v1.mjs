@@ -170,9 +170,11 @@ export function buildAnaRuntimeInstructions(configuration){
   return `${ANA_DRY_RUN_INSTRUCTIONS}\n\nPreferências de estilo permitidas: use linguagem ${tone}. ${length} ${emoji} ${firstName}\n\nFatos aprovados do conhecimento (fonte autorizada; não substituem confirmação de dados dinâmicos):\n${facts||'- Nenhum fato adicional publicado.'}`;
 }
 
-function requiresDynamicConfirmation(inboundText=''){
+function requiresDynamicConfirmation(inboundText='',context={}){
   const text=normalizeAnaMatchText(inboundText);
   if(!text)return false;
+  // Com pedido do próprio cliente no contexto, perguntas sobre o pedido podem ser respondidas.
+  if(context.hasCustomerOrders&&/\bpedido\b/.test(text))return false;
   const phrases=['preco','qual o preco','quanto custa','valor','qual o valor','estoque','tem estoque','tem em estoque'];
   return phrases.some(phrase=>` ${text} `.includes(` ${phrase} `));
 }
@@ -182,7 +184,7 @@ export function routeAnaMessage(configuration,inboundText,channel,context={}){
   if(!validation.ok)return {path:'handoff',reason:'active_config_invalid'};
   const trigger=evaluateAnaTriggers(configuration,inboundText,channel,context);
   if(!trigger.matched){
-    if(requiresDynamicConfirmation(inboundText))return {path:'handoff',reason:'dynamic_data_requires_confirmation'};
+    if(requiresDynamicConfirmation(inboundText,context))return {path:'handoff',reason:'dynamic_data_requires_confirmation'};
     return {path:'ai'};
   }
   if(Array.isArray(trigger.actions)&&trigger.actions.length>1)return {path:'actions',triggerKey:trigger.triggerKey,actions:trigger.actions};
