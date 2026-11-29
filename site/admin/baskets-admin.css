@@ -1583,3 +1583,7 @@
 .basket-unavailable-notice[hidden] { display: none; }
 .basket-unavailable-notice strong { color: #b3261e; }
 .basket-unavailable-notice ul { margin: 2px 0; padding-left: 18px; }
+
+.basket-expiring-soon { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #e6c36a; border-left: 4px solid #b7791f; border-radius: 10px; background: #fff8e6; }
+.basket-expiring-soon strong { color: #8a5a00; }
+.basket-expiring-soon ul { margin: 2px 0; padding-left: 18px; }
