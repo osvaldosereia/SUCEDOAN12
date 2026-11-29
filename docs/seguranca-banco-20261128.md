@@ -55,3 +55,9 @@ alter default privileges in schema public revoke truncate, trigger, references o
 | 6 | `site_url` do Auth em `https://donaantonia.com.br` | `http://localhost:3000` |
 
 Conferido depois: as configurações foram lidas de volta, a migração está registrada e a loja, o Admin e o WhatsApp seguem respondendo normalmente.
+
+
+## Atualização de 29/11/2026
+
+- `supabase_stock_pending_reservations_v1` e `force_supabase_stock_authority_v1` deixaram de ser executáveis por `anon`, `authenticated` e `public`. Só o servidor (`service_role`) executa. Antes, qualquer pessoa com a chave pública podia perguntar quanto estoque de um produto estava reservado. Dependências conferidas (views de estoque da loja e funções de reserva, todas executadas pelo servidor) e testadas com `service_role` antes e depois. Preços das cestas conferidos depois da mudança.
+- Migração: `20261129042456_revoke_public_execute_stock_functions_v1.sql`.
