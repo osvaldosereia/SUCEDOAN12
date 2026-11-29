@@ -6,8 +6,10 @@
 import { fetchMetaMediaInfo, fetchMetaMediaResponse } from './whatsapp-meta-media-v1.mjs';
 
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
-export const DEFAULT_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
-export const FALLBACK_TRANSCRIBE_MODEL = 'whisper-1';
+// gpt-transcribe é o modelo atual. Os antigos (gpt-4o-mini-transcribe e whisper-1) saem do ar em 26/02/2027;
+// o primeiro fica só como reserva enquanto existir. Datas conferidas em 29/11/2026 na lista de modelos da conta.
+export const DEFAULT_TRANSCRIBE_MODEL = 'gpt-transcribe';
+export const FALLBACK_TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
 export const AUDIO_MIN_CONFIDENCE = 0.9;
 
 const TRANSCRIBE_HINT = 'Conversa de WhatsApp com a Dona Antônia, loja de cestas básicas em Cuiabá e Várzea Grande. Assuntos comuns: pedido, cesta, entrega, pagamento, Pix, endereço, produtos.';

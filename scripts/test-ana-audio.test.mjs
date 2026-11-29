@@ -26,18 +26,18 @@ test("baixa o áudio da Meta, manda à OpenAI e devolve o texto", async () => {
   assert.equal(call.url, "https://api.openai.com/v1/audio/transcriptions");
   assert.equal(call.headers.Authorization, "Bearer sk-test");
   assert.equal(call.form.get("language"), "pt");
-  assert.equal(call.form.get("model"), "gpt-4o-mini-transcribe");
+  assert.equal(call.form.get("model"), "gpt-transcribe");
 });
 
-test("se o modelo escolhido não existe, tenta o whisper-1", async () => {
+test("se o modelo escolhido não existe, tenta o modelo de reserva", async () => {
   const models = [];
   const fetchFn = async (url, init) => {
     const model = init.body.get("model");
     models.push(model);
-    return model === "whisper-1" ? new Response(JSON.stringify({ text: "Bom dia" }), { status: 200 }) : new Response("{}", { status: 404 });
+    return model === "gpt-4o-mini-transcribe" ? new Response(JSON.stringify({ text: "Bom dia" }), { status: 200 }) : new Response("{}", { status: 404 });
   };
   const result = await transcribeInboundAudio({ message, apiKey: "k", accessToken: "t", graphVersion: "v23.0", fetchFn, mediaInfoFn: okInfo, mediaResponseFn: okAudio });
-  assert.deepEqual(models, ["gpt-4o-mini-transcribe", "whisper-1"]);
+  assert.deepEqual(models, ["gpt-transcribe", "gpt-4o-mini-transcribe"]);
   assert.equal(result.ok, true);
 });
 
