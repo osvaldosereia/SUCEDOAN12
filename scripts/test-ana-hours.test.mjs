@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AFTER_HOURS_MESSAGE, cuiabaClock, isHumanTeamOpen } from "../supabase/functions/_shared/ana-hours-v1.mjs";
+import { AFTER_HOURS_MESSAGE, AFTER_HOURS_PRICE_MESSAGE, afterHoursMessageFor, cuiabaClock, isHumanTeamOpen } from "../supabase/functions/_shared/ana-hours-v1.mjs";
 
 // Cuiabá é UTC-4 o ano todo (sem horário de verão).
 const at = (iso) => new Date(iso);
@@ -27,6 +27,15 @@ test("o relógio usa a data de Cuiabá, não a de UTC", () => {
 test("mensagem de aviso curta, com horário e sem prometer hora de resposta", () => {
   assert.match(AFTER_HOURS_MESSAGE, /segunda a sábado, das 8h às 17h/);
   assert.ok(AFTER_HOURS_MESSAGE.length < 200);
+});
+
+test("pergunta de preço ou estoque fora do horário recebe o link do catálogo junto com o horário da equipe", () => {
+  assert.equal(afterHoursMessageFor("dynamic_data_requires_confirmation"), AFTER_HOURS_PRICE_MESSAGE);
+  assert.equal(afterHoursMessageFor("human_review_required"), AFTER_HOURS_MESSAGE);
+  assert.equal(afterHoursMessageFor(undefined), AFTER_HOURS_MESSAGE);
+  assert.match(AFTER_HOURS_PRICE_MESSAGE, /www\.donaantonia\.com\.br/);
+  assert.match(AFTER_HOURS_PRICE_MESSAGE, /segunda a sábado, das 8h às 17h/);
+  assert.ok(AFTER_HOURS_PRICE_MESSAGE.length < 260);
 });
 
 test("o worker avisa fora do horário só nos encaminhamentos para a equipe e tem chave de emergência", () => {

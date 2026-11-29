@@ -7,7 +7,7 @@ import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
 import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
-import {isHumanTeamOpen,AFTER_HOURS_MESSAGE,AFTER_HOURS_NOTICE_WINDOW_HOURS} from '../_shared/ana-hours-v1.mjs';
+import {isHumanTeamOpen,afterHoursMessageFor,AFTER_HOURS_NOTICE_WINDOW_HOURS} from '../_shared/ana-hours-v1.mjs';
 import {buildAnaRuntimeInstructions,routeAnaMessage} from '../_shared/ana-admin-config-v1.mjs';
 
 const cors={
@@ -134,7 +134,7 @@ async function finishLive(db:any,args:any){
 
 // Quando a ANA precisa passar para a equipe fora do horário (seg a sáb, 8h às 17h), avisa o cliente uma vez a cada
 // 10 horas por conversa. Desliga pelo segredo ANA_AFTER_HOURS=off. Qualquer falha aqui não atrapalha o encaminhamento.
-async function afterHoursNotice(db:any,job:any,meta:{accessToken:string,graphVersion:string}){
+async function afterHoursNotice(db:any,job:any,meta:{accessToken:string,graphVersion:string},reason?:string){
   try{
     if((Deno.env.get('ANA_AFTER_HOURS')||'').toLowerCase()==='off')return false;
     if(isHumanTeamOpen())return false;
@@ -142,7 +142,7 @@ async function afterHoursNotice(db:any,job:any,meta:{accessToken:string,graphVer
     const recent=await db.from('whatsapp_ana_jobs_v1').select('id').eq('conversation_id',job.conversation_id)
       .eq('metadata->>after_hours_notice','true').gte('created_at',since).limit(1);
     if(recent.error||(recent.data||[]).length)return false;
-    const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:AFTER_HOURS_MESSAGE});
+    const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:afterHoursMessageFor(reason)});
     if(prepared.error||prepared.data?.ok!==true)return false;
     let sent:any;
     try{
@@ -163,7 +163,7 @@ async function afterHoursNotice(db:any,job:any,meta:{accessToken:string,graphVer
 
 // Encaminha para a equipe e, fora do horário, avisa o cliente.
 async function finishHandoff(db:any,job:any,meta:{accessToken:string,graphVersion:string},args:any){
-  const noticed=await afterHoursNotice(db,job,meta);
+  const noticed=await afterHoursNotice(db,job,meta,args?.p_reason);
   return await finishLive(db,noticed?{...args,p_metadata:{...(args.p_metadata||{}),after_hours_notice:true}}:args);
 }
 
