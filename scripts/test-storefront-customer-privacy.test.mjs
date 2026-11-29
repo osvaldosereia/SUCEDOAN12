@@ -136,3 +136,10 @@ test("pedido recusado grava só o código do motivo, sem atrapalhar a resposta",
   assert.match(edge, /from\("storefront_order_rejections_v1"\)\.insert\(\{error_code:/);
   assert.doesNotMatch(edge, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*(phone|name|address)/i);
 });
+
+test("checkout busca o cadastro sozinho quando o telefone está completo", () => {
+  assert.match(checkout, /function scheduleAutoLookup\(\)/);
+  assert.match(checkout, /digits\.length === 11 \|\| \(digits\.length === 10 && !\/\[6-9\]\/\.test\(digits\.charAt\(2\)\)\)/);
+  assert.match(checkout, /scheduleAutoLookup\(\);\n      \}\);/);
+  assert.match(checkout, /\$\("lookup-button"\)\.addEventListener\("click", lookupCustomer\)/);
+});
