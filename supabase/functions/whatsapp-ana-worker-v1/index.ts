@@ -6,7 +6,7 @@ import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
 import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
-import {advanceOrderFlow,fetchDeliveryOptions,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
+import {advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
 import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
@@ -348,16 +348,29 @@ async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:
   const base={buttons:true,reply_id:replyId,order_flow:true};
   const conversation=(await db.from('conversations').select('id,customer_id,wa_contact_e164').eq('id',job.conversation_id).maybeSingle()).data;
   const baseUrl=Deno.env.get('SUPABASE_URL')||'';
+  const account=await db.from('whatsapp_accounts').select('phone_e164').eq('id',job.whatsapp_account_id).maybeSingle();
+  const storeLine=String(account.data?.phone_e164||'').replace(/\D/g,'').slice(-4);
   const outcome=await advanceOrderFlow({db,conversation,replyId:replyId==='ana:pedido'?'ana:o:start':replyId,deps:{
     catalog:()=>fetchBasketCatalog({baseUrl}),
+    basketDetail:(id:string)=>fetchBasketDetail({baseUrl,basketId:id}),
     deliveryOptions:()=>fetchDeliveryOptions({baseUrl}),
     address:()=>loadCustomerAddress(db,conversation),
     siteLink:()=>issueCatalogLink(db,job),
     sendInteractive:(message:any)=>sendInteractive(db,job,meta,message),
     sendText:(text:string)=>sendPlainText(db,job,meta,text),
+    createOrder:(draft:any)=>submitChatOrder({baseUrl,draft,conversation,storeLine}),
   }});
   if(outcome.ok===true){
-    return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:outcome.reason||'order_step',p_model:model,p_metadata:{...base,order_step:outcome.step||null}});
+    return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:outcome.reason||'order_step',p_model:model,
+      p_metadata:{...base,order_step:outcome.step||null,order_id:outcome.order_id||null}});
+  }
+  // Quando só uma pessoa resolve, o cliente nunca fica sem resposta.
+  if(outcome.reason==='order_submit_uncertain'){
+    await sendPlainText(db,job,meta,'Estou conferindo se o seu pedido foi registrado. Em breve um atendente entrará em contato para confirmar. 😊');
+  }else if(outcome.reason==='order_submit_failed'){
+    await sendPlainText(db,job,meta,'Não consegui concluir o pedido por aqui. Já avisei a equipe, e um atendente vai te ajudar. 😊');
+  }else if(outcome.reason!=='order_send_failed'&&outcome.reason!=='order_send_uncertain'&&isHumanTeamOpen()){
+    await sendPlainText(db,job,meta,'Certo! Já avisei a equipe, e uma pessoa vai te atender por aqui. 😊');
   }
   if(outcome.reason==='order_send_uncertain'){
     return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:'order_send_uncertain',p_model:model,p_error:outcome.error||null,p_metadata:base});

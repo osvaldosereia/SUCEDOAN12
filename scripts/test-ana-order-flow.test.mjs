@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
-  addressConfirmMessage, advanceOrderFlow, basketListMessage, deliveryButtonsMessage, deliveryTitle, formatAddress, isOrderReply,
-  isServiceCity, ordersAllowed, ordersMode, parseOrderReply, paymentButtonsMessage, summaryMessage,
+  addressConfirmMessage, advanceOrderFlow, basketListMessage, compareBasketsText, deliveryButtonsMessage, deliveryTitle, explainSubmitError,
+  fetchBasketDetail, formatAddress, formatBasketProducts, isOrderReply, isServiceCity, orderConfirmedText, ordersAllowed, ordersMode,
+  parseOrderReply, paymentButtonsMessage, submitChatOrder, summaryMessage,
 } from "../supabase/functions/_shared/ana-order-flow-v1.mjs";
 
 const CATALOG = [
@@ -28,14 +29,21 @@ function fakeDb() {
     const chain = {
       eq(key, value) { filters.push([key, value]); return chain; },
       select() { return chain; },
+      gte() { return chain; },
+      limit() { return chain; },
       maybeSingle() {
         if (action === 'insert') { const row = { id: `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, status: 'open', step: 'basket', ...payload }; rows.push(row); return Promise.resolve({ data: { ...row }, error: null }); }
         const found = rows.find((row) => matches(row, filters));
         return Promise.resolve({ data: found ? { ...found } : null, error: null });
       },
       then(resolve) {
-        if (action === 'update') rows.filter((row) => matches(row, filters)).forEach((row) => Object.assign(row, payload));
-        resolve({ error: null });
+        let data = null;
+        if (action === 'update') {
+          const hit = rows.filter((row) => matches(row, filters));
+          hit.forEach((row) => Object.assign(row, payload));
+          data = hit.map((row) => ({ id: row.id }));
+        }
+        resolve({ data, error: null });
       },
     };
     return chain;
@@ -47,6 +55,8 @@ function makeDeps(overrides = {}) {
   const sent = { interactive: [], text: [] };
   const deps = {
     catalog: async () => CATALOG, deliveryOptions: async () => OPTIONS, address: async () => ADDRESS,
+    basketDetail: async (id) => ({ id, name: "x", items: [{ name: "Arroz 5 kg Rei", quantity: 4 }, { name: "Feijão 1 kg", quantity: 2 }] }),
+    createOrder: async () => ({ ok: true, order_id: "22222222-2222-4222-8222-222222222222", order_code: "DC07", public_url: "https://www.donaantonia.com.br/pedido/ABC" }),
     siteLink: async () => "https://www.donaantonia.com.br/site/?catalog_code=1234",
     sendInteractive: async (message) => { sent.interactive.push(message); return { ok: true }; },
     sendText: async (text) => { sent.text.push(text); return true; },
@@ -57,6 +67,8 @@ function makeDeps(overrides = {}) {
 
 test("códigos dos botões e chave ANA_ORDERS (desligada por padrão)", () => {
   assert.deepEqual(parseOrderReply("ana:o:b:grande"), { action: "basket", value: "grande" });
+  assert.deepEqual(parseOrderReply("ana:o:pick:grande"), { action: "pick", value: "grande" });
+  assert.deepEqual(parseOrderReply("ana:o:cmp"), { action: "compare" });
   assert.deepEqual(parseOrderReply("ana:o:d:2026-12-01"), { action: "delivery", value: "2026-12-01" });
   assert.deepEqual(parseOrderReply("ana:o:p:pix"), { action: "payment", value: "pix" });
   assert.equal(parseOrderReply("ana:o:p:cheque").action, "");
@@ -73,8 +85,8 @@ test("códigos dos botões e chave ANA_ORDERS (desligada por padrão)", () => {
 test("lista de cestas: só disponíveis, com preço, mais a opção de pedir pelo site", () => {
   const list = basketListMessage(CATALOG);
   const rows = list.action.sections[0].rows;
-  assert.deepEqual(rows.map((row) => row.id), ["ana:o:b:economica", "ana:o:b:grande", "ana:o:site"]);
-  assert.equal(rows[1].description, "R$ 410,00");
+  assert.deepEqual(rows.map((row) => row.id), ["ana:o:b:economica", "ana:o:b:grande", "ana:o:cmp", "ana:o:site"]);
+  assert.match(rows[1].description, /R\$ 410,00/);
   assert.equal(basketListMessage([]), null);
   assert.equal(basketListMessage([{ ...CATALOG[0], available: false }]), null);
 });
@@ -96,41 +108,142 @@ test("datas (3 primeiras), endereço, pagamento e resumo respeitam os limites da
   assert.equal(isServiceCity("Rondonópolis"), false);
 });
 
-test("fluxo completo até o resumo: cesta → data → endereço → pagamento → resumo, sem criar pedido", async () => {
+test("fluxo completo: ver a cesta → escolher → data → endereço → pagamento → resumo → confirmar cria o pedido", async () => {
   const db = fakeDb();
-  const { deps, sent } = makeDeps();
+  let created = 0;
+  const { deps, sent } = makeDeps({ createOrder: async (draft) => { created += 1; assert.equal(draft.price_cents, 41000); assert.equal(draft.payment_method, "PIX"); return { ok: true, order_id: "22222222-2222-4222-8222-222222222222", order_code: "DC07", public_url: "https://www.donaantonia.com.br/pedido/ABC" }; } });
   const run = (replyId) => advanceOrderFlow({ db, conversation: CONVERSATION, replyId, deps, now: NOW });
   assert.equal((await run("ana:o:start")).step, "basket");
-  assert.equal((await run("ana:o:b:grande")).step, "delivery");
+  // ver os produtos da cesta (texto) e a pergunta "quer esta cesta?"
+  assert.equal((await run("ana:o:b:grande")).step, "basket");
+  assert.match(sent.text.at(-1), /Cesta Grande – R\$ 410,00\nVem com:\n• Arroz 5 kg Rei \(4\)\n• Feijão 1 kg \(2\)/);
+  assert.deepEqual(sent.interactive.at(-1).action.buttons.map((b) => b.reply.id), ["ana:o:pick:grande", "ana:o:start", "ana:o:human"]);
+  assert.equal(db.rows[0].basket_id ?? null, null);
+  assert.equal((await run("ana:o:pick:grande")).step, "delivery");
   assert.equal((await run("ana:o:d:2026-12-02")).step, "address");
   assert.equal((await run("ana:o:a:ok")).step, "payment");
   assert.equal((await run("ana:o:p:pix")).step, "summary");
-  const draft = db.rows[0];
-  assert.equal(draft.basket_name, "Grande");
-  assert.equal(draft.price_cents, 41000);
-  assert.equal(draft.delivery_date, "2026-12-02");
-  assert.equal(draft.payment_method, "PIX");
-  assert.equal(draft.status, "open");
-  assert.equal(sent.interactive.length, 5);
-  // Confirmar ainda NÃO cria pedido: manda para o site e encerra o rascunho.
+  assert.equal(db.rows[0].basket_name, "Grande");
+  assert.equal(db.rows[0].price_cents, 41000);
+  assert.equal(db.rows[0].delivery_date, "2026-12-02");
+  assert.equal(db.rows[0].status, "open");
+  assert.equal(created, 0);
   const confirm = await run("ana:o:ok");
-  assert.equal(confirm.step, "site");
-  assert.equal(db.rows[0].status, "cancelled");
-  assert.equal(db.rows[0].order_id ?? null, null);
-  assert.match(sent.text.at(-1), /catalog_code=1234/);
+  assert.equal(confirm.step, "confirmed");
+  assert.equal(confirm.reason, "order_confirmed");
+  assert.equal(created, 1);
+  assert.equal(db.rows[0].status, "confirmed");
+  assert.equal(db.rows[0].order_code, "DC07");
+  assert.match(sent.text.at(-1), /Pedido confirmado! ✅ Seu pedido é o DC07\. Já enviei para separação e em breve um atendente entrará em contato/);
+  // toque repetido em "Confirmar": não cria outro pedido
+  const again = await run("ana:o:ok");
+  assert.equal(again.reason, "order_already_confirmed");
+  assert.equal(created, 1);
+});
+
+test("comparar cestas mostra preço e quantidade de produtos e volta para a lista", async () => {
+  const db = fakeDb();
+  const { deps, sent } = makeDeps();
+  await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:start", deps, now: NOW });
+  const result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:cmp", deps, now: NOW });
+  assert.equal(result.step, "basket");
+  assert.match(sent.text.at(-1), /Comparando as cestas:\n• Econômica: R\$ 89,90 – 2 produtos \(6 unidades\)\n• Grande: R\$ 410,00 – 2 produtos \(6 unidades\)/);
+  assert.equal(sent.interactive.at(-1).type, "list");
+});
+
+test("produtos da cesta: cabe em 1200 caracteres e avisa quando corta", () => {
+  const items = Array.from({ length: 60 }, (_, i) => ({ name: "Produto número " + i + " de teste do catálogo", quantity: 2 }));
+  const text = formatBasketProducts({ name: "Grande", price: "R$ 410,00", items });
+  assert.ok(text.length <= 1200, String(text.length));
+  assert.match(text, /… e mais \d+ itens \(todos no site\)$/);
+  const short = formatBasketProducts({ name: "Mini", price: "R$ 180,00", items: [{ name: "Arroz", quantity: 1 }] });
+  assert.equal(short, "Cesta Mini – R$ 180,00\nVem com:\n• Arroz");
+  assert.match(compareBasketsText([{ name: "Mini", price: "R$ 180,00", items: [{ name: "A", quantity: 2 }, { name: "B", quantity: 3 }] }]), /Mini: R\$ 180,00 – 2 produtos \(5 unidades\)/);
+});
+
+test("confirmar: erros do site nunca duplicam pedido e sempre dão um caminho", async () => {
+  const toSummary = async (createOrder) => {
+    const db = fakeDb(); const made = makeDeps({ createOrder });
+    const run = (replyId) => advanceOrderFlow({ db, conversation: CONVERSATION, replyId, deps: made.deps, now: NOW });
+    for (const id of ["ana:o:start", "ana:o:pick:grande", "ana:o:d:2026-12-02", "ana:o:a:ok", "ana:o:p:pix"]) await run(id);
+    return { db, run, ...made };
+  };
+  // valor mudou: mostra o novo total e pede nova confirmação
+  let t = await toSummary(async () => ({ ok: false, error: "checkout_price_changed", actual_total_cents: 43000 }));
+  let result = await t.run("ana:o:ok");
+  assert.equal(result.step, "summary");
+  assert.match(t.sent.interactive.at(-1).body.text, /R\$ 430,00/);
+  assert.equal(t.db.rows[0].status, "open");
+  assert.equal(t.db.rows[0].price_cents, 43000);
+  // cesta acabou: volta para a lista
+  t = await toSummary(async () => ({ ok: false, error: "stock_conflict" }));
+  result = await t.run("ana:o:ok");
+  assert.equal(result.step, "basket");
+  // data indisponível: volta para as datas
+  t = await toSummary(async () => ({ ok: false, error: "delivery_date_unavailable" }));
+  result = await t.run("ana:o:ok");
+  assert.equal(result.step, "delivery");
+  // resposta incerta (timeout): não tenta de novo, equipe confere
+  t = await toSummary(async () => ({ ok: false, error: "submit_uncertain", uncertain: true }));
+  result = await t.run("ana:o:ok");
+  assert.equal(result.handoff, true);
+  assert.equal(result.reason, "order_submit_uncertain");
+  assert.equal(t.db.rows[0].status, "confirmed");
+  // outro erro (ex.: limite de tentativas): equipe
+  t = await toSummary(async () => ({ ok: false, error: "rate_limited" }));
+  result = await t.run("ana:o:ok");
+  assert.equal(result.reason, "order_submit_failed");
+  assert.equal(explainSubmitError("delivery_date_unavailable"), "date");
+  assert.equal(explainSubmitError("qualquer"), "human");
+});
+
+test("criação do pedido usa o mesmo caminho do site: composição padrão, total esperado e origem do WhatsApp", async () => {
+  const calls = [];
+  const detailBody = { ok: true, basket: { id: "4084fff0-3f1a-450e-83c3-4df434359595", name: "Grande", display_price_cents: 41000, composition_number: 1 }, items: [
+    { position_id: "p1", product_id: "a1", name: "Arroz", quantity: 4, selected_options: [{ product_id: "a1", quantity: 4, name: "Arroz 5 kg" }] },
+    { position_id: "p2", product_id: "b2", name: "Feijão", quantity: 2, selected_options: [] },
+  ] };
+  const fetchFn = async (url, init) => {
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (String(url).includes("action=basket&")) return new Response(JSON.stringify(detailBody), { status: 200 });
+    return new Response(JSON.stringify({ ok: true, order_id: "22222222-2222-4222-8222-222222222222", order_number: "DC07", order_public_url: "https://x/p/1" }), { status: 200 });
+  };
+  const draft = { basket_id: "4084fff0-3f1a-450e-83c3-4df434359595", price_cents: 41000, payment_method: "PIX", delivery_date: "2026-12-02", address_id: ADDRESS.id };
+  const result = await submitChatOrder({ baseUrl: "https://abc.supabase.co", fetchFn, draft, conversation: CONVERSATION, storeLine: "0975" });
+  assert.deepEqual(result, { ok: true, order_id: "22222222-2222-4222-8222-222222222222", order_code: "DC07", public_url: "https://x/p/1" });
+  const payload = calls.at(-1).body;
+  assert.match(calls.at(-1).url, /action=submit_order$/);
+  assert.equal(payload.expected_total_cents, 41000);
+  assert.equal(payload.whatsapp_origin, "0975");
+  assert.equal(payload.marketing_context.campaign, "ana_chat");
+  assert.equal(payload.items[0].type, "basket_mold");
+  assert.deepEqual(payload.items[0].components.map((c) => c.position_id), ["p1", "p2"]);
+  assert.equal(payload.items[0].components[0].options[0].quantity, 4);
+  assert.equal(payload.delivery_customer_address_id, ADDRESS.id);
+  // se o preço do site mudou desde o resumo, não envia nada
+  calls.length = 0;
+  const changed = await submitChatOrder({ baseUrl: "https://abc.supabase.co", fetchFn, draft: { ...draft, price_cents: 40000 }, conversation: CONVERSATION, storeLine: "1018" });
+  assert.equal(changed.error, "checkout_price_changed");
+  assert.equal(changed.actual_total_cents, 41000);
+  assert.equal(calls.some((call) => /submit_order/.test(call.url)), false);
+  // timeout ou erro do servidor = incerto (não repete)
+  const uncertain = await submitChatOrder({ baseUrl: "https://abc.supabase.co", draft, conversation: CONVERSATION, fetchFn: async (url) => { if (String(url).includes("action=basket&")) return new Response(JSON.stringify(detailBody), { status: 200 }); throw new Error("timeout"); } });
+  assert.equal(uncertain.uncertain, true);
+  assert.equal((await fetchBasketDetail({ baseUrl: "http://inseguro", basketId: draft.basket_id })), null);
+  assert.match(orderConfirmedText({ code: "DC07" }), /Pedido confirmado! ✅ Seu pedido é o DC07/);
 });
 
 test("segurança do fluxo: preço só do catálogo, cesta indisponível, data fora da lista, botão fora de ordem e rascunho vencido", async () => {
   // cesta indisponível ou inventada volta para a lista
   let db = fakeDb(); let { deps, sent } = makeDeps();
   await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:start", deps, now: NOW });
-  let result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:b:media", deps, now: NOW });
+  let result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:pick:media", deps, now: NOW });
   assert.equal(result.step, "basket");
   assert.equal(db.rows.at(-1).basket_id ?? null, null);
   // data fora das 3 primeiras opções é recusada e a pergunta é repetida
   db = fakeDb(); ({ deps, sent } = makeDeps());
   await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:start", deps, now: NOW });
-  await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:b:grande", deps, now: NOW });
+  await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:pick:grande", deps, now: NOW });
   result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:d:2026-12-04", deps, now: NOW });
   assert.equal(result.step, "delivery");
   assert.equal(db.rows[0].delivery_date ?? null, null);
@@ -150,13 +263,13 @@ test("segurança do fluxo: preço só do catálogo, cesta indisponível, data fo
 
 test("quando só uma pessoa resolve: sem endereço, endereço fora de Cuiabá/Várzea Grande, falha no envio e botão de atendente", async () => {
   let db = fakeDb(); let { deps } = makeDeps({ address: async () => null });
-  for (const id of ["ana:o:start", "ana:o:b:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
+  for (const id of ["ana:o:start", "ana:o:pick:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
   let result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:d:2026-12-01", deps, now: NOW });
   assert.equal(result.step, "address");
   assert.deepEqual(db.rows[0].address_id ?? null, null);
 
   db = fakeDb(); ({ deps } = makeDeps({ address: async () => ({ ...ADDRESS, city: "Rondonópolis" }) }));
-  for (const id of ["ana:o:start", "ana:o:b:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
+  for (const id of ["ana:o:start", "ana:o:pick:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
   result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:d:2026-12-01", deps, now: NOW });
   assert.equal(result.handoff, true);
   assert.equal(result.reason, "order_address_outside_area");

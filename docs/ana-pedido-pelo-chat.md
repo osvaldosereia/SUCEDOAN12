@@ -17,13 +17,15 @@ Objetivo: o cliente que não quer usar o site faz o pedido inteiro conversando c
 - Fora da primeira versão: produtos avulsos/extras, trocar itens da cesta, cupom. Para isso a ANA manda o link do site (ou passa para a equipe).
 
 ## Fluxo (conduzido por botões e listas; a IA só entende texto livre)
-1. "Quero fazer um pedido" → lista com as cestas (nome + preço do catálogo). Cesta sem disponibilidade não aparece.
+1. "Quero fazer um pedido" → lista com as cestas (nome + preço do catálogo) + "Comparar cestas". Cesta sem disponibilidade não aparece.
+   - Ao tocar numa cesta, a ANA mostra **tudo o que vem nela** (lista de produtos como no site) e pergunta: "Quero esta cesta", "Ver outra cesta" ou "Falar com atendente". Dá para ver várias antes de escolher.
+   - "Comparar cestas" mostra, lado a lado, preço e quantidade de produtos de cada cesta.
 2. Quantidade (botões 1, 2, 3 ou "outra").
 3. Data de entrega (lista com as datas do site; passou das 11h, a primeira é no dia seguinte).
 4. Endereço: botão "Entregar em <rua, nº>" ou "Outro endereço" (pede CEP, número e complemento).
 5. Forma de pagamento (lista).
 6. **Resumo** escrito pelo sistema: cestas, total, data, endereço, pagamento → botões **Confirmar pedido**, **Alterar**, **Falar com atendente**.
-7. Ao confirmar: pedido criado e a ANA responde com o número e o link do pedido ("Meus pedidos").
+7. Ao confirmar: o pedido é criado **pelo mesmo caminho do site** (entra no Admin para separação, igual a um pedido do site, marcado com a campanha `ana_chat`). A ANA responde: "Pedido confirmado! Seu pedido é o DCxx. Já enviei para separação e em breve um atendente entrará em contato", com o link do pedido.
 
 ## Regras de segurança (inegociáveis)
 - **O preço nunca vem da IA nem do cliente.** O servidor cota (`basket_mold_quote`) e envia `expected_total_cents`; se o total mudar, o cliente vê o novo total e confirma de novo.
@@ -38,7 +40,7 @@ Objetivo: o cliente que não quer usar o site faz o pedido inteiro conversando c
 ## Etapas de construção (cada uma entra em produção desligada)
 1. **E2.1 Botões e listas**: receber a resposta do cliente (botão/lista) no webhook e enviar botões/lista pela ANA. Sem criar pedido.
 2. **E2.2 Rascunho e cotação**: máquina de estados (cesta → quantidade → data → endereço → pagamento → resumo), tudo cotado pelo servidor. Sem criar pedido.
-3. **E2.3 Confirmar e criar o pedido** (só números de teste): chama `submit_order` do site com os dados do rascunho.
+3. **E2.3 Confirmar e criar o pedido** (só números de teste): chama `submit_order` do site com os dados do rascunho. Uma confirmação = um pedido (o rascunho é "reivindicado" de forma atômica). Resposta duvidosa do site (timeout) **não é repetida**: a equipe confere. Valor mudou → mostra o novo total e pede nova confirmação. Cesta/data indisponível → volta ao passo certo.
 4. **E2.4 Repetir o último pedido** para cliente que já comprou ("Quer repetir o pedido DC04?").
 5. **E2.5 Liberação gradual** (teste → parte dos clientes → todos), com o Admin mostrando pedidos feitos pela ANA.
 
