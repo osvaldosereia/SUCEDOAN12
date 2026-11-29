@@ -320,7 +320,7 @@ async function startDraft(db, conversationId, now) {
 }
 
 // Avança o pedido um passo. Devolve { ok, step, reason } ou { ok:false, handoff:true, reason } quando só uma pessoa resolve.
-// deps: { catalog(), basketDetail(id), deliveryOptions(), address(), siteLink(), sendInteractive(message), sendText(text), createOrder(draft), sendPhoto?(basket) }
+// deps: { catalog(), basketDetail(id), deliveryOptions(), address(), siteLink(), sendInteractive(message), sendText(text), createOrder(draft), sendPhoto?(basket), browseOnly? }
 export async function advanceOrderFlow({ db, conversation, replyId, deps, now = new Date() }) {
   const reply = parseOrderReply(replyId);
   const conversationId = String(conversation?.id ?? '');
@@ -345,6 +345,52 @@ export async function advanceOrderFlow({ db, conversation, replyId, deps, now = 
     return await toSite('Sem problema! Para escolher os produtos e fazer seu pedido, acesse:');
   }
 
+  const browseOnly = deps.browseOnly === true;
+  const findBasket = async (key) => (await deps.catalog()).find((item) => item.key === key && item.available && item.id && item.price_cents > 0);
+
+  // Ver uma cesta: foto (a do site, quando liberada), lista de produtos e "quero esta / ver outra". Não depende de rascunho.
+  const viewBasket = async (key) => {
+    const basket = await findBasket(key);
+    if (!basket) return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
+    if (typeof deps.sendPhoto === 'function') { try { await deps.sendPhoto(basket); } catch (_) { /* segue sem foto */ } }
+    const detail = await deps.basketDetail(basket.id);
+    if (detail?.items?.length) {
+      const shown = await deps.sendText(formatBasketProducts({ name: basket.name, price: basket.price, items: detail.items }));
+      if (!shown) return { ok: false, handoff: true, reason: 'order_send_failed' };
+    }
+    return await sendStep(basketPickMessage(basket), 'basket', {}, null);
+  };
+
+  const viewCompare = async () => {
+    const catalog = await deps.catalog();
+    const available = catalog.filter((item) => item.available && item.id && item.price_cents > 0).slice(0, 8);
+    const details = (await Promise.all(available.map(async (item) => {
+      const detail = await deps.basketDetail(item.id);
+      return detail ? { name: item.name, price: item.price, items: detail.items } : null;
+    }))).filter(Boolean);
+    if (details.length) {
+      const shown = await deps.sendText(compareBasketsText(details));
+      if (!shown) return { ok: false, handoff: true, reason: 'order_send_failed' };
+    }
+    return await sendStep(basketListMessage(catalog), 'basket', {}, null);
+  };
+
+  if (reply.action === 'basket') return await viewBasket(reply.value);
+  if (reply.action === 'compare') return await viewCompare();
+
+  // Modo só de consulta (pedido pelo chat desligado): ver cestas, fotos e produtos; para pedir, vai para o site.
+  if (browseOnly) {
+    if (reply.action === 'start' || reply.action === 'change') {
+      const list = basketListMessage(await deps.catalog());
+      return list ? await sendStep(list, 'basket', {}, null) : await toSite('No momento não consegui listar as cestas por aqui. Veja pelo site:');
+    }
+    if (reply.action === 'pick') {
+      const basket = await findBasket(reply.value);
+      return await toSite(`Perfeito${basket ? `, a cesta ${basket.name}` : ''}! Para fazer o pedido, acesse:`);
+    }
+    return await toSite('Para fazer seu pedido, acesse:');
+  }
+
   if (reply.action === 'start' || reply.action === 'change') {
     const draft = await startDraft(db, conversationId, now);
     if (!draft) return { ok: false, handoff: true, reason: 'order_draft_failed' };
@@ -354,6 +400,17 @@ export async function advanceOrderFlow({ db, conversation, replyId, deps, now = 
       return await toSite('No momento não consegui listar as cestas por aqui. Faça seu pedido pelo site:');
     }
     return await sendStep(list, 'basket', {}, draft);
+  }
+
+  // Escolheu a cesta ("Quero esta cesta"): começa (ou recomeça) o rascunho já com a cesta.
+  if (reply.action === 'pick') {
+    const basket = await findBasket(reply.value);
+    if (!basket) return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
+    const draft = await startDraft(db, conversationId, now);
+    if (!draft) return { ok: false, handoff: true, reason: 'order_draft_failed' };
+    return await sendStep(deliveryButtonsMessage(await deps.deliveryOptions(), basket.name), 'delivery', {
+      basket_id: basket.id, basket_key: basket.key, basket_name: basket.name, price_cents: basket.price_cents, price_label: basket.price,
+    }, draft);
   }
 
   const draft = await getOpenDraft(db, conversationId, now);
@@ -369,43 +426,6 @@ export async function advanceOrderFlow({ db, conversation, replyId, deps, now = 
   if (!draft) {
     // Botão antigo (rascunho expirou ou já foi encerrado): recomeça do início.
     return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
-  }
-
-  if (reply.action === 'basket' && draft.step === 'basket') {
-    // Mostra o que vem na cesta e pergunta se é essa (ou outra, para comparar).
-    const basket = (await deps.catalog()).find((item) => item.key === reply.value && item.available && item.id && item.price_cents > 0);
-    if (!basket) return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
-    // Foto da cesta (a mesma do site), quando liberada. Falha na foto nunca bloqueia o pedido.
-    if (typeof deps.sendPhoto === 'function') { try { await deps.sendPhoto(basket); } catch (_) { /* segue sem foto */ } }
-    const detail = await deps.basketDetail(basket.id);
-    if (detail?.items?.length) {
-      const shown = await deps.sendText(formatBasketProducts({ name: basket.name, price: basket.price, items: detail.items }));
-      if (!shown) return { ok: false, handoff: true, reason: 'order_send_failed' };
-    }
-    return await sendStep(basketPickMessage(basket), 'basket', {}, draft);
-  }
-
-  if (reply.action === 'compare' && draft.step === 'basket') {
-    const catalog = await deps.catalog();
-    const available = catalog.filter((item) => item.available && item.id && item.price_cents > 0).slice(0, 8);
-    const details = (await Promise.all(available.map(async (item) => {
-      const detail = await deps.basketDetail(item.id);
-      return detail ? { name: item.name, price: item.price, items: detail.items } : null;
-    }))).filter(Boolean);
-    if (details.length) {
-      const shown = await deps.sendText(compareBasketsText(details));
-      if (!shown) return { ok: false, handoff: true, reason: 'order_send_failed' };
-    }
-    return await sendStep(basketListMessage(catalog), 'basket', {}, draft);
-  }
-
-  if (reply.action === 'pick' && draft.step === 'basket') {
-    const basket = (await deps.catalog()).find((item) => item.key === reply.value && item.available && item.id && item.price_cents > 0);
-    if (!basket) return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
-    const options = await deps.deliveryOptions();
-    return await sendStep(deliveryButtonsMessage(options, basket.name), 'delivery', {
-      basket_id: basket.id, basket_key: basket.key, basket_name: basket.name, price_cents: basket.price_cents, price_label: basket.price,
-    }, draft);
   }
 
   if (reply.action === 'delivery' && draft.step === 'delivery') {

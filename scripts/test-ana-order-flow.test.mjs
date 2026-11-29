@@ -126,22 +126,22 @@ test("fluxo completo: ver a cesta → escolher → data → endereço → pagame
   assert.equal((await run("ana:o:b:grande")).step, "basket");
   assert.match(sent.text.at(-1), /Cesta Grande – R\$ 410,00\nVem com:\n• Arroz 5 kg Rei \(4\)\n• Feijão 1 kg \(2\)/);
   assert.deepEqual(sent.interactive.at(-1).action.buttons.map((b) => b.reply.id), ["ana:o:pick:grande", "ana:o:start", "ana:o:human"]);
-  assert.equal(db.rows[0].basket_id ?? null, null);
+  assert.equal(db.rows.at(-1).basket_id ?? null, null);
   assert.equal((await run("ana:o:pick:grande")).step, "delivery");
   assert.equal((await run("ana:o:d:2026-12-02")).step, "address");
   assert.equal((await run("ana:o:a:ok")).step, "payment");
   assert.equal((await run("ana:o:p:pix")).step, "summary");
-  assert.equal(db.rows[0].basket_name, "Grande");
-  assert.equal(db.rows[0].price_cents, 41000);
-  assert.equal(db.rows[0].delivery_date, "2026-12-02");
-  assert.equal(db.rows[0].status, "open");
+  assert.equal(db.rows.at(-1).basket_name, "Grande");
+  assert.equal(db.rows.at(-1).price_cents, 41000);
+  assert.equal(db.rows.at(-1).delivery_date, "2026-12-02");
+  assert.equal(db.rows.at(-1).status, "open");
   assert.equal(created, 0);
   const confirm = await run("ana:o:ok");
   assert.equal(confirm.step, "confirmed");
   assert.equal(confirm.reason, "order_confirmed");
   assert.equal(created, 1);
-  assert.equal(db.rows[0].status, "confirmed");
-  assert.equal(db.rows[0].order_code, "DC07");
+  assert.equal(db.rows.at(-1).status, "confirmed");
+  assert.equal(db.rows.at(-1).order_code, "DC07");
   assert.match(sent.text.at(-1), /Pedido confirmado! ✅ Seu pedido é o DC07\. Já enviei para separação e em breve um atendente entrará em contato/);
   // toque repetido em "Confirmar": não cria outro pedido
   const again = await run("ana:o:ok");
@@ -181,8 +181,8 @@ test("confirmar: erros do site nunca duplicam pedido e sempre dão um caminho", 
   let result = await t.run("ana:o:ok");
   assert.equal(result.step, "summary");
   assert.match(t.sent.interactive.at(-1).body.text, /R\$ 430,00/);
-  assert.equal(t.db.rows[0].status, "open");
-  assert.equal(t.db.rows[0].price_cents, 43000);
+  assert.equal(t.db.rows.at(-1).status, "open");
+  assert.equal(t.db.rows.at(-1).price_cents, 43000);
   // cesta acabou: volta para a lista
   t = await toSummary(async () => ({ ok: false, error: "stock_conflict" }));
   result = await t.run("ana:o:ok");
@@ -196,7 +196,7 @@ test("confirmar: erros do site nunca duplicam pedido e sempre dão um caminho", 
   result = await t.run("ana:o:ok");
   assert.equal(result.handoff, true);
   assert.equal(result.reason, "order_submit_uncertain");
-  assert.equal(t.db.rows[0].status, "confirmed");
+  assert.equal(t.db.rows.at(-1).status, "confirmed");
   // outro erro (ex.: limite de tentativas): equipe
   t = await toSummary(async () => ({ ok: false, error: "rate_limited" }));
   result = await t.run("ana:o:ok");
@@ -254,7 +254,7 @@ test("segurança do fluxo: preço só do catálogo, cesta indisponível, data fo
   await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:pick:grande", deps, now: NOW });
   result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:d:2026-12-04", deps, now: NOW });
   assert.equal(result.step, "delivery");
-  assert.equal(db.rows[0].delivery_date ?? null, null);
+  assert.equal(db.rows.at(-1).delivery_date ?? null, null);
   // pagamento sem passar pelo endereço recomeça pela cesta
   db = fakeDb(); ({ deps, sent } = makeDeps());
   await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:start", deps, now: NOW });
@@ -274,7 +274,7 @@ test("quando só uma pessoa resolve: sem endereço, endereço fora de Cuiabá/V�
   for (const id of ["ana:o:start", "ana:o:pick:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
   let result = await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: "ana:o:d:2026-12-01", deps, now: NOW });
   assert.equal(result.step, "address");
-  assert.deepEqual(db.rows[0].address_id ?? null, null);
+  assert.deepEqual(db.rows.at(-1).address_id ?? null, null);
 
   db = fakeDb(); ({ deps } = makeDeps({ address: async () => ({ ...ADDRESS, city: "Rondonópolis" }) }));
   for (const id of ["ana:o:start", "ana:o:pick:grande"]) await advanceOrderFlow({ db, conversation: CONVERSATION, replyId: id, deps, now: NOW });
@@ -297,11 +297,11 @@ test("quando só uma pessoa resolve: sem endereço, endereço fora de Cuiabá/V�
   assert.equal(result.reason, "order_human");
 });
 
-test("worker e banco: só com ANA_ORDERS, botão antigo vira atendimento e a tabela é restrita", () => {
+test("worker e banco: criar pedido só com ANA_ORDERS, sem ela vira só consulta, e a tabela é restrita", () => {
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
   assert.match(worker, /ANA_ORDERS'\)\|\|'off'/);
   assert.match(worker, /if\(await ordersEnabledFor\(db,job\)\)return await handleOrderReply/);
-  assert.match(worker, /orders_disabled/);
+  assert.match(worker, /handleOrderReply\(db,job,replyId,meta,model,true\)/);
   assert.match(worker, /order_send_uncertain/);
   const file = readdirSync("supabase/migrations").find((name) => name.endsWith("_ana_order_drafts_v1.sql"));
   assert.ok(file);
