@@ -309,9 +309,13 @@
           }
           select.innerHTML = '<option value="">Selecione uma data</option>' +
             options.map((option) => '<option value="' + esc(option.date) + '">' + esc(option.label) + "</option>").join("");
-          select.value = options.some((option) => option.date === previousDate) ? previousDate : "";
+          const keptPrevious = options.some((option) => option.date === previousDate);
+          // A primeira data disponível já vem marcada; o cliente troca se preferir.
+          select.value = keptPrevious ? previousDate : options[0].date;
           select.disabled = false;
-          message.textContent = "As datas disponíveis são atualizadas ao abrir o checkout.";
+          message.textContent = keptPrevious
+            ? "As datas disponíveis são atualizadas ao abrir o checkout."
+            : "Marcamos a primeira data disponível. Troque se preferir outra.";
         })
         .catch(() => {
           state.deliveryOptions = [];
@@ -717,6 +721,47 @@
         lastAutoLookupPhone = digits;
         lookupCustomer();
       }, digits.length === 11 ? AUTO_LOOKUP_FULL_MS : AUTO_LOOKUP_SHORT_MS);
+    }
+
+    // CEP preenche rua, bairro e cidade (ViaCEP, serviço público). Só completa campos vazios, só aceita
+    // Cuiabá e Várzea Grande e nunca impede o cliente de digitar o endereço à mão.
+    let cepRequestId = 0;
+    const plainText = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+    async function fillAddressFromCep() {
+      const input = $("customer-postal-code");
+      const hint = $("customer-postal-hint");
+      if (!input) return;
+      const digits = String(input.value || "").replace(/\D/g, "");
+      const requestId = ++cepRequestId;
+      if (hint) hint.textContent = "";
+      if (digits.length !== 8) return;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 4000);
+      try {
+        const response = await fetch("https://viacep.com.br/ws/" + digits + "/json/", { signal: controller.signal, cache: "force-cache" });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (requestId !== cepRequestId || !data || data.erro) {
+          if (requestId === cepRequestId && hint) hint.textContent = "CEP não encontrado. Preencha o endereço abaixo.";
+          return;
+        }
+        const city = Array.from($("customer-city").options).find((option) => option.value && plainText(option.value) === plainText(data.localidade));
+        if (!city || data.uf !== "MT") {
+          if (hint) hint.textContent = "Entregamos só em Cuiabá e Várzea Grande.";
+          return;
+        }
+        $("customer-city").value = city.value;
+        if (!String($("customer-street").value || "").trim() && data.logradouro) $("customer-street").value = String(data.logradouro).slice(0, 180);
+        if (!String($("customer-neighborhood").value || "").trim() && data.bairro) $("customer-neighborhood").value = String(data.bairro).slice(0, 120);
+        if (hint) hint.textContent = "Endereço preenchido pelo CEP. Confira e informe o número.";
+        const number = $("customer-number");
+        if (number && !String(number.value || "").trim()) number.focus();
+      } catch (_) {
+        // Sem internet ou serviço fora do ar: o cliente preenche à mão.
+      } finally {
+        window.clearTimeout(timer);
+      }
     }
 
     async function lookupCustomer() {
@@ -1325,6 +1370,7 @@
         scheduleAutoLookup();
       });
       $("customer-phone").addEventListener("keydown", (event) => { if (event.key === "Enter") lookupCustomer(); });
+      if ($("customer-postal-code")) $("customer-postal-code").addEventListener("input", fillAddressFromCep);
       $("customer-registration").addEventListener("submit", saveCustomerRegistration);
       $("cancel-customer-address").addEventListener("click", () => {
         if (!state.customer) return;
