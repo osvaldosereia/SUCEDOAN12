@@ -5,6 +5,7 @@ import {sendTextViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-trans
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
+import {isHumanTeamOpen,AFTER_HOURS_MESSAGE,AFTER_HOURS_NOTICE_WINDOW_HOURS} from '../_shared/ana-hours-v1.mjs';
 import {buildAnaRuntimeInstructions,routeAnaMessage} from '../_shared/ana-admin-config-v1.mjs';
 
 const cors={
@@ -129,6 +130,41 @@ async function finishLive(db:any,args:any){
   return result.data;
 }
 
+// Quando a ANA precisa passar para a equipe fora do horário (seg a sáb, 8h às 17h), avisa o cliente uma vez a cada
+// 10 horas por conversa. Desliga pelo segredo ANA_AFTER_HOURS=off. Qualquer falha aqui não atrapalha o encaminhamento.
+async function afterHoursNotice(db:any,job:any,meta:{accessToken:string,graphVersion:string}){
+  try{
+    if((Deno.env.get('ANA_AFTER_HOURS')||'').toLowerCase()==='off')return false;
+    if(isHumanTeamOpen())return false;
+    const since=new Date(Date.now()-AFTER_HOURS_NOTICE_WINDOW_HOURS*3600000).toISOString();
+    const recent=await db.from('whatsapp_ana_jobs_v1').select('id').eq('conversation_id',job.conversation_id)
+      .eq('metadata->>after_hours_notice','true').gte('created_at',since).limit(1);
+    if(recent.error||(recent.data||[]).length)return false;
+    const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:AFTER_HOURS_MESSAGE});
+    if(prepared.error||prepared.data?.ok!==true)return false;
+    let sent:any;
+    try{
+      sent=await sendTextViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,
+        toE164:prepared.data.to_phone_e164,text:prepared.data.text,graphVersion:meta.graphVersion,timeoutMs:15000});
+    }catch(error:any){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:clean(error instanceof MetaTransportError?error.code:error?.message||'meta_send_error',180)});
+      return false;
+    }
+    const accepted=await db.rpc('ops2_ana_accept_live_outbound_v1',{p_outbox_id:prepared.data.outbox_id,p_provider_message_id:sent.providerMessageId,p_accepted_at:new Date().toISOString()});
+    if(accepted.error||accepted.data?.ok!==true){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:prepared.data.outbox_id,p_reason:'meta_accepted_persist_failed'});
+      return false;
+    }
+    return true;
+  }catch(_){return false}
+}
+
+// Encaminha para a equipe e, fora do horário, avisa o cliente.
+async function finishHandoff(db:any,job:any,meta:{accessToken:string,graphVersion:string},args:any){
+  const noticed=await afterHoursNotice(db,job,meta);
+  return await finishLive(db,noticed?{...args,p_metadata:{...(args.p_metadata||{}),after_hours_notice:true}}:args);
+}
+
 async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{accessToken:string,graphVersion:string}){
   const firstGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
   if(firstGate.error||firstGate.data?.allowed!==true){
@@ -144,12 +180,12 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   let inboundText=String(inbound.data.text_body||'');
   if(isAudio){
     if((Deno.env.get('ANA_AUDIO')||'').toLowerCase()==='off'){
-      return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_disabled',p_model:model,p_metadata:{inbound_kind:'audio'}});
+      return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_disabled',p_model:model,p_metadata:{inbound_kind:'audio'}});
     }
     const transcript=await transcribeInboundAudio({message:inbound.data,apiKey,accessToken:meta.accessToken,graphVersion:meta.graphVersion,
       model:Deno.env.get('ANA_TRANSCRIBE_MODEL')||DEFAULT_TRANSCRIBE_MODEL});
     if(!transcript.ok){
-      return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_transcription_failed',p_model:model,p_error:transcript.error,p_metadata:{inbound_kind:'audio'}});
+      return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_transcription_failed',p_model:model,p_error:transcript.error,p_metadata:{inbound_kind:'audio'}});
     }
     inboundText=transcript.text;
     try{
@@ -175,7 +211,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   const routed=routeAnaMessage(configuration,inboundText,channel,{humanMode:false,customerLinked:Boolean(conversation.data.customer_id),hasCustomerOrders:customerOrders.length>0});
   const routeMetadata={trigger_key:routed.triggerKey||null,active_version:activeConfig.data.version};
   if(routed.path==='handoff'){
-    return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:routed.reason||'admin_trigger_handoff',p_model:model,
+    return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:routed.reason||'admin_trigger_handoff',p_model:model,
       p_metadata:{trigger_key:routed.triggerKey||null,active_version:activeConfig.data.version}});
   }
   if(routed.path==='actions'){
@@ -183,7 +219,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
     for(const action of routed.actions||[]){
       const actionGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
       if(actionGate.error||actionGate.data?.allowed!==true)return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'human_takeover_during_trigger_actions',p_model:model,p_metadata:{trigger_key:routed.triggerKey,active_version:activeConfig.data.version}});
-      if(action.type==='handoff')return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'admin_trigger_handoff',p_model:model,p_metadata:{trigger_key:routed.triggerKey,active_version:activeConfig.data.version}});
+      if(action.type==='handoff')return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'admin_trigger_handoff',p_model:model,p_metadata:{trigger_key:routed.triggerKey,active_version:activeConfig.data.version}});
       if(action.type==='label'){
         const labeled=await db.rpc('ops2_ana_apply_trigger_label_v1',{p_conversation_id:job.conversation_id,p_label_id:action.labelId,p_trigger_key:routed.triggerKey});
         if(labeled.error||labeled.data?.ok!==true)return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:labeled.data?.error||'trigger_label_failed',p_model:model});
@@ -235,7 +271,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   if(result.decision==='no_reply')return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'no_reply',p_reason:result.reason,
     p_model:model,p_provider_response_id:generated.response_id||null,p_metadata:{...routeMetadata,missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
   if(!shouldSendAnaLiveReply({decision:result.decision,confidence:result.confidence,responseText:result.response_text,...(isAudio?{minConfidence:AUDIO_MIN_CONFIDENCE}:{})})){
-    return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
+    return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
       p_reason:'human_review_required',p_model:model,p_provider_response_id:generated.response_id||null,
       p_metadata:{...routeMetadata,source_reason:result.reason,missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
   }
