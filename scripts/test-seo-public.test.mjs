@@ -26,3 +26,10 @@ test("robots e sitemap existem e protegem as áreas privadas", () => {
   assert.match(robots, /Sitemap: https:\/\/donaantonia\.com\.br\/sitemap\.xml/);
   assert.match(read("sitemap.xml"), /<loc>https:\/\/donaantonia\.com\.br\/site\/<\/loc>/);
 });
+
+test("carrosséis de extras e ofertas acompanham a quantidade real de cartões", () => {
+  const app = read("site/app.js");
+  assert.match(app, /function syncCarouselSingleState/);
+  assert.match(app, /carousel\.classList\.toggle\("is-single-option", carousel\.children\.length <= 1\)/);
+  assert.match(app, /hasAttribute\("data-option-carousel"\)/);
+});
