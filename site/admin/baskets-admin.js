@@ -288,7 +288,7 @@
         '</div><button class="text-button product-edit-mini" type="button" data-edit-product="' + esc(productId) + '">Editar</button>' +
         '<button class="text-button danger-text" type="button" data-remove-option="true" data-type-key="' + esc(key) + '" data-product-id="' + esc(productId) + '" aria-label="Remover ' + esc(product.name || "produto") + '">×</button></div>' + quantitiesMarkup + '</article>';
     }).join("");
-    return '<div class="basket-grid-products-heading"><div><h4>Produtos da sessão</h4><p>Defina a quantidade de cada produto em cada cesta. Zero mantém o produto disponível no carrossel sem incluí-lo inicialmente. Arraste para ordenar.</p></div><button class="button button-outline basket-grid-add-option" type="button" data-add-variation="' + esc(key) + '">Adicionar produtos</button></div>' +
+    return '<div class="basket-grid-products-heading"><div><h4>Produtos da sessão</h4><p>Defina a quantidade de cada produto em cada cesta. Zero mantém o produto disponível no carrossel sem incluí-lo inicialmente. Arraste para ordenar.</p></div><button class="button button-outline basket-grid-add-option" type="button" data-add-variation="' + esc(key) + '">Adicionar produtos</button><button class="button button-outline basket-grid-sort-options" type="button" data-sort-options="' + esc(key) + '">Ordenar A–Z</button></div>' +
       '<div class="basket-grid-options" role="list" aria-label="Produtos da sessão ' + esc(type.title || "tipo") + '">' + (list || '<p class="admin-muted basket-grid-empty-options">Nenhum produto nesta sessão. Busque e adicione produtos no painel ao lado.</p>') + '</div>';
   }
 
@@ -828,6 +828,35 @@
         : "Produto adicionado à sessão.");
   }
 
+  // Produtos incluídos em alguma cesta (quantidade maior que zero) vêm primeiro; os demais
+  // seguem em ordem alfabética. A ordem salva aqui é a que o site público mostra.
+  function optionIsIncluded(option) {
+    return Object.values(option.quantities || {}).some((quantity) => Number(quantity || 0) > 0);
+  }
+
+  function sortTypeOptions(type) {
+    const options = type.options || [];
+    const nameOf = (option) => String(optionProduct(option).name || "");
+    const before = options.map((option) => String(option.product_id)).join(",");
+    const sorted = options.map((option, order) => ({ option, order }))
+      .sort((left, right) =>
+        Number(optionIsIncluded(right.option)) - Number(optionIsIncluded(left.option)) ||
+        nameOf(left.option).localeCompare(nameOf(right.option), "pt-BR", { sensitivity: "base", numeric: true }) ||
+        left.order - right.order)
+      .map((entry) => entry.option);
+    options.splice(0, options.length, ...sorted);
+    return before !== sorted.map((option) => String(option.product_id)).join(",");
+  }
+
+  function sortOptions(typeKeyValue) {
+    const targets = typeKeyValue ? [findType(typeKeyValue)].filter(Boolean) : state.types;
+    const changed = targets.filter(sortTypeOptions).length;
+    if (typeKeyValue) state.expandedTypeKey = String(typeKeyValue);
+    if (changed) markDirty();
+    renderGrid();
+    return changed;
+  }
+
   function moveOption(typeKeyValue, productId, delta) {
     const type = findType(typeKeyValue);
     if (!type) return;
@@ -1149,6 +1178,7 @@
       if (!target) return;
       if (target.id === "retry-baskets") { loadBaskets(); return; }
       if (target.id === "add-basket-type") { addType(); return; }
+      if (target.id === "sort-basket-options") { sortOptions(""); return; }
       if (target.id === "add-basket-template") { openCreateBasketDialog(); return; }
       if (target.dataset.activateBasket) { activateBasket(target.dataset.activateBasket); return; }
       if (target.id === "reload-baskets") {
@@ -1165,6 +1195,7 @@
       }
       if (target.dataset.addVariation != null) { openPicker(target.dataset.addVariation); return; }
       if (target.dataset.addPickerProduct != null) { addPickerProduct(target.dataset.addPickerProduct); return; }
+      if (target.dataset.sortOptions != null) { sortOptions(target.dataset.sortOptions); return; }
       if (target.dataset.moveOption != null) { moveOption(target.dataset.typeKey, target.dataset.productId, Number(target.dataset.moveOption)); return; }
       if (target.dataset.moveType != null) { moveType(target.dataset.typeKey, Number(target.dataset.moveType)); return; }
       if (target.dataset.removeOption != null) {
