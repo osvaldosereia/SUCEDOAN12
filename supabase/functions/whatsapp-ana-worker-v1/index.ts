@@ -6,6 +6,7 @@ import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
 import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
+import {advanceOrderFlow,fetchDeliveryOptions,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
 import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
@@ -321,10 +322,57 @@ async function trySendMenu(db:any,job:any,meta:{accessToken:string,graphVersion:
     p_metadata:{buttons:true,message_id:sent.message_id||null,provider_message_id:sent.provider_message_id||null}});
 }
 
+// Link do catálogo com código pessoal (vale 2 h). Sem ele, vale o link comum.
+async function issueCatalogLink(db:any,job:any):Promise<string>{
+  let link='https://www.donaantonia.com.br/site/';
+  try{
+    const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+    const issued=await db.rpc('ops2_issue_storefront_catalog_link_v1',{p_phone:conversation.data?.wa_contact_e164,p_conversation_id:job.conversation_id,
+      p_source_event_key:`ana-button-order:${job.conversation_id}:${new Date().toISOString().slice(0,13)}`,p_source:'attendance_ana',p_ttl_minutes:120});
+    const code=String(issued.data?.catalog_path||'').match(/^\/catalogo_(\d{4})$/)?.[1];
+    if(!issued.error&&issued.data?.ok===true&&code)link='https://www.donaantonia.com.br/site/?catalog_code='+code;
+  }catch(_){/* sem link personalizado, vale o link comum */}
+  return link;
+}
+
+// Pedido pelo chat (rascunho e resumo; ainda não cria pedido). Chave ANA_ORDERS: 'off' (padrão), 'test' (ANA_ORDERS_TEST_NUMBERS) ou 'on'.
+async function ordersEnabledFor(db:any,job:any):Promise<boolean>{
+  const mode=Deno.env.get('ANA_ORDERS')||'off';
+  if(ordersMode(mode)==='off')return false;
+  if(ordersMode(mode)==='on')return true;
+  const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+  return ordersAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_ORDERS_TEST_NUMBERS')||''});
+}
+
+async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:string,graphVersion:string},model:string):Promise<any>{
+  const base={buttons:true,reply_id:replyId,order_flow:true};
+  const conversation=(await db.from('conversations').select('id,customer_id,wa_contact_e164').eq('id',job.conversation_id).maybeSingle()).data;
+  const baseUrl=Deno.env.get('SUPABASE_URL')||'';
+  const outcome=await advanceOrderFlow({db,conversation,replyId:replyId==='ana:pedido'?'ana:o:start':replyId,deps:{
+    catalog:()=>fetchBasketCatalog({baseUrl}),
+    deliveryOptions:()=>fetchDeliveryOptions({baseUrl}),
+    address:()=>loadCustomerAddress(db,conversation),
+    siteLink:()=>issueCatalogLink(db,job),
+    sendInteractive:(message:any)=>sendInteractive(db,job,meta,message),
+    sendText:(text:string)=>sendPlainText(db,job,meta,text),
+  }});
+  if(outcome.ok===true){
+    return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:outcome.reason||'order_step',p_model:model,p_metadata:{...base,order_step:outcome.step||null}});
+  }
+  if(outcome.reason==='order_send_uncertain'){
+    return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:'order_send_uncertain',p_model:model,p_error:outcome.error||null,p_metadata:base});
+  }
+  return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:outcome.reason||'order_handoff',p_model:model,p_metadata:{...base,error:outcome.error||null}});
+}
+
 // O cliente tocou um botão da ANA. Tudo aqui é decidido por código, sem IA.
 async function handleButtonReply(db:any,job:any,replyId:string,meta:{accessToken:string,graphVersion:string},model:string):Promise<any>{
   const base={buttons:true,reply_id:replyId};
   if(!(await buttonsEnabledFor(db,job)))return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'buttons_disabled',p_model:model,p_metadata:base});
+  if(isOrderReply(replyId)||replyId==='ana:pedido'){
+    if(await ordersEnabledFor(db,job))return await handleOrderReply(db,job,replyId,meta,model);
+    if(isOrderReply(replyId))return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'orders_disabled',p_model:model,p_metadata:base});
+  }
   const generated={response_id:null,latency_ms:0};
   const textResult=(text:string,reason:string)=>({decision:'suggest',confidence:1,response_text:text,reason,missing_context:[]});
   if(replyId==='ana:humano'){
@@ -332,14 +380,7 @@ async function handleButtonReply(db:any,job:any,replyId:string,meta:{accessToken
     return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'button_human',p_model:model,p_metadata:base});
   }
   if(replyId==='ana:pedido'){
-    let link='https://www.donaantonia.com.br/site/';
-    try{
-      const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
-      const issued=await db.rpc('ops2_issue_storefront_catalog_link_v1',{p_phone:conversation.data?.wa_contact_e164,p_conversation_id:job.conversation_id,
-        p_source_event_key:`ana-button-order:${job.conversation_id}:${new Date().toISOString().slice(0,13)}`,p_source:'attendance_ana',p_ttl_minutes:120});
-      const code=String(issued.data?.catalog_path||'').match(/^\/catalogo_(\d{4})$/)?.[1];
-      if(!issued.error&&issued.data?.ok===true&&code)link='https://www.donaantonia.com.br/site/?catalog_code='+code;
-    }catch(_){/* sem link personalizado, vale o link comum */}
+    const link=await issueCatalogLink(db,job);
     return await sendLiveText(db,job,meta,model,textResult(`Para escolher os produtos e fazer seu pedido, acesse: ${link}\nSe precisar de ajuda, é só me chamar por aqui. 😊`,'ana_button_order'),generated,base);
   }
   if(replyId==='ana:acompanhar'){

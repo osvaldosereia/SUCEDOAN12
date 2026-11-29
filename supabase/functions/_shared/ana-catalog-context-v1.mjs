@@ -19,8 +19,11 @@ export function formatBrl(cents) {
 export function summarizeBasketCatalog(payload) {
   const rows = Array.isArray(payload?.baskets) ? payload.baskets : [];
   return rows.slice(0, MAX_BASKETS).map((row) => ({
+    id: /^[0-9a-f-]{36}$/i.test(String(row?.id ?? '')) ? String(row.id) : '',
+    key: /^[a-z0-9_-]{2,30}$/.test(String(row?.size_key ?? '')) ? String(row.size_key) : '',
     name: clean(row?.name, 40),
     price: formatBrl(row?.display_price_cents),
+    price_cents: Number.isSafeInteger(row?.display_price_cents) ? row.display_price_cents : 0,
     available: Number(row?.stock_quantity) > 0,
   })).filter((row) => row.name && row.price);
 }
