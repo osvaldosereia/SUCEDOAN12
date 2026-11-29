@@ -1101,6 +1101,9 @@
         } catch {}
         trackingLink.href = safeTrackingUrl;
         trackingLink.hidden = !safeTrackingUrl;
+        if (safeTrackingUrl && window.DonaMyOrders) {
+          window.DonaMyOrders.save({ code: publicOrderCode, url: safeTrackingUrl, totalCents: finalTotalCents });
+        }
         $("order-receipt-followup").textContent = safeTrackingUrl
           ? "No acompanhamento, você verá os produtos e o status atualizado do pedido."
           : "O link de acompanhamento não ficou disponível. Se precisar, fale com a loja pelo WhatsApp.";
