@@ -547,10 +547,13 @@
     const order = state.orders.find((row) => String(row.id) === String(id));
     if (!order) return;
     if (!window.confirm("Excluir o pedido " + orderNumber(order) + "? Ele será cancelado e removido das listas. O histórico será preservado.")) return;
+    // O motivo é opcional, mas fica gravado no pedido junto com quem cancelou.
+    const reason = window.prompt("Motivo do cancelamento (opcional). Ex.: cliente desistiu, pedido duplicado, sem estoque.", "");
+    if (reason === null) return;
     state.deletingOrderId = String(id);
     renderList();
     try {
-      await api("POST", "order_cancel", { order_id: id });
+      await api("POST", "order_cancel", { order_id: id, reason: String(reason).trim().slice(0, 200) });
       toast("Pedido " + orderNumber(order) + " excluído da operação.");
       await loadOrders();
     } catch (error) {
