@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
   addressConfirmMessage, advanceOrderFlow, basketListMessage, compareBasketsText, deliveryButtonsMessage, deliveryTitle, explainSubmitError,
-  fetchBasketDetail, formatAddress, formatBasketProducts, isOrderReply, isServiceCity, orderConfirmedText, ordersAllowed, ordersMode,
+  cleanComplement, fetchBasketDetail, formatAddress, formatBasketProducts, isOrderReply, isServiceCity, orderConfirmedText, ordersAllowed, ordersMode,
   parseOrderReply, paymentButtonsMessage, submitChatOrder, summaryMessage,
 } from "../supabase/functions/_shared/ana-order-flow-v1.mjs";
 
@@ -80,6 +80,14 @@ test("códigos dos botões e chave ANA_ORDERS (desligada por padrão)", () => {
   assert.equal(ordersAllowed({ mode: "test", phone: "+5565984491018", testNumbers: "65984491018" }), true);
   assert.equal(ordersAllowed({ mode: "test", phone: "+5565911112222", testNumbers: "65984491018" }), false);
   assert.equal(ordersAllowed({ mode: "on", phone: "+5565911112222", testNumbers: "" }), true);
+});
+
+test("endereço: complemento com campos vazios não aparece, com valor continua", () => {
+  assert.equal(cleanComplement("Quadra: . Frente: ."), "");
+  assert.equal(cleanComplement("Quadra: 5 Frente: ."), "Quadra: 5");
+  assert.equal(cleanComplement("Casa 2"), "Casa 2");
+  assert.equal(cleanComplement(null), "");
+  assert.equal(formatAddress({ ...ADDRESS, complement: "Quadra: . Frente: ." }), "Rua das Flores, 123 – Centro – Cuiabá/MT");
 });
 
 test("lista de cestas: só disponíveis, com preço, mais a opção de pedir pelo site", () => {
