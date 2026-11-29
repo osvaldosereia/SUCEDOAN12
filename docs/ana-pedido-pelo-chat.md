@@ -6,7 +6,7 @@ Objetivo: o cliente que não quer usar o site faz o pedido inteiro conversando c
 - `storefront-v2` → `basket_mold_quote` (preço e composição padrão da cesta), `delivery_options` (datas e horário de corte), `submit_order` (cria o pedido, confere total esperado, estoque, mínimo de R$ 75, limite de tentativas).
 - Catálogo das cestas com preço e disponibilidade (`home_catalog_cards`), já usado pela ANA para responder valores.
 - Endereços e cadastro do cliente (`customer_addresses`, busca por telefone) e link público do pedido (`ops2_order_public_link_v1`).
-- Envio de mensagens interativas (botões e lista) já existe para o atendimento humano; falta o caminho da ANA.
+- Recebimento de respostas de botão e lista: o webhook já guarda o título e o código do botão escolhido (`metadata.interactive`). Falta aceitar essas mensagens na fila da ANA e **enviar** botões e listas (hoje o envio só tem texto, mídia e modelos).
 
 ## Escopo da primeira versão
 - 1 ou mais **cestas** (quantidade 1 a 5) na **composição padrão do site**.
