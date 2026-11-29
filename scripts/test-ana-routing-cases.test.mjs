@@ -43,6 +43,14 @@ const cases = [
   ["Entregam domingo?", "fixed_reply", "entrega-domingo"],
   ["Qual o pedido mínimo?", "fixed_reply", "pedido-minimo"],
   ["Tem valor mínimo de compra?", "fixed_reply", "pedido-minimo"],
+  // troca e devolução: política fixa; produto danificado e troca de item vão para a equipe
+  ["Posso devolver se não gostar?", "fixed_reply", "devolucao"],
+  ["Quero devolver um produto", "fixed_reply", "devolucao"],
+  ["Vocês aceitam devolução?", "fixed_reply", "devolucao"],
+  ["Qual a política de troca?", "fixed_reply", "devolucao"],
+  ["Veio um produto danificado, posso trocar?", "handoff", "reclamacao"],
+  ["O produto veio estragado", "handoff", "reclamacao"],
+  ["Quero trocar um item do pedido", "handoff", "alterar-pedido"],
   // quer pedir: vai para o catálogo
   ["Quero fazer um pedido", "fixed_reply", "fazer-pedido"],
   ["Como faço para comprar?", "fixed_reply", "fazer-pedido"],
@@ -55,8 +63,6 @@ const cases = [
   ["Bom dia, tudo bem?", "ai", null],
   ["Obrigado!", "ai", null],
   ["Olá! Posso ter mais informações sobre isso?", "ai", null],
-  ["Posso devolver se não gostar?", "ai", null],
-  ["Quero devolver um produto", "ai", null],
   ["Vocês têm loja física?", "ai", null],
   ["Dá pra pagar com pix na entrega?", "ai", null],
   ["Qual o horário que vocês chegam?", "ai", null],

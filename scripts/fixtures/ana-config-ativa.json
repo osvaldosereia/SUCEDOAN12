@@ -56,7 +56,14 @@
     "pedido atrasou",
     "não chegou",
     "veio errado",
-    "produto errado"
+    "produto errado",
+    "danificado",
+    "danificada",
+    "estragado",
+    "estragada",
+    "quebrado",
+    "produto vencido",
+    "vencido"
    ],
    "channels": [
     "all"
@@ -345,12 +352,44 @@
     "tirar item do pedido",
     "mudar o endereco",
     "trocar o endereco",
-    "mudar endereco"
+    "mudar endereco",
+    "trocar um item do pedido",
+    "trocar item",
+    "trocar um item"
    ],
    "channels": [
     "all"
    ],
    "priority": 97,
+   "conditions": [],
+   "exclude_phrases": []
+  },
+  {
+   "key": "devolucao",
+   "name": "Troca e devolução",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Aceitamos devoluções sem problema em até 7 dias após a compra, e produtos danificados são trocados em até 30 dias. Para combinar a troca ou devolução, é só pedir para falar com um atendente. 😊"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "posso devolver",
+    "quero devolver",
+    "devolver",
+    "devolucao",
+    "politica de devolucao",
+    "politica de troca",
+    "como funciona a troca",
+    "trocas e devolucoes",
+    "troca e devolucao"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 80,
    "conditions": [],
    "exclude_phrases": []
   }
