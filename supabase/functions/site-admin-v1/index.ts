@@ -2148,7 +2148,7 @@ async function setOrderSeparationItem(input: any) {
   return { update: result.data };
 }
 
-async function cancelSiteOrder(input: any) {
+async function cancelSiteOrder(input: any, cancelledBy = "Admin") {
   const id = uuid(input.order_id || input.id);
   if (!id) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
   const found = await orderById(id);
@@ -2165,6 +2165,12 @@ async function cancelSiteOrder(input: any) {
         : "O pedido mudou em outra tela. Atualize a lista e tente novamente.",
     };
   }
+  // Motivo e autor ficam gravados no pedido. Se a gravação falhar, o cancelamento já feito vale.
+  const reason = clean(input.reason, 200);
+  const saved = await db.from("orders")
+    .update({ cancel_reason: reason || null, cancelled_by: clean(cancelledBy, 80) || "Admin" })
+    .eq("id", id);
+  if (saved.error) console.error("order_cancel_reason_save_failed", saved.error.message);
   return { cancelled: true, order_id: id, order_number: found.order.order_number || null };
 }
 
@@ -5455,7 +5461,8 @@ Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY) return json(req, { ok: false, error: "server_config" }, 500);
   const origin = req.headers.get("origin") || "";
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(req, { ok: false, error: "origin_not_allowed" }, 403);
-  const adminCodeStatus = (await verifyAdminRequest(req)).status;
+  const adminAccess = await verifyAdminRequest(req);
+  const adminCodeStatus = adminAccess.status;
   if (adminCodeStatus === "not_configured") return json(req, { ok: false, error: "admin_auth_not_configured" }, 503);
   if (adminCodeStatus !== "valid") return json(req, { ok: false, error: "admin_code_invalid" }, 401);
 
@@ -5557,7 +5564,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_set_separator") result = await setOrderSeparator(input);
     else if (req.method === "POST" && action === "order_separation_item") result = await setOrderSeparationItem(input);
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
-    else if (req.method === "POST" && action === "order_cancel") result = await cancelSiteOrder(input);
+    else if (req.method === "POST" && action === "order_cancel") result = await cancelSiteOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_mark_delivered") result = await markOrderDelivered(input);
     else return json(req, { ok: false, error: "action_invalid" }, 400);
 
