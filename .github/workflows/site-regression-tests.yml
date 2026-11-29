@@ -4,12 +4,16 @@ on:
   push:
     paths:
       - 'site/**'
+      - 'robots.txt'
+      - 'sitemap.xml'
       - 'scripts/**'
       - 'supabase/**'
       - '.github/workflows/site-regression-tests.yml'
   pull_request:
     paths:
       - 'site/**'
+      - 'robots.txt'
+      - 'sitemap.xml'
       - 'scripts/**'
       - 'supabase/**'
       - '.github/workflows/site-regression-tests.yml'
@@ -34,6 +38,8 @@ jobs:
             /site/**/*.mjs
             /site/**/*.css
             /site/**/*.html
+            /robots.txt
+            /sitemap.xml
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
