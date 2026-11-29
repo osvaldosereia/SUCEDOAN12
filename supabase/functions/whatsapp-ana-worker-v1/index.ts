@@ -6,6 +6,7 @@ import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
 import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
+import {fetchBasketPhoto,photoRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
 import {advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
@@ -322,6 +323,75 @@ async function trySendMenu(db:any,job:any,meta:{accessToken:string,graphVersion:
     p_metadata:{buttons:true,message_id:sent.message_id||null,provider_message_id:sent.provider_message_id||null}});
 }
 
+// ---- Fotos das cestas (as mesmas do site). Chave ANA_PHOTOS: 'off' (padrão), 'test' (ANA_PHOTOS_TEST_NUMBERS) ou 'on'. ----
+async function photosEnabledFor(db:any,job:any):Promise<boolean>{
+  const mode=Deno.env.get('ANA_PHOTOS')||'off';
+  if(photosMode(mode)==='off')return false;
+  if(photosMode(mode)==='on')return true;
+  const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
+  return photosAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_PHOTOS_TEST_NUMBERS')||''});
+}
+
+async function sendPhoto(db:any,job:any,meta:{accessToken:string,graphVersion:string},key:string,caption:string,slot=0):Promise<any>{
+  try{
+    const bytes=await fetchBasketPhoto({key});
+    if(!bytes)return {ok:false,error:'photo_unavailable'};
+    const prepared=await db.rpc('ops2_ana_begin_live_image_send_v1',{p_job_id:job.id,p_caption:caption,p_slot:slot});
+    if(prepared.error||prepared.data?.ok!==true)return {ok:false,error:prepared.data?.error||'photo_gate_closed'};
+    const outboxId=prepared.data.outbox_id;
+    let sent:any,mediaId='';
+    try{
+      const uploaded=await uploadMetaMedia({accessToken:meta.accessToken,graphVersion:meta.graphVersion,phoneNumberId:prepared.data.phone_number_id,
+        mimeType:'image/jpeg',filename:`cesta-${key}.jpg`,bytes});
+      mediaId=uploaded.mediaId;
+      sent=await sendMediaViaMeta({accessToken:meta.accessToken,phoneNumberId:prepared.data.phone_number_id,toE164:prepared.data.to_phone_e164,
+        mediaType:'image',mediaId,caption,graphVersion:meta.graphVersion,timeoutMs:15000});
+    }catch(error:any){
+      const code=error instanceof MetaTransportError?error.code:clean(error?.message||'photo_send_error',180);
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:outboxId,p_reason:code});
+      return {ok:false,error:code,uncertain:error instanceof MetaTransportError&&error.uncertain===true};
+    }
+    const accepted=await db.rpc('ops2_ana_accept_live_image_outbound_v1',{p_outbox_id:outboxId,p_provider_message_id:sent.providerMessageId,p_provider_media_id:mediaId,p_accepted_at:new Date().toISOString()});
+    if(accepted.error||accepted.data?.ok!==true){
+      await db.rpc('ops2_ana_fail_live_send_v1',{p_outbox_id:outboxId,p_reason:'photo_accepted_persist_failed'});
+      return {ok:true,persist_failed:true};
+    }
+    // Cópia para a tela de atendimento do Admin (30 dias). Extra: se falhar, a foto já foi entregue.
+    try{
+      const messageId=String(accepted.data.message_id);
+      const objectPath='outbound/'+messageId+'/cesta-'+key+'.jpg';
+      const up=await db.storage.from('attendance-media-v1').upload(objectPath,new Blob([bytes],{type:'image/jpeg'}),{contentType:'image/jpeg',upsert:true});
+      if(!up.error){
+        const row=await db.from('attendance_media_cache_v1').insert({message_id:messageId,object_path:objectPath,mime_type:'image/jpeg',filename:'cesta-'+key+'.jpg',expires_at:new Date(Date.now()+30*86400000).toISOString()});
+        if(row.error)await db.storage.from('attendance-media-v1').remove([objectPath]);
+      }
+    }catch(_){/* cópia do Admin é um extra */}
+    return {ok:true,message_id:accepted.data.message_id};
+  }catch(error:any){
+    return {ok:false,error:clean(error?.message||'photo_error',120)};
+  }
+}
+
+// O cliente pediu foto da cesta ("foto da cesta grande", "tem foto das cestas?"): manda as fotos do site com nome e preço.
+async function trySendPhotoRequest(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,wanted:{key:string|null}):Promise<any>{
+  if(!(await photosEnabledFor(db,job)))return null;
+  const catalog=(await fetchBasketCatalog({baseUrl:Deno.env.get('SUPABASE_URL')||''})).filter((item:any)=>item.key&&item.available&&basketPhotoUrl(item.key));
+  const targets=(wanted.key?catalog.filter((item:any)=>item.key===wanted.key):catalog).slice(0,5);
+  if(!targets.length)return null;
+  let sentCount=0;
+  for(let index=0;index<targets.length;index+=1){
+    const result=await sendPhoto(db,job,meta,targets[index].key,photoCaption(targets[index]),index);
+    if(result.ok===true)sentCount+=1;
+    else if(result.uncertain)break;
+  }
+  if(!sentCount)return null;
+  const tail=(await buttonsEnabledFor(db,job))
+    ?'Para ver o que vem em cada cesta e fazer o pedido por aqui, mande *menu*. 😊'
+    :`Para ver o que vem em cada cesta e fazer o pedido, acesse: ${await issueCatalogLink(db,job)}`;
+  await sendPlainText(db,job,meta,tail);
+  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photos_sent',p_model:model,p_metadata:{photos:sentCount,photo_key:wanted.key}});
+}
+
 // Link do catálogo com código pessoal (vale 2 h). Sem ele, vale o link comum.
 async function issueCatalogLink(db:any,job:any):Promise<string>{
   let link='https://www.donaantonia.com.br/site/';
@@ -359,6 +429,7 @@ async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:
     sendInteractive:(message:any)=>sendInteractive(db,job,meta,message),
     sendText:(text:string)=>sendPlainText(db,job,meta,text),
     createOrder:(draft:any)=>submitChatOrder({baseUrl,draft,conversation,storeLine}),
+    sendPhoto:async(basket:any)=>{if(await photosEnabledFor(db,job))await sendPhoto(db,job,meta,basket.key,photoCaption(basket),0)},
   }});
   if(outcome.ok===true){
     return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:outcome.reason||'order_step',p_model:model,
@@ -435,6 +506,13 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   if(!isAudio&&menuRequested(inboundText)){
     const menu=await trySendMenu(db,job,meta,model);
     if(menu)return menu;
+  }
+  if(!isAudio){
+    const wanted=photoRequest(inboundText);
+    if(wanted.wants){
+      const photos=await trySendPhotoRequest(db,job,meta,model,wanted);
+      if(photos)return photos;
+    }
   }
   const activeConfig=await db.rpc('ops2_ana_active_config_v1');
   if(activeConfig.error||activeConfig.data?.ok!==true){

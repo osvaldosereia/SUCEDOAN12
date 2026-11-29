@@ -320,7 +320,7 @@ async function startDraft(db, conversationId, now) {
 }
 
 // Avança o pedido um passo. Devolve { ok, step, reason } ou { ok:false, handoff:true, reason } quando só uma pessoa resolve.
-// deps: { catalog(), basketDetail(id), deliveryOptions(), address(), siteLink(), sendInteractive(message), sendText(text), createOrder(draft) }
+// deps: { catalog(), basketDetail(id), deliveryOptions(), address(), siteLink(), sendInteractive(message), sendText(text), createOrder(draft), sendPhoto?(basket) }
 export async function advanceOrderFlow({ db, conversation, replyId, deps, now = new Date() }) {
   const reply = parseOrderReply(replyId);
   const conversationId = String(conversation?.id ?? '');
@@ -375,6 +375,8 @@ export async function advanceOrderFlow({ db, conversation, replyId, deps, now = 
     // Mostra o que vem na cesta e pergunta se é essa (ou outra, para comparar).
     const basket = (await deps.catalog()).find((item) => item.key === reply.value && item.available && item.id && item.price_cents > 0);
     if (!basket) return await advanceOrderFlow({ db, conversation, replyId: 'ana:o:start', deps, now });
+    // Foto da cesta (a mesma do site), quando liberada. Falha na foto nunca bloqueia o pedido.
+    if (typeof deps.sendPhoto === 'function') { try { await deps.sendPhoto(basket); } catch (_) { /* segue sem foto */ } }
     const detail = await deps.basketDetail(basket.id);
     if (detail?.items?.length) {
       const shown = await deps.sendText(formatBasketProducts({ name: basket.name, price: basket.price, items: detail.items }));
