@@ -1,6 +1,6 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {sendTextViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
-import {FOLLOWUP_MESSAGE,followupMode,followupAllowed,isFollowupWindow,keysMatch} from '../_shared/ana-followup-v1.mjs';
+import {FOLLOWUP_MESSAGE,followupMode,followupAllowed,followupRules,isFollowupWindow,keysMatch} from '../_shared/ana-followup-v1.mjs';
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
 const clean=(value:unknown,max=180)=>String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
@@ -13,7 +13,8 @@ Deno.serve(async(req:Request)=>{
 
   const mode=Deno.env.get('ANA_FOLLOWUP')||'off';
   if(followupMode(mode)==='off')return json({ok:true,skipped:'off'});
-  if(!isFollowupWindow())return json({ok:true,skipped:'outside_window'});
+  const rules=followupRules({mode,ignoreHours:Deno.env.get('ANA_FOLLOWUP_IGNORE_HOURS'),testMinutes:Deno.env.get('ANA_FOLLOWUP_TEST_MINUTES')});
+  if(!rules.ignoreWindow&&!isFollowupWindow())return json({ok:true,skipped:'outside_window'});
 
   const supabaseUrl=Deno.env.get('SUPABASE_URL')||'';
   const serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
@@ -22,13 +23,13 @@ Deno.serve(async(req:Request)=>{
   if(!supabaseUrl||!serviceKey||!accessToken||!/^v\d+\.\d+$/.test(graphVersion))return json({ok:false,error:'not_configured'},503);
   const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
 
-  const candidates=await db.rpc('ops2_ana_followup_candidates_v1',{p_limit:5});
+  const candidates=await db.rpc('ops2_ana_followup_candidates_v1',{p_limit:5,p_min_minutes:rules.minMinutes});
   if(candidates.error)return json({ok:false,error:'candidates_failed',detail:clean(candidates.error.message)},500);
   const testNumbers=Deno.env.get('ANA_FOLLOWUP_TEST_NUMBERS')||'';
   const results:any[]=[];
   for(const candidate of (candidates.data||[])){
     if(!followupAllowed({mode,phone:candidate.phone,testNumbers})){results.push({token_id:candidate.token_id,skipped:'not_allowed'});continue}
-    const prepared=await db.rpc('ops2_ana_begin_followup_send_v1',{p_token_id:candidate.token_id,p_text:FOLLOWUP_MESSAGE});
+    const prepared=await db.rpc('ops2_ana_begin_followup_send_v1',{p_token_id:candidate.token_id,p_text:FOLLOWUP_MESSAGE,p_min_minutes:rules.minMinutes});
     if(prepared.error||prepared.data?.ok!==true){results.push({token_id:candidate.token_id,skipped:prepared.data?.error||'begin_failed'});continue}
     let sent:any;
     try{

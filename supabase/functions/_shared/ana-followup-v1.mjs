@@ -39,3 +39,14 @@ export function keysMatch(received, expected) {
   for (let index = 0; index < a.length; index += 1) diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
   return diff === 0;
 }
+
+// Só em ANA_FOLLOWUP=test: ANA_FOLLOWUP_IGNORE_HOURS=on ignora dia e horário, e ANA_FOLLOWUP_TEST_MINUTES (2 a 90) encurta a espera.
+// Em 'on' (todos os clientes) as regras reais valem sempre: 90 minutos e seg a sáb, 8h às 18h.
+export function followupRules({ mode, ignoreHours, testMinutes } = {}) {
+  const testing = followupMode(mode) === 'test';
+  const minutes = Number(testMinutes);
+  return {
+    ignoreWindow: testing && String(ignoreHours ?? '').trim().toLowerCase() === 'on',
+    minMinutes: testing && Number.isFinite(minutes) ? Math.max(2, Math.min(90, Math.round(minutes))) : 90,
+  };
+}

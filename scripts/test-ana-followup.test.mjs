@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { FOLLOWUP_MESSAGE, followupAllowed, followupMode, isFollowupWindow, keysMatch } from "../supabase/functions/_shared/ana-followup-v1.mjs";
+import { FOLLOWUP_MESSAGE, followupAllowed, followupMode, followupRules, isFollowupWindow, keysMatch } from "../supabase/functions/_shared/ana-followup-v1.mjs";
 
 const at = (iso) => new Date(iso);
 
@@ -61,4 +61,16 @@ test("banco: uma mensagem por visita, janela de 90 min a 20 h, conversa só com 
   assert.match(sql, /not exists \(\s*select 1 from public\.orders o/);
   assert.match(sql, /interval '3 days'/);
   assert.match(sql, /revoke execute on function public\.ops2_ana_begin_followup_send_v1\(uuid, text\) from public, anon, authenticated/);
+});
+
+test("atalhos de teste só valem no modo test; em 'on' e 'off' as regras reais não mudam", () => {
+  assert.deepEqual(followupRules({ mode: "test", ignoreHours: "on", testMinutes: "3" }), { ignoreWindow: true, minMinutes: 3 });
+  assert.deepEqual(followupRules({ mode: "test", ignoreHours: "off", testMinutes: "0" }), { ignoreWindow: false, minMinutes: 2 });
+  assert.deepEqual(followupRules({ mode: "test", testMinutes: "500" }), { ignoreWindow: false, minMinutes: 90 });
+  assert.deepEqual(followupRules({ mode: "on", ignoreHours: "on", testMinutes: "3" }), { ignoreWindow: false, minMinutes: 90 });
+  assert.deepEqual(followupRules({ mode: "off", ignoreHours: "on", testMinutes: "3" }), { ignoreWindow: false, minMinutes: 90 });
+  assert.deepEqual(followupRules({}), { ignoreWindow: false, minMinutes: 90 });
+  const fn = readFileSync("supabase/functions/ana-followup-v1/index.ts", "utf8");
+  assert.match(fn, /p_min_minutes:rules\.minMinutes/);
+  assert.match(fn, /!rules\.ignoreWindow&&!isFollowupWindow\(\)/);
 });
