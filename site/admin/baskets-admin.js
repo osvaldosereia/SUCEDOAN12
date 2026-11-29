@@ -326,14 +326,55 @@
     return { cents, items };
   }
 
+  const EXPIRING_SOON_DAYS = 7;
+
+  function localDateKey(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+
+  // Produtos da composição padrão que ainda podem ser vendidos, mas vencem em poucos dias.
+  function basketExpiringSoon(basketId, now = new Date()) {
+    const today = localDateKey(now);
+    const limitDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + EXPIRING_SOON_DAYS);
+    const limit = localDateKey(limitDate);
+    const items = [];
+    state.types.forEach((type) => {
+      (type.options || []).forEach((option) => {
+        const quantity = Number(option.quantities?.[basketId] || 0);
+        if (!Number.isFinite(quantity) || quantity <= 0) return;
+        const product = option.product || productCache.get(String(option.product_id)) || {};
+        if (!canSelectAsBasketDefault(product)) return;
+        const validity = String(product.validity_date || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(validity) || validity < today || validity > limit) return;
+        items.push({ name: String(product.name || "Produto"), validity, quantity });
+      });
+    });
+    return items.sort((left, right) => left.validity.localeCompare(right.validity));
+  }
+
+  function brDate(isoDate) {
+    const [year, month, day] = isoDate.split("-");
+    return day + "/" + month + "/" + year;
+  }
+
   function basketUnavailableNoticeMarkup(basketId) {
     const impact = basketUnavailableImpact(basketId);
-    if (!impact.items.length) return "";
-    const list = impact.items.map((item) =>
-      "<li>" + esc(item.quantity + "x " + item.name) + " — <b>" + esc(item.reason) + "</b></li>").join("");
-    return '<strong>A loja vai mostrar ' + money(impact.cents) + ' a menos que o valor digitado.</strong>' +
-      '<span>Estes produtos da composição padrão não podem ser vendidos agora e saem da cesta:</span><ul>' + list + '</ul>' +
-      '<span>Troque o produto padrão, informe a nova validade ou remova-o da cesta.</span>';
+    const expiring = basketExpiringSoon(basketId);
+    let html = "";
+    if (impact.items.length) {
+      const list = impact.items.map((item) =>
+        "<li>" + esc(item.quantity + "x " + item.name) + " — <b>" + esc(item.reason) + "</b></li>").join("");
+      html += '<strong>A loja vai mostrar ' + money(impact.cents) + ' a menos que o valor digitado.</strong>' +
+        '<span>Estes produtos da composição padrão não podem ser vendidos agora e saem da cesta:</span><ul>' + list + '</ul>' +
+        '<span>Troque o produto padrão, informe a nova validade ou remova-o da cesta.</span>';
+    }
+    if (expiring.length) {
+      const list = expiring.map((item) =>
+        "<li>" + esc(item.quantity + "x " + item.name) + " — vence em <b>" + esc(brDate(item.validity)) + "</b></li>").join("");
+      html += '<div class="basket-expiring-soon"><strong>Atenção: vencem em até ' + EXPIRING_SOON_DAYS + ' dias</strong>' +
+        '<span>Se a validade não for atualizada, estes produtos saem da cesta e o preço na loja fica abaixo do digitado:</span><ul>' + list + '</ul></div>';
+    }
+    return html;
   }
 
   function basketProductsCostSummary(basketId) {
