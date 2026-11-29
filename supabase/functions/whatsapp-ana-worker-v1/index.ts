@@ -4,6 +4,7 @@ import {shouldSendAnaLiveReply} from '../_shared/ana-live-policy-v1.mjs';
 import {sendTextViaMeta,sendMediaViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
+import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
 import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
@@ -102,7 +103,14 @@ async function loadCustomerOrders(db:any,conversationId:string){
   return await fetchCustomerOrders(db,conversationId);
 }
 
-function operationalContext(customerFirstName='',customerOrders:any[]=[],inboundKind='text'){
+// Chave de emergência: o segredo ANA_CATALOG=off desliga a consulta de preço das cestas sem publicar nada.
+async function loadBasketCatalog(inboundText:string){
+  if((Deno.env.get('ANA_CATALOG')||'').toLowerCase()==='off')return [];
+  if(!mentionsBasketOrPrice(inboundText))return [];
+  return await fetchBasketCatalog({baseUrl:Deno.env.get('SUPABASE_URL')||''});
+}
+
+function operationalContext(customerFirstName='',customerOrders:any[]=[],inboundKind='text',basketCatalog:any[]=[]){
   return {
     catalog_ordering:'Para consultar produtos e fazer pedido, direcione o cliente ao catálogo/site oficial. O atendimento pode orientar e oferecer atendimento humano, mas esta resposta não cria pedido.',
     human_support:'Atendimento humano está disponível quando o cliente pedir ajuda, quando faltar contexto confiável ou quando houver exceção operacional.',
@@ -110,6 +118,7 @@ function operationalContext(customerFirstName='',customerOrders:any[]=[],inbound
     dynamic_data_rule:'Preço, estoque, total, composição de cesta, prazo/entrega, pagamento e dados do pedido são dinâmicos. Só afirme esses dados quando vierem explicitamente no contexto (por exemplo em customer_orders); caso contrário, encaminhe para humano ou para o catálogo/site oficial.',
     known_customer_first_name:customerFirstName,
     customer_orders:customerOrders,
+    basket_catalog:basketCatalog,
     inbound_kind:inboundKind
   };
 }
@@ -286,7 +295,8 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
       p_metadata:{active_version:activeConfig.data.version}});
   }
   const customerOrders=await loadCustomerOrders(db,job.conversation_id);
-  const routed=routeAnaMessage(configuration,inboundText,channel,{humanMode:false,customerLinked:Boolean(conversation.data.customer_id),hasCustomerOrders:customerOrders.length>0});
+  const basketCatalog=await loadBasketCatalog(inboundText);
+  const routed=routeAnaMessage(configuration,inboundText,channel,{humanMode:false,customerLinked:Boolean(conversation.data.customer_id),hasCustomerOrders:customerOrders.length>0,hasBasketCatalog:basketCatalog.length>0});
   const routeMetadata={trigger_key:routed.triggerKey||null,active_version:activeConfig.data.version};
   if(routed.path==='handoff'){
     return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:routed.reason||'admin_trigger_handoff',p_model:model,
@@ -337,7 +347,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
     const welcome=conversation.data?.wa_contact_e164?await configuredCatalogWelcome(db,job.conversation_id,conversation.data.wa_contact_e164,greetingName,configuration?.behavior||{}):null;
     generated=welcome?{ok:true,result:normalizeAnaDryRunResult({decision:'suggest',confidence:0.99,response_text:welcome,reason:'first_greeting_of_day',missing_context:[]}),latency_ms:0}:null;
   }
-  if(!generated)generated=await generateAnaDryRunSuggestion({apiKey,model,inboundText,history,operationalContext:operationalContext(customerFirstName,customerOrders,isAudio?'audio_transcript':'text'),instructions:buildAnaRuntimeInstructions(configuration)});
+  if(!generated)generated=await generateAnaDryRunSuggestion({apiKey,model,inboundText,history,operationalContext:operationalContext(customerFirstName,customerOrders,isAudio?'audio_transcript':'text',basketCatalog),instructions:buildAnaRuntimeInstructions(configuration)});
   if(!generated.ok)return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:generated.error,p_model:model,
     p_provider_response_id:generated.response_id||null,p_error:generated.error,p_metadata:{...routeMetadata,latency_ms:generated.latency_ms||null}});
   const secondGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
