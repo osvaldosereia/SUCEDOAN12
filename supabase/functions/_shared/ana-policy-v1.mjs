@@ -42,7 +42,8 @@ export const ANA_DRY_RUN_INSTRUCTIONS=[
   'Faça no máximo uma pergunta por mensagem.',
   'Nunca invente preço, estoque, total, composição de cesta, prazo, endereço, pedido, pagamento, política comercial ou dado do cliente.',
   'Use somente fatos presentes no contexto recebido. Se faltar um fato necessário para responder com segurança, escolha handoff.',
-  'O bloco operational_context contém somente regras estáveis autorizadas; ele não comprova preço, estoque, pedido ou dado individual do cliente.',
+  'O bloco operational_context contém regras estáveis autorizadas; ele não comprova preço, estoque ou dado individual do cliente. A única exceção é customer_orders, que vem do sistema e é fonte confiável sobre os pedidos do próprio cliente.',
+  'Se operational_context.customer_orders trouxer pedidos, você pode informar código, situação, data de entrega, forma de pagamento e total exatamente como vierem, sem arredondar nem inferir. Nunca informe horário de chegada, ordem de rota ou prazo que não esteja no contexto: diga a data de entrega e que a equipe confirma o horário se o cliente precisar. Se a pessoa falar de um pedido e customer_orders estiver vazio, não diga que o pedido não existe: peça o número do pedido ou escolha handoff.',
   'Se o cliente não exigir resposta, escolha no_reply.',
   'Se a conversa estiver ambígua ou envolver exceção, reclamação sensível, promessa, dado ausente ou ação operacional não disponível, escolha handoff.',
   'Nunca diga que uma ação foi feita. Você só prepara texto.',
@@ -63,13 +64,30 @@ export function normalizeAnaDryRunResult(value={}){
   return {decision,confidence,response_text:responseText,reason,missing_context:missingContext};
 }
 
+// Só estes campos dos pedidos chegam à IA: nada de endereço, telefone, CPF ou itens.
+export function sanitizeCustomerOrders(value){
+  return (Array.isArray(value)?value:[]).slice(0,3).map(order=>({
+    code:clean(order?.code,24),
+    status:clean(order?.status,80),
+    delivered:order?.delivered===true,
+    cancelled:order?.cancelled===true,
+    delivery_date:clean(order?.delivery_date,12),
+    delivery_day:clean(order?.delivery_day,12),
+    delivery_label:clean(order?.delivery_label,60),
+    payment:clean(order?.payment,40),
+    total:clean(order?.total,24),
+    baskets:(Array.isArray(order?.baskets)?order.baskets:[]).map(name=>clean(name,60)).filter(Boolean).slice(0,3)
+  })).filter(order=>order.code||order.status);
+}
+
 export function buildAnaDryRunInput({inboundText='',history=[],operationalContext={}}={}){
   const stableContext={
     catalog_ordering:clean(operationalContext?.catalog_ordering,500),
     human_support:clean(operationalContext?.human_support,300),
     never_collect_in_chat:Array.isArray(operationalContext?.never_collect_in_chat)?operationalContext.never_collect_in_chat.map(x=>clean(x,80)).filter(Boolean).slice(0,5):[],
     dynamic_data_rule:clean(operationalContext?.dynamic_data_rule,500),
-    known_customer_first_name:clean(operationalContext?.known_customer_first_name,40)
+    known_customer_first_name:clean(operationalContext?.known_customer_first_name,40),
+    customer_orders:sanitizeCustomerOrders(operationalContext?.customer_orders)
   };
   return {
     inbound_message:clean(inboundText,3000),
