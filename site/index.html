@@ -38,13 +38,13 @@
   <link rel="stylesheet" href="product-card-prices.css?v=1">
   <link rel="stylesheet" href="mobile-responsive.css?v=13">
   <link rel="stylesheet" href="customer-address.css?v=2">
-  <link rel="stylesheet" href="storefront/my-orders.css?v=1">
+  <link rel="stylesheet" href="storefront/my-orders.css?v=2">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/experimento-extras.js?v=24" defer></script>
   <script src="storefront/basket.js?v=22" defer></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
-  <script src="storefront/checkout.js?v=43" defer></script>
+  <script src="storefront/checkout.js?v=44" defer></script>
   <script src="app.js?v=68" defer></script>
   <script src="experimento.js?v=10" defer></script>
   <script src="mobile-navigation.js?v=5" defer></script>
@@ -396,6 +396,10 @@
             <label id="customer-address-label-field" class="registration-field registration-field-wide" for="customer-address-label" hidden>Nome do endereço *
               <input id="customer-address-label" name="address_label" maxlength="60" placeholder="Ex.: Casa, Trabalho">
             </label>
+            <label class="registration-field registration-field-wide" for="customer-postal-code">CEP
+              <input id="customer-postal-code" name="postal_code" inputmode="numeric" autocomplete="postal-code" maxlength="12" placeholder="Opcional. Preenche rua, bairro e cidade.">
+              <small id="customer-postal-hint" class="registration-hint" role="status" aria-live="polite"></small>
+            </label>
             <label class="registration-field registration-field-wide" for="customer-street">Rua ou avenida *
               <input id="customer-street" name="street" autocomplete="address-line1" maxlength="180" required>
             </label>
@@ -411,9 +415,6 @@
                 <option value="Cuiabá">Cuiabá</option>
                 <option value="Várzea Grande">Várzea Grande</option>
               </select>
-            </label>
-            <label class="registration-field" for="customer-postal-code">CEP
-              <input id="customer-postal-code" name="postal_code" inputmode="numeric" autocomplete="postal-code" maxlength="12" placeholder="Opcional">
             </label>
             <label class="registration-field registration-field-wide" for="customer-complement">Complemento
               <input id="customer-complement" name="complement" autocomplete="address-line2" maxlength="180">

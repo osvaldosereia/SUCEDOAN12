@@ -143,3 +143,14 @@ test("checkout busca o cadastro sozinho quando o telefone está completo", () =>
   assert.match(checkout, /scheduleAutoLookup\(\);\n      \}\);/);
   assert.match(checkout, /\$\("lookup-button"\)\.addEventListener\("click", lookupCustomer\)/);
 });
+
+test("checkout preenche o endereço pelo CEP e já marca a primeira data de entrega", () => {
+  assert.match(checkout, /async function fillAddressFromCep\(\)/);
+  assert.match(checkout, /viacep\.com\.br\/ws\//);
+  assert.match(checkout, /data\.uf !== "MT"/);
+  assert.match(checkout, /Entregamos só em Cuiabá e Várzea Grande/);
+  assert.match(checkout, /\$\("customer-postal-code"\)\.addEventListener\("input", fillAddressFromCep\)/);
+  assert.match(checkout, /select\.value = keptPrevious \? previousDate : options\[0\]\.date/);
+  const html = readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf('id="customer-postal-code"') < html.indexOf('id="customer-street"'));
+});
