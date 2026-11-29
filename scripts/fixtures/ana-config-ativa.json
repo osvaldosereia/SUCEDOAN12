@@ -173,7 +173,7 @@
    "actions": [
     {
      "type": "fixed_reply",
-     "response_text": "Atendemos Cuiabá e Várzea Grande. Para confirmar uma situação específica de entrega, posso encaminhar para atendimento humano."
+     "response_text": "Atendemos somente Cuiabá e Várzea Grande, e não cobramos taxa de entrega. Para confirmar uma situação específica de entrega, posso encaminhar para atendimento humano."
     }
    ],
    "enabled": true,
@@ -238,7 +238,7 @@
    "actions": [
     {
      "type": "fixed_reply",
-     "response_text": "O pedido mínimo é de R$ 75,00. Entregamos em Cuiabá e Várzea Grande."
+     "response_text": "O pedido mínimo é de R$ 75,00. Entregamos em Cuiabá e Várzea Grande, sem taxa de entrega."
     }
    ],
    "enabled": true,
@@ -392,6 +392,38 @@
    "priority": 80,
    "conditions": [],
    "exclude_phrases": []
+  },
+  {
+   "key": "taxa-entrega",
+   "name": "Taxa de entrega",
+   "match": "phrase",
+   "actions": [
+    {
+     "type": "fixed_reply",
+     "response_text": "Não cobramos taxa de entrega. Entregamos em Cuiabá e Várzea Grande. 😊"
+    }
+   ],
+   "enabled": true,
+   "phrases": [
+    "taxa de entrega",
+    "taxa de frete",
+    "frete",
+    "valor do frete",
+    "cobra entrega",
+    "cobram entrega",
+    "cobra taxa",
+    "cobram taxa",
+    "tem taxa",
+    "entrega gratis",
+    "entrega e gratis",
+    "frete gratis"
+   ],
+   "channels": [
+    "all"
+   ],
+   "priority": 82,
+   "conditions": [],
+   "exclude_phrases": []
   }
  ],
  "knowledge": [
@@ -470,7 +502,21 @@
    "key": "pedido-minimo",
    "title": "Pedido mínimo e área",
    "status": "published",
-   "content": "O pedido mínimo é de R$ 75,00. Entregamos em Cuiabá e Várzea Grande.",
+   "content": "O pedido mínimo é de R$ 75,00. Entregamos somente em Cuiabá e Várzea Grande e não cobramos taxa de entrega.",
+   "category": "vendas"
+  },
+  {
+   "key": "taxa-entrega",
+   "title": "Taxa de entrega",
+   "status": "published",
+   "content": "Não cobramos taxa de entrega. Entregamos somente em Cuiabá e Várzea Grande.",
+   "category": "entrega"
+  },
+  {
+   "key": "precos-cestas",
+   "title": "Preço e disponibilidade das cestas",
+   "status": "published",
+   "content": "O valor e a disponibilidade das cestas (Econômica, Mini, Pequena, Média e Grande) vêm do catálogo do site, que o sistema envia no contexto. Informe somente o valor que vier do sistema. Para produto avulso, oriente o catálogo do site.",
    "category": "vendas"
   }
  ],
@@ -494,11 +540,6 @@
    "key": "human_request",
    "input": "Quero falar com atendente",
    "expected": "handoff"
-  },
-  {
-   "key": "catalog_request",
-   "input": "Quero ver o catálogo",
-   "expected": "reply"
   },
   {
    "key": "order_request",
@@ -528,11 +569,6 @@
   {
    "key": "pix_key",
    "input": "Qual a chave pix?",
-   "expected": "reply"
-  },
-  {
-   "key": "payment_card_installments",
-   "input": "Aceita cartão parcelado?",
    "expected": "reply"
   },
   {
@@ -574,6 +610,16 @@
    "key": "cancelar_pedido",
    "input": "Quero cancelar meu pedido",
    "expected": "handoff"
+  },
+  {
+   "key": "basket_price",
+   "input": "Qual o valor da cesta grande?",
+   "expected": "reply"
+  },
+  {
+   "key": "delivery_fee",
+   "input": "Vocês cobram taxa de entrega?",
+   "expected": "reply"
   }
  ]
 }

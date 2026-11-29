@@ -175,6 +175,8 @@ function requiresDynamicConfirmation(inboundText='',context={}){
   if(!text)return false;
   // Com pedido do próprio cliente no contexto, perguntas sobre o pedido podem ser respondidas.
   if(context.hasCustomerOrders&&/\bpedido\b/.test(text))return false;
+  // Com o catálogo das cestas no contexto (vem do site), preço e disponibilidade de CESTA podem ser respondidos.
+  if(context.hasBasketCatalog&&/\b(cesta|cestas|economica|mini|pequena|media|grande|kit|kits)\b/.test(text))return false;
   const phrases=['preco','qual o preco','quanto custa','valor','qual o valor','estoque','tem estoque','tem em estoque'];
   return phrases.some(phrase=>` ${text} `.includes(` ${phrase} `));
 }

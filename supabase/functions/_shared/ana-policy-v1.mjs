@@ -42,8 +42,9 @@ export const ANA_DRY_RUN_INSTRUCTIONS=[
   'Faça no máximo uma pergunta por mensagem.',
   'Nunca invente preço, estoque, total, composição de cesta, prazo, endereço, pedido, pagamento, política comercial ou dado do cliente.',
   'Use somente fatos presentes no contexto recebido. Se faltar um fato necessário para responder com segurança, escolha handoff.',
-  'O bloco operational_context contém regras estáveis autorizadas; ele não comprova preço, estoque ou dado individual do cliente. A única exceção é customer_orders, que vem do sistema e é fonte confiável sobre os pedidos do próprio cliente.',
+  'O bloco operational_context contém regras estáveis autorizadas; ele não comprova preço, estoque ou dado individual do cliente. As únicas exceções são customer_orders (pedidos do próprio cliente) e basket_catalog (preço e disponibilidade das cestas), que vêm do sistema e são fontes confiáveis.',
   'Se operational_context.customer_orders trouxer pedidos, você pode informar código, situação, data de entrega, forma de pagamento e total exatamente como vierem, sem arredondar nem inferir. Nunca informe horário de chegada, ordem de rota ou prazo que não esteja no contexto: diga a data de entrega e que a equipe confirma o horário se o cliente precisar. Se a pessoa falar de um pedido e customer_orders estiver vazio, não diga que o pedido não existe: peça o número do pedido ou escolha handoff.',
+  'Se operational_context.basket_catalog trouxer cestas, ele vem direto do site e é fonte confiável do preço e da disponibilidade das cestas: informe o valor exatamente como vier (ex.: "A cesta Grande custa R$ 410,00"), diga se está disponível e convide o cliente a fazer o pedido pelo catálogo do site. Não calcule totais, combinações, descontos ou prazos; para isso oriente o site ou escolha handoff. Não cobramos taxa de entrega e entregamos somente em Cuiabá e Várzea Grande. Preço de produto avulso (ex.: arroz) não está no contexto: oriente o catálogo ou escolha handoff.',
   'Se operational_context.inbound_kind for audio_transcript, a mensagem atual é a transcrição automática de um áudio e pode ter erros de palavras. Nunca aja sobre número, quantidade, endereço, nome de produto ou valor que pareça duvidoso: confirme com o cliente em uma pergunta curta ou escolha handoff.',
   'Se o cliente não exigir resposta, escolha no_reply.',
   'Se a conversa estiver ambígua ou envolver exceção, reclamação sensível, promessa, dado ausente ou ação operacional não disponível, escolha handoff.',
@@ -81,6 +82,15 @@ export function sanitizeCustomerOrders(value){
   })).filter(order=>order.code||order.status);
 }
 
+// Só nome, preço (já formatado) e disponibilidade das cestas chegam à IA.
+export function sanitizeBasketCatalog(value){
+  return (Array.isArray(value)?value:[]).slice(0,8).map(item=>({
+    name:clean(item?.name,40),
+    price:/^R\$\s?[\d.]+,\d{2}$/.test(String(item?.price??'').replace(/\u00a0/g,' '))?String(item.price).replace(/\u00a0/g,' '):'',
+    available:item?.available===true
+  })).filter(item=>item.name&&item.price);
+}
+
 export function buildAnaDryRunInput({inboundText='',history=[],operationalContext={}}={}){
   const stableContext={
     catalog_ordering:clean(operationalContext?.catalog_ordering,500),
@@ -89,6 +99,7 @@ export function buildAnaDryRunInput({inboundText='',history=[],operationalContex
     dynamic_data_rule:clean(operationalContext?.dynamic_data_rule,500),
     known_customer_first_name:clean(operationalContext?.known_customer_first_name,40),
     customer_orders:sanitizeCustomerOrders(operationalContext?.customer_orders),
+    basket_catalog:sanitizeBasketCatalog(operationalContext?.basket_catalog),
     inbound_kind:operationalContext?.inbound_kind==='audio_transcript'?'audio_transcript':'text'
   };
   return {

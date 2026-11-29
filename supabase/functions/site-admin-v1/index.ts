@@ -5,6 +5,7 @@ import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMe
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { ANA_DRY_RUN_INSTRUCTIONS, ANA_DRY_RUN_SCHEMA, buildAnaDryRunInput, normalizeAnaDryRunResult, isSimpleAnaGreeting } from "../_shared/ana-policy-v1.mjs";
 import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage } from "../_shared/ana-admin-config-v1.mjs";
+import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
 import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
 
@@ -4471,20 +4472,21 @@ async function anaOpenAiKey() {
   }
 }
 
-function anaOperationalContext() {
+function anaOperationalContext(basketCatalog: any[] = []) {
   return {
     catalog_ordering: "Para consultar produtos e fazer pedido, direcione o cliente ao catálogo/site oficial. O atendimento pode orientar e oferecer atendimento humano, mas esta prévia não cria pedido.",
     human_support: "Atendimento humano está disponível quando o cliente pedir ajuda, quando faltar contexto confiável ou quando houver exceção operacional.",
     never_collect_in_chat: ["CPF/CNPJ", "endereço completo"],
     dynamic_data_rule: "Preço, estoque, total, composição de cesta, prazo/entrega, pagamento e dados do pedido são dinâmicos. Só afirme esses dados quando vierem explicitamente no contexto; caso contrário, encaminhe para humano ou para o catálogo/site oficial.",
     known_customer_first_name: "",
+    basket_catalog: basketCatalog,
   };
 }
 
-async function generateAnaDryRunSuggestion(inboundText: string, instructions = ANA_DRY_RUN_INSTRUCTIONS) {
+async function generateAnaDryRunSuggestion(inboundText: string, instructions = ANA_DRY_RUN_INSTRUCTIONS, basketCatalog: any[] = []) {
   const apiKey = await anaOpenAiKey();
   if (!apiKey) return { ok: false as const, error: "openai_not_configured", latency_ms: 0 };
-  const input = buildAnaDryRunInput({ inboundText, history: [], operationalContext: anaOperationalContext() });
+  const input = buildAnaDryRunInput({ inboundText, history: [], operationalContext: anaOperationalContext(basketCatalog) });
   const started = Date.now();
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
@@ -4569,7 +4571,8 @@ async function whatsappAnaAdminTest(input: any) {
       trace.push({ step: "gate", type: "human_mode" });
       return { outcome: "handoff", reason: "human_mode_gate", response_text: "", latency_ms: 0, trace };
     }
-    const route = routeAnaMessage(draft.configuration, message, channel, context);
+    const basketCatalog = (Deno.env.get("ANA_CATALOG") || "").toLowerCase() !== "off" && mentionsBasketOrPrice(message) ? await fetchBasketCatalog({ baseUrl: Deno.env.get("SUPABASE_URL") || "" }) : [];
+    const route = routeAnaMessage(draft.configuration, message, channel, { ...context, hasBasketCatalog: basketCatalog.length > 0 });
     if (route.triggerKey) trace.push({ step: "automation", trigger_key: route.triggerKey });
     if (route.path === "actions") {
       let responseText = "";
@@ -4590,7 +4593,7 @@ async function whatsappAnaAdminTest(input: any) {
     if (route.path === "handoff") return { outcome: "handoff", reason: route.reason || "trigger_handoff", response_text: "", latency_ms: 0, trace };
     if (route.path === "label") return { outcome: "label", reason: "trigger_label", response_text: "", latency_ms: 0, trace };
     if (route.path === "remove_label") return { outcome: "label", reason: "trigger_label_remove", response_text: "", latency_ms: 0, trace };
-    const generated = await generateAnaDryRunSuggestion(message, buildAnaRuntimeInstructions(draft.configuration));
+    const generated = await generateAnaDryRunSuggestion(message, buildAnaRuntimeInstructions(draft.configuration), basketCatalog);
     if (!generated.ok) return { outcome: "handoff", reason: "ai_fallback_handoff", response_text: "", latency_ms: Number(generated.latency_ms) || 0, trace };
     const result = generated.result;
     if (result.decision === "no_reply") return { outcome: "no_reply", reason: "ai_no_reply", response_text: "", latency_ms: Number(generated.latency_ms) || 0, trace };
