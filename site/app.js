@@ -42,6 +42,40 @@
       rows.map(renderItem).join("") + '</div>';
   }
 
+  // Os produtos das seções extras e das ofertas chegam depois de a lista ser desenhada.
+  // O modo "um só produto" precisa acompanhar a quantidade real de cartões, senão os
+  // cartões ficam espremidos e sobrepostos. Os carrosséis das cestas têm regra própria.
+  const carouselsToSync = new Set();
+  let carouselSyncQueued = false;
+
+  function syncCarouselSingleState(carousel) {
+    if (!carousel || carousel.hasAttribute("data-option-carousel")) return;
+    carousel.classList.toggle("is-single-option", carousel.children.length <= 1);
+  }
+
+  function queueCarouselSync(carousel) {
+    carouselsToSync.add(carousel);
+    if (carouselSyncQueued) return;
+    carouselSyncQueued = true;
+    window.requestAnimationFrame(() => {
+      carouselSyncQueued = false;
+      carouselsToSync.forEach(syncCarouselSingleState);
+      carouselsToSync.clear();
+    });
+  }
+
+  if (typeof MutationObserver === "function" && document.body) {
+    new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        const target = mutation.target;
+        const carousel = target && target.nodeType === 1 && target.closest
+          ? target.closest(".basket-option-carousel")
+          : null;
+        if (carousel) queueCarouselSync(carousel);
+      });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   function productChoiceMarkup(product, options = {}) {
     const name = String(options.name || product.name || "Produto");
     const quantity = Math.max(0, Math.trunc(Number(options.quantity || 0)));
