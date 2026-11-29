@@ -4,6 +4,7 @@ import {shouldSendAnaLiveReply} from '../_shared/ana-live-policy-v1.mjs';
 import {sendTextViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders} from '../_shared/ana-order-context-v1.mjs';
+import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {buildAnaRuntimeInstructions,routeAnaMessage} from '../_shared/ana-admin-config-v1.mjs';
 
 const cors={
@@ -98,14 +99,15 @@ async function loadCustomerOrders(db:any,conversationId:string){
   return await fetchCustomerOrders(db,conversationId);
 }
 
-function operationalContext(customerFirstName='',customerOrders:any[]=[]){
+function operationalContext(customerFirstName='',customerOrders:any[]=[],inboundKind='text'){
   return {
     catalog_ordering:'Para consultar produtos e fazer pedido, direcione o cliente ao catálogo/site oficial. O atendimento pode orientar e oferecer atendimento humano, mas esta resposta não cria pedido.',
     human_support:'Atendimento humano está disponível quando o cliente pedir ajuda, quando faltar contexto confiável ou quando houver exceção operacional.',
     never_collect_in_chat:['CPF/CNPJ','endereço completo'],
     dynamic_data_rule:'Preço, estoque, total, composição de cesta, prazo/entrega, pagamento e dados do pedido são dinâmicos. Só afirme esses dados quando vierem explicitamente no contexto (por exemplo em customer_orders); caso contrário, encaminhe para humano ou para o catálogo/site oficial.',
     known_customer_first_name:customerFirstName,
-    customer_orders:customerOrders
+    customer_orders:customerOrders,
+    inbound_kind:inboundKind
   };
 }
 
@@ -132,10 +134,27 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   if(firstGate.error||firstGate.data?.allowed!==true){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'ai_gate_closed_before_generation',p_model:model,p_metadata:{gate:firstGate.data||null}});
   }
-  const inbound=await db.from('whatsapp_messages_v1').select('id,direction,message_type,text_body,provider_message_id,created_at,received_at')
+  const inbound=await db.from('whatsapp_messages_v1').select('id,direction,message_type,text_body,provider_message_id,created_at,received_at,metadata')
     .eq('id',job.inbound_message_id).maybeSingle();
-  if(inbound.error||!inbound.data||inbound.data.direction!=='inbound'||inbound.data.message_type!=='text'||!String(inbound.data.text_body||'').trim()){
+  const isAudio=inbound.data?.message_type==='audio';
+  if(inbound.error||!inbound.data||inbound.data.direction!=='inbound'||(!isAudio&&(inbound.data.message_type!=='text'||!String(inbound.data.text_body||'').trim()))){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'inbound_not_supported',p_model:model});
+  }
+  // Áudio: vira texto antes de tudo. Qualquer falha encaminha para humano.
+  let inboundText=String(inbound.data.text_body||'');
+  if(isAudio){
+    if((Deno.env.get('ANA_AUDIO')||'').toLowerCase()==='off'){
+      return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_disabled',p_model:model,p_metadata:{inbound_kind:'audio'}});
+    }
+    const transcript=await transcribeInboundAudio({message:inbound.data,apiKey,accessToken:meta.accessToken,graphVersion:meta.graphVersion,
+      model:Deno.env.get('ANA_TRANSCRIBE_MODEL')||DEFAULT_TRANSCRIBE_MODEL});
+    if(!transcript.ok){
+      return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'audio_transcription_failed',p_model:model,p_error:transcript.error,p_metadata:{inbound_kind:'audio'}});
+    }
+    inboundText=transcript.text;
+    try{
+      await db.from('whatsapp_messages_v1').update({metadata:{...(inbound.data.metadata||{}),transcript:{text:inboundText,model:transcript.model,at:new Date().toISOString()}}}).eq('id',inbound.data.id);
+    }catch(_){/* a transcrição guardada é um extra para a equipe; não impede a resposta */}
   }
   const activeConfig=await db.rpc('ops2_ana_active_config_v1');
   if(activeConfig.error||activeConfig.data?.ok!==true){
@@ -153,7 +172,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
       p_metadata:{active_version:activeConfig.data.version}});
   }
   const customerOrders=await loadCustomerOrders(db,job.conversation_id);
-  const routed=routeAnaMessage(configuration,inbound.data.text_body,channel,{humanMode:false,customerLinked:Boolean(conversation.data.customer_id),hasCustomerOrders:customerOrders.length>0});
+  const routed=routeAnaMessage(configuration,inboundText,channel,{humanMode:false,customerLinked:Boolean(conversation.data.customer_id),hasCustomerOrders:customerOrders.length>0});
   const routeMetadata={trigger_key:routed.triggerKey||null,active_version:activeConfig.data.version};
   if(routed.path==='handoff'){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:routed.reason||'admin_trigger_handoff',p_model:model,
@@ -188,20 +207,23 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
     return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'no_reply',p_reason:removing?'admin_trigger_label_removed':'admin_trigger_label_applied',p_model:model,
       p_metadata:{trigger_key:routed.triggerKey,active_version:activeConfig.data.version}});
   }
-  const historyResult=await db.from('whatsapp_messages_v1').select('direction,text_body,sender_kind,created_at,received_at,sent_at')
-    .eq('conversation_id',job.conversation_id).not('text_body','is',null).order('created_at',{ascending:false}).limit(12);
+  const historyResult=await db.from('whatsapp_messages_v1').select('direction,text_body,message_type,metadata,sender_kind,created_at,received_at,sent_at')
+    .eq('conversation_id',job.conversation_id).or('text_body.not.is.null,message_type.eq.audio').order('created_at',{ascending:false}).limit(12);
   if(historyResult.error)throw new Error(`history_failed:${historyResult.error.message}`);
-  const history=(historyResult.data||[]).reverse();
+  // Áudios entram no histórico pela transcrição, quando existir.
+  const history=(historyResult.data||[]).reverse()
+    .map((row:any)=>({...row,text_body:row.text_body||(row.message_type==='audio'?(row.metadata?.transcript?.text?`[áudio transcrito] ${row.metadata.transcript.text}`:''):'')}))
+    .filter((row:any)=>String(row.text_body||'').trim());
   const customerFirstName=await linkedCustomerFirstName(db,job.conversation_id);
   let generated:any;
   if(routed.path==='fixed_reply'){
     generated={ok:true,result:normalizeAnaDryRunResult({decision:'suggest',confidence:1,response_text:routed.responseText,reason:'admin_trigger_fixed_reply',missing_context:[]}),latency_ms:0};
-  }else if(await isSimpleGreetingForNewDay(db,job.conversation_id,inbound.data)){
+  }else if(await isSimpleGreetingForNewDay(db,job.conversation_id,{...inbound.data,text_body:inboundText})){
     const greetingName=configuration?.behavior?.use_known_first_name_on_first_greeting===false?'':customerFirstName;
     const welcome=conversation.data?.wa_contact_e164?await configuredCatalogWelcome(db,job.conversation_id,conversation.data.wa_contact_e164,greetingName,configuration?.behavior||{}):null;
     generated=welcome?{ok:true,result:normalizeAnaDryRunResult({decision:'suggest',confidence:0.99,response_text:welcome,reason:'first_greeting_of_day',missing_context:[]}),latency_ms:0}:null;
   }
-  if(!generated)generated=await generateAnaDryRunSuggestion({apiKey,model,inboundText:inbound.data.text_body,history,operationalContext:operationalContext(customerFirstName,customerOrders),instructions:buildAnaRuntimeInstructions(configuration)});
+  if(!generated)generated=await generateAnaDryRunSuggestion({apiKey,model,inboundText,history,operationalContext:operationalContext(customerFirstName,customerOrders,isAudio?'audio_transcript':'text'),instructions:buildAnaRuntimeInstructions(configuration)});
   if(!generated.ok)return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_reason:generated.error,p_model:model,
     p_provider_response_id:generated.response_id||null,p_error:generated.error,p_metadata:{...routeMetadata,latency_ms:generated.latency_ms||null}});
   const secondGate=await db.rpc('ops2_attendance_ai_gate_v1',{p_conversation_id:job.conversation_id});
@@ -212,7 +234,7 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
   const result=generated.result;
   if(result.decision==='no_reply')return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'no_reply',p_reason:result.reason,
     p_model:model,p_provider_response_id:generated.response_id||null,p_metadata:{...routeMetadata,missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
-  if(!shouldSendAnaLiveReply({decision:result.decision,confidence:result.confidence,responseText:result.response_text})){
+  if(!shouldSendAnaLiveReply({decision:result.decision,confidence:result.confidence,responseText:result.response_text,...(isAudio?{minConfidence:AUDIO_MIN_CONFIDENCE}:{})})){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
       p_reason:'human_review_required',p_model:model,p_provider_response_id:generated.response_id||null,
       p_metadata:{...routeMetadata,source_reason:result.reason,missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});

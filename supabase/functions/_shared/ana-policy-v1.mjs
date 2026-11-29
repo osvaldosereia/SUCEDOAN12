@@ -44,6 +44,7 @@ export const ANA_DRY_RUN_INSTRUCTIONS=[
   'Use somente fatos presentes no contexto recebido. Se faltar um fato necessário para responder com segurança, escolha handoff.',
   'O bloco operational_context contém regras estáveis autorizadas; ele não comprova preço, estoque ou dado individual do cliente. A única exceção é customer_orders, que vem do sistema e é fonte confiável sobre os pedidos do próprio cliente.',
   'Se operational_context.customer_orders trouxer pedidos, você pode informar código, situação, data de entrega, forma de pagamento e total exatamente como vierem, sem arredondar nem inferir. Nunca informe horário de chegada, ordem de rota ou prazo que não esteja no contexto: diga a data de entrega e que a equipe confirma o horário se o cliente precisar. Se a pessoa falar de um pedido e customer_orders estiver vazio, não diga que o pedido não existe: peça o número do pedido ou escolha handoff.',
+  'Se operational_context.inbound_kind for audio_transcript, a mensagem atual é a transcrição automática de um áudio e pode ter erros de palavras. Nunca aja sobre número, quantidade, endereço, nome de produto ou valor que pareça duvidoso: confirme com o cliente em uma pergunta curta ou escolha handoff.',
   'Se o cliente não exigir resposta, escolha no_reply.',
   'Se a conversa estiver ambígua ou envolver exceção, reclamação sensível, promessa, dado ausente ou ação operacional não disponível, escolha handoff.',
   'Nunca diga que uma ação foi feita. Você só prepara texto.',
@@ -87,7 +88,8 @@ export function buildAnaDryRunInput({inboundText='',history=[],operationalContex
     never_collect_in_chat:Array.isArray(operationalContext?.never_collect_in_chat)?operationalContext.never_collect_in_chat.map(x=>clean(x,80)).filter(Boolean).slice(0,5):[],
     dynamic_data_rule:clean(operationalContext?.dynamic_data_rule,500),
     known_customer_first_name:clean(operationalContext?.known_customer_first_name,40),
-    customer_orders:sanitizeCustomerOrders(operationalContext?.customer_orders)
+    customer_orders:sanitizeCustomerOrders(operationalContext?.customer_orders),
+    inbound_kind:operationalContext?.inbound_kind==='audio_transcript'?'audio_transcript':'text'
   };
   return {
     inbound_message:clean(inboundText,3000),
