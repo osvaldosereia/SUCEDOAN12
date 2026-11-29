@@ -78,3 +78,11 @@ Nova função de banco `order_customer_edit_v1`, só para `service_role`, chamad
 
 1. A edição deve valer **sem limite de tempo** enquanto o pedido não for separado? (Hoje o adicionar itens vale 20 minutos.)
 2. Ao salvar uma edição, enviar uma **nova mensagem de WhatsApp** com o total atualizado?
+
+
+## Achado de 29/11/2026 (por que a edição ainda não foi programada)
+
+- A criação do pedido (`create_vitrine_cart_order_v3_base`) tem cerca de 29 mil caracteres: calcula preços, cestas, extras, estoque e reservas. A edição precisa repetir exatamente essa regra para o mesmo pedido, trocando itens e reservas sem mudar o número. Duplicar essa lógica seria arriscado; o certo é dar a essa função um modo "refazer o pedido existente".
+- Hoje não há ambiente de teste separado: tudo roda na produção. Por isso a edição deve ser feita em etapas, cada uma testada em transação desfeita, e só então ligada ao site.
+- Já estão prontas as etapas 1 (lista "Meus pedidos" no aparelho) e a regra de elegibilidade (`ops3_order_addon_eligibility_v1`, hoje com janela de 20 minutos). Falta: a função de refazer o pedido, o histórico antes/depois, o checkout em modo edição e o selo no Admin.
+- Regras adotadas conforme o pedido do dono: a edição vale **até o pedido ser separado** (sem limite de minutos) e **não envia** nova mensagem de WhatsApp (o link do pedido sempre mostra o valor atual). Se o dono quiser a mensagem, é um acréscimo.
