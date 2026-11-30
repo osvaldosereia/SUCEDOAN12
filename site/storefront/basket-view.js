@@ -122,8 +122,7 @@
     // Corredores e "Leve também" vêm do servidor (grade do Admin). Enquanto não chegam,
     // ou se falharem, a página usa os grupos fixos de AISLES e não mostra o "Leve também".
     const aisleCache = new Map();
-    const leveShown = new Map();
-    const LEVE_STEP = 12;
+    const leveScroll = new Map();
 
     function aisleKeyOf(data) {
       return data && data.basket && data.basket.id ? String(data.basket.id) + "@" + String(data.basket.composition_number || 1) : "";
@@ -263,22 +262,56 @@
         itemOf(data, product.position_id) && !inBasket.has(String(product.position_id) + ":" + String(product.product_id)));
       if (!list.length) return "";
       const first = wide() ? 3 : 2;
-      const shown = Math.min(list.length, Math.max(first, leveShown.get(aisleKeyOf(data) + ":" + aisleKey) || 0));
-      const rest = list.length - shown;
-      const next = Math.min(LEVE_STEP, rest);
+      const rest = Math.max(0, list.length - first);
       const busy = data.changing ? " disabled" : "";
-      const cards = list.slice(0, shown).map((product) => {
+      const cards = list.map((product) => {
         const name = esc(product.name || "Produto");
         return '<article class="bv-leve-card">' + (product.is_offer ? '<span class="bv-leve-offer">Oferta</span>' : "") + photo(product.image_url, "") +
           '<h5 class="bv-name">' + name + '</h5><p class="bv-price"><b>' + money(Number(product.price_cents || 0)) + "</b> cada</p>" +
           '<button type="button" class="bv-leve-add" data-bv-action="leve-add" data-bv-aisle="' + esc(aisleKey) + '" data-bv-pos="' + esc(product.position_id) +
           '" data-bv-product="' + esc(product.product_id) + '" aria-label="Colocar ' + name + ' na cesta"' + busy + ">＋ Colocar na cesta</button></article>";
       }).join("");
-      const more = rest > 0
-        ? '<button type="button" class="bv-leve-more" data-bv-action="leve-more" data-bv-aisle="' + esc(aisleKey) + '" data-bv-pos="" data-bv-product="' + esc(aisleKey) + '">' +
-          "Ver mais " + next + " " + (next === 1 ? "produto" : "produtos") + "</button>"
+      // Carrossel com setas grandes dos dois lados e o aviso de quantos produtos faltam ver.
+      const nav = rest > 0
+        ? '<div class="bv-leve-nav">' +
+          '<button type="button" class="bv-leve-arrow" data-bv-action="leve-prev" data-bv-aisle="' + esc(aisleKey) + '" aria-label="Ver os produtos anteriores" disabled>←</button>' +
+          '<span class="bv-leve-more" aria-live="polite">' + leveMoreText(rest) + "</span>" +
+          '<button type="button" class="bv-leve-arrow" data-bv-action="leve-next" data-bv-aisle="' + esc(aisleKey) + '" aria-label="Ver mais produtos">→</button></div>'
         : "";
-      return '<div class="bv-leve"><h4 class="bv-leve-title">Leve também</h4><div class="bv-leve-grid">' + cards + "</div>" + more + "</div>";
+      return '<div class="bv-leve" data-bv-leve="' + esc(aisleKey) + '"><h4 class="bv-leve-title">Leve também</h4>' +
+        '<div class="bv-leve-track" data-bv-leve-track="' + esc(aisleKey) + '">' + cards + "</div>" + nav + "</div>";
+    }
+
+    function leveMoreText(rest) {
+      return rest > 0 ? "Veja mais " + rest + " " + (rest === 1 ? "produto" : "produtos") : "Você viu todos";
+    }
+
+    // Atualiza setas e aviso conforme a posição do carrossel e guarda a posição para o próximo desenho.
+    function updateLeveNav(track) {
+      if (!track || !track.parentElement) return;
+      const box = track.parentElement;
+      const key = track.getAttribute("data-bv-leve-track") || "";
+      const data = activeData();
+      if (data) leveScroll.set(aisleKeyOf(data) + ":" + key, track.scrollLeft);
+      const cards = Array.from(track.children);
+      const limit = track.scrollLeft + track.clientWidth;
+      const rest = cards.filter((card) => card.offsetLeft + card.offsetWidth / 2 > limit).length;
+      const prev = box.querySelector('[data-bv-action="leve-prev"]');
+      const next = box.querySelector('[data-bv-action="leve-next"]');
+      const text = box.querySelector(".bv-leve-more");
+      if (prev) prev.disabled = track.scrollLeft <= 4;
+      if (next) next.disabled = rest === 0;
+      if (text) text.textContent = leveMoreText(rest);
+    }
+
+    function restoreLeve() {
+      const data = activeData();
+      if (!data || typeof document.querySelectorAll !== "function") return;
+      document.querySelectorAll("[data-bv-leve-track]").forEach((track) => {
+        const saved = leveScroll.get(aisleKeyOf(data) + ":" + (track.getAttribute("data-bv-leve-track") || ""));
+        if (saved) track.scrollLeft = saved;
+        updateLeveNav(track);
+      });
     }
 
     function productListMarkup(data) {
@@ -328,6 +361,7 @@
     }
 
     function updateFooter(data) {
+      restoreLeve();
       const link = $("bv-changes-link");
       const label = $("detail-total-label");
       const side = $("bv-side");
@@ -493,10 +527,9 @@
         if (item) { item._optionsError = false; renderDialog(); await basket.ensureAllOptions(positionId); renderDialog(); }
         return;
       }
-      if (action === "leve-more") {
-        const shownKey = aisleKeyOf(data) + ":" + (button.dataset.bvAisle || "");
-        leveShown.set(shownKey, Math.max(wide() ? 3 : 2, leveShown.get(shownKey) || 0) + LEVE_STEP);
-        if (typeof rerender === "function") rerender();
+      if (action === "leve-prev" || action === "leve-next") {
+        const track = button.closest(".bv-leve") && button.closest(".bv-leve").querySelector("[data-bv-leve-track]");
+        if (track) track.scrollBy({ left: (action === "leve-next" ? 1 : -1) * Math.max(1, track.clientWidth), behavior: "smooth" });
         return;
       }
       if (!item || data.changing) return;
@@ -572,6 +605,11 @@
       event.preventDefault();
       void handle(button.dataset.bvAction, button);
     });
+    if (typeof window.addEventListener === "function") window.addEventListener("resize", () => restoreLeve(), { passive: true });
+    document.addEventListener("scroll", (event) => {
+      const target = event.target;
+      if (target && typeof target.getAttribute === "function" && target.hasAttribute("data-bv-leve-track")) updateLeveNav(target);
+    }, { capture: true, passive: true });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeDialog();
     });

@@ -33,7 +33,8 @@ function quantityOf(value) {
 }
 
 // A versão ignora cestas com quantidade zero: criar uma cesta nova não muda a versão
-// das sessões em que ela ainda não tem nada.
+// das sessões em que ela ainda não tem nada. O corredor da sessão e o papel de cada
+// produto no site ("leve" ou "oculto"; "troca" é o padrão) também entram na versão.
 export function basketGridTypeVersion(type) {
   const title = String(type?.title ?? "").trim();
   const options = (Array.isArray(type?.options) ? type.options : []).map((option) => {
@@ -43,9 +44,11 @@ export function basketGridTypeVersion(type) {
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([basketId, quantity]) => basketId + "=" + quantity)
       .join(",");
-    return lowerId(option?.product_id) + ":" + quantities;
+    const role = String(option?.metadata?.site_role || "");
+    return lowerId(option?.product_id) + ":" + quantities + (role && role !== "troca" ? "#" + role : "");
   });
-  return hashText(title + "|" + options.join(";"));
+  const aisle = String(type?.aisle_key ?? "").trim();
+  return hashText(title + "|" + options.join(";") + (aisle ? "|aisle=" + aisle : ""));
 }
 
 export function basketGridPriceVersion(priceCents) {
@@ -83,7 +86,7 @@ export function mergeBasketGrid(current, submitted, base) {
       return { product_id: option.product_id, metadata: option.metadata || {}, quantities };
     }),
   });
-  const plain = (type) => ({ id: type.id, session_id: type.session_id || type.id, title: type.title, options: type.options || [] });
+  const plain = (type) => ({ id: type.id, session_id: type.session_id || type.id, title: type.title, aisle_key: type.aisle_key, options: type.options || [] });
 
   for (const type of submittedTypes) {
     const id = lowerId(type?.id);

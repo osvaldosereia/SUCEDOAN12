@@ -186,7 +186,7 @@ const aisleInfo = {
   }
 };
 
-test("corredores vêm do servidor e o Leve também mostra uma linha com Ver mais", async () => {
+test("corredores vêm do servidor e o Leve também vira carrossel com setas", async () => {
   const { view, data, calls, rerenders } = aisleView(aisleInfo);
   view.productListMarkup(data);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -195,8 +195,8 @@ test("corredores vêm do servidor e o Leve também mostra uma linha com Ver mais
   const html = view.productListMarkup(data);
   assert.match(html, /Arroz, feijão e óleo[\s\S]*Açúcar, farinhas e bolo[\s\S]*Outros produtos/);
   assert.equal((html.match(/Leve também/g) || []).length, 1, "corredor sem produtos a mais não mostra o bloco");
-  assert.equal((html.match(/data-bv-action="leve-add"/g) || []).length, 2, "uma linha de 2 no celular");
-  assert.match(html, /Ver mais 1 produto</);
+  assert.equal((html.match(/data-bv-action="leve-add"/g) || []).length, 3, "todos os produtos ficam no carrossel");
+  assert.match(html, /data-bv-action="leve-prev"[\s\S]*Veja mais 1 produto<[\s\S]*data-bv-action="leve-next"/, "setas dos dois lados com o aviso no meio");
   assert.doesNotMatch(html, /data-bv-product="doce" aria-label="Colocar/, "produto que já está na cesta não aparece");
   assert.doesNotMatch(html, /Sem estoque/);
   assert.equal(calls.length, 1, "a consulta é feita uma vez só");

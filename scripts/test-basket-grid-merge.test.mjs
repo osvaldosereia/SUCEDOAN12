@@ -117,3 +117,17 @@ test("o histórico lista as sessões novas, alteradas e excluídas", () => {
   const after = { types: [session("t-arroz", "Arroz", [["p-arroz", { grande: 2 }]]), session("t-oleo", "Óleo", [["p-oleo", { grande: 1 }]])] };
   assert.deepEqual(basketGridChangedTitles(before, after), ["Arroz", "Óleo (nova)", "Feijão (excluída)"]);
 });
+
+test("o corredor e o papel do produto no site mudam a versão da sessão", () => {
+  const base = { id: "t", title: "Açúcar", options: [{ product_id: "p1", metadata: {}, quantities: { b: 1 } }, { product_id: "p2", metadata: {}, quantities: {} }] };
+  const troca = { ...base, options: [base.options[0], { ...base.options[1], metadata: { site_role: "troca" } }] };
+  const leve = { ...base, options: [base.options[0], { ...base.options[1], metadata: { site_role: "leve" } }] };
+  const comCorredor = { ...base, aisle_key: "doces" };
+  assert.equal(basketGridTypeVersion(troca), basketGridTypeVersion(base), "troca é o padrão");
+  assert.notEqual(basketGridTypeVersion(leve), basketGridTypeVersion(base));
+  assert.notEqual(basketGridTypeVersion(comCorredor), basketGridTypeVersion(base));
+  const merged = mergeBasketGrid({ types: [base], baskets: [{ id: "b", default_price_cents: 100 }] }, { types: [{ ...leve, aisle_key: "doces" }], basket_prices: {} }, { type_versions: { t: basketGridTypeVersion(base) } });
+  assert.equal(merged.conflicts.length, 0);
+  assert.equal(merged.types[0].aisle_key, "doces");
+  assert.equal(merged.types[0].options[1].metadata.site_role, "leve");
+});
