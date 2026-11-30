@@ -85,6 +85,9 @@ verify_jwt = false
 [functions.ana-followup-v1]
 verify_jwt = false
 
+[functions.order-rejection-alert-v1]
+verify_jwt = false
+
 [functions.whatsapp-ana-worker-v1]
 verify_jwt = false
 
