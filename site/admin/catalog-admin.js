@@ -13,7 +13,7 @@
   const state = {
     productCache: new Map(), productsOffset: 0, productsTotal: 0, productsRequestId: 0, productsLoadingMore: false,
     productsQuery: "", productsStatus: "active", productsSegment: "all", toastTimer: 0,
-    basketProductTypes: [], productBasketMemberships: new Map(), basketProductMetadataReady: false,
+    basketProductTypes: [], productBasketMemberships: new Map(), productBasketInclusion: new Map(), basketProductMetadataReady: false,
     basketProductMetadataLoading: null, basketProductMetadataError: "", basketProductMetadataDirty: false,
     productImage: { blob: null, previewUrl: "", token: 0, compressing: false },
     savingProduct: false, generatingProductImage: false,
@@ -39,7 +39,13 @@
     try {
       const response = await fetch(url.toString(), init);
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.ok === false) throw new Error(data.message || data.error || "Não foi possível concluir a operação.");
+      if (!response.ok || data.ok === false) {
+        const failure = new Error(data.message || data.error || "Não foi possível concluir a operação.");
+        failure.code = data.error || "";
+        failure.status = response.status;
+        failure.data = data;
+        throw failure;
+      }
       return data;
     } catch (error) {
       if (controller?.signal.aborted) throw new Error("O Supabase demorou demais para responder. Tente novamente.");
@@ -80,6 +86,7 @@
   function applyProductBasketMetadata(data) {
     state.basketProductTypes = (data.types || []).filter((type) => String(type.id || "").trim());
     state.productBasketMemberships = data.memberships instanceof Map ? data.memberships : new Map();
+    state.productBasketInclusion = data.inclusion instanceof Map ? data.inclusion : new Map();
     state.basketProductMetadataDirty = data.dirty === true;
     state.basketProductMetadataReady = true;
     state.basketProductMetadataError = "";
@@ -98,13 +105,25 @@
       .then(applyProductBasketMetadata)
       .catch((error) => {
         state.basketProductMetadataReady = true;
-        state.basketProductMetadataError = error.message || "Não foi possível carregar as posições das cestas.";
+        state.basketProductMetadataError = error.message || "Não foi possível carregar as sessões das cestas.";
         refreshProductBasketSelectors();
         throw error;
       })
       .finally(() => { state.basketProductMetadataLoading = null; });
     state.basketProductMetadataLoading = operation;
     return operation;
+  }
+
+  // Ao desativar um produto que está na composição das cestas, o servidor passa a quantidade
+  // dele para o produto mais parecido da mesma sessão. Este texto conta o que aconteceu.
+  function basketAdjustmentMessage(result, base) {
+    const changes = Number(result?.default_product_changes || 0);
+    if (changes > 0 && result?.default_adjustment_warning) {
+      return base + " A quantidade dele nas cestas passou para outro produto em " + changes + (changes === 1 ? " sessão" : " sessões") + ", mas em alguma sessão não houve substituto com saldo: confira em Cestas.";
+    }
+    if (changes > 0) return base + " A quantidade dele nas cestas passou para o produto mais parecido em " + changes + (changes === 1 ? " sessão." : " sessões.");
+    if (result?.default_adjustment_warning) return base + " Ele estava na composição das cestas e não havia substituto com saldo: confira em Cestas.";
+    return base;
   }
 
   function productBasketTypeSelect(product) {
@@ -114,7 +133,7 @@
     const unavailable = !state.basketProductMetadataReady || Boolean(state.basketProductMetadataError) || state.basketProductMetadataDirty;
     const title = state.basketProductMetadataError || (state.basketProductMetadataDirty
       ? "Salve as alterações da grade de cestas antes de alterar este vínculo."
-      : !state.basketProductMetadataReady ? "Carregando as posições das cestas."
+      : !state.basketProductMetadataReady ? "Carregando as sessões das cestas."
       : "");
     let options = '<option value="">Nenhum</option>';
     if (!state.basketProductMetadataReady) {
@@ -123,10 +142,10 @@
       options = '<option value="">Falha ao carregar cestas</option>';
     } else {
       options += state.basketProductTypes.map((type) =>
-        '<option value="' + esc(type.id) + '"' + (String(type.id) === String(selectedId) ? " selected" : "") + ">" + esc(type.title || "Tipo sem título") + "</option>"
+        '<option value="' + esc(type.id) + '"' + (String(type.id) === String(selectedId) ? " selected" : "") + ">" + esc(type.title || "Sessão sem título") + "</option>"
       ).join("");
     }
-    return '<label class="product-basket-select"><span>Parte da cesta</span><select data-product-basket-type="' + esc(productId) + '" aria-label="Parte da cesta para ' + esc(product.name || "produto") + '"' + (unavailable ? " disabled" : "") + (title ? ' title="' + esc(title) + '"' : "") + ">" + options + "</select></label>";
+    return '<label class="product-basket-select"><span>Sessão da cesta</span><select data-product-basket-type="' + esc(productId) + '" aria-label="Sessão da cesta para ' + esc(product.name || "produto") + '"' + (unavailable ? " disabled" : "") + (title ? ' title="' + esc(title) + '"' : "") + ">" + options + "</select></label>";
   }
 
   function refreshProductBasketSelectors() {
@@ -215,11 +234,27 @@
       toast("Não foi possível carregar a administração das cestas. Atualize a página.");
       return;
     }
+    // Esta troca grava a grade de cestas na hora. Quando o produto já tem quantidade em
+    // alguma cesta, o operador confirma antes, porque o preço e a composição mudam.
+    const includedIn = Number(state.productBasketInclusion?.get(productId) || 0);
+    const productName = product?.name || "este produto";
+    const targetTitle = select.selectedOptions?.[0]?.textContent || "outra sessão";
+    if (!productTypeId) {
+      const question = includedIn > 0
+        ? "Tirar “" + productName + "” de todas as cestas? Ele está na composição de " + includedIn + (includedIn === 1 ? " cesta" : " cestas") + " e o preço delas na loja vai mudar."
+        : "Tirar “" + productName + "” das sessões das cestas? Ele deixa de aparecer como opção de troca.";
+      if (!window.confirm(question)) { refreshProductBasketSelectors(); return; }
+    } else if (includedIn > 0 && previousTypeId) {
+      if (!window.confirm("Mover “" + productName + "” para a sessão “" + targetTitle + "”? As quantidades dele nas " + includedIn + (includedIn === 1 ? " cesta" : " cestas") + " vão junto.")) {
+        refreshProductBasketSelectors();
+        return;
+      }
+    }
     select.disabled = true;
     try {
       const data = await basketAdmin.setProductType(productId, productTypeId, product);
       applyProductBasketMetadata(data);
-      toast(productTypeId ? "Produto vinculado à posição da cesta." : "Produto removido das cestas.");
+      toast(productTypeId ? "Produto vinculado à sessão da cesta." : "Produto removido das cestas.");
     } catch (error) {
       try {
         applyProductBasketMetadata(await basketAdmin.getProductMembershipData());
@@ -317,7 +352,8 @@
       input.checked = confirmedActive;
       const statusLabel = input.closest(".product-active-toggle")?.querySelector("span:last-child");
       if (statusLabel) statusLabel.textContent = confirmedActive ? "Ativo" : "Inativo";
-      toast(confirmedActive ? "Produto ativado no catálogo." : "Produto desativado no catálogo.");
+      toast(confirmedActive ? "Produto ativado no catálogo." : basketAdjustmentMessage(result, "Produto desativado no catálogo."));
+      if (!confirmedActive && Number(result.default_product_changes || 0) > 0) window.DonaBasketAdmin?.refreshAfterExternalChange?.();
 
       const leavesCurrentFilter =
         (state.productsStatus === "active" && !isActive) ||
@@ -489,6 +525,10 @@
   }
 
   async function compressProductImage(file, token) {
+    return compressImageFile(file, () => token !== state.productImage.token);
+  }
+
+  async function compressImageFile(file, isCancelled = () => false) {
     const supportedType = /^image\/(jpeg|png|webp|avif|gif|bmp)$/i;
     if (!file.type || !supportedType.test(file.type)) {
       throw new Error("Use uma imagem JPG, PNG, WebP, AVIF, GIF ou BMP.");
@@ -509,7 +549,7 @@
       const sourceMax = Math.max(decoded.width, decoded.height);
 
       for (const maxDimension of maxDimensions) {
-        if (token !== state.productImage.token) throw new Error("Preparação cancelada.");
+        if (isCancelled()) throw new Error("Preparação cancelada.");
         const scale = Math.min(1, maxDimension / sourceMax);
         const width = Math.max(1, Math.round(decoded.width * scale));
         const height = Math.max(1, Math.round(decoded.height * scale));
@@ -521,7 +561,7 @@
         decoded.draw(context, width, height);
 
         for (const quality of qualities) {
-          if (token !== state.productImage.token) throw new Error("Preparação cancelada.");
+          if (isCancelled()) throw new Error("Preparação cancelada.");
           let blob;
           if (!outputType) {
             const webp = await canvasToBlob(canvas, "image/webp", quality);
@@ -762,7 +802,8 @@
       $("product-dialog").close();
       const basketUpdate = window.DonaBasketAdmin?.productSaved?.(product);
       if (basketUpdate && typeof basketUpdate.then === "function") await basketUpdate;
-      toast("Produto salvo.");
+      toast(basketAdjustmentMessage(result, "Produto salvo."));
+      if (Number(result.default_product_changes || 0) > 0) window.DonaBasketAdmin?.refreshAfterExternalChange?.();
       await loadProducts(true);
     } catch (error) {
       $("product-save-message").textContent = error.message || "Não foi possível salvar o produto.";
@@ -838,5 +879,7 @@
     productCache: state.productCache,
     openProduct,
     toast,
+    compressImageFile,
+    blobToBase64,
   };
 })();

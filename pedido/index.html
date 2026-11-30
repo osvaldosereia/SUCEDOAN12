@@ -7,9 +7,9 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#7e3029">
   <title>Meu pedido · Dona Antônia</title>
-  <link rel="stylesheet" href="../site/pedido.css?v=3">
+  <link rel="stylesheet" href="../site/pedido.css?v=4">
   <script src="../site/config.js?v=3" defer></script>
-  <script src="../site/pedido.js?v=5" defer></script>
+  <script src="../site/pedido.js?v=6" defer></script>
 </head>
 <body>
   <main class="order-page">
@@ -46,6 +46,10 @@
       <p id="order-delivery" class="order-delivery"></p>
       <div id="order-items" class="order-items"></div>
       <div class="order-total"><span>Total</span><strong id="order-total">—</strong></div>
+      <section id="order-edit" class="order-edit" hidden>
+        <p id="order-edit-hint"></p>
+        <button id="order-edit-button" class="order-edit-button" type="button">Editar pedido</button>
+      </section>
     </section>
     <a class="back-to-store" href="../site/">Voltar à loja</a>
   </main>

@@ -141,6 +141,73 @@
     viewUrl.searchParams.set("k", sessionPublicToken);
     const order = await getJson(viewUrl.toString(), { apikey: key });
     renderOrder(order);
+    setupEdit(capability, headers).catch(() => {});
+  }
+
+  const SIZE_KEYS = { economica: "economica", mini: "mini", pequena: "pequena", media: "media", grande: "grande" };
+  const normalizeKey = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+  // Edição até a separação: o servidor decide se pode (pedido novo, sem separação e com os mesmos preços).
+  async function setupEdit(capability, headers) {
+    const block = $("order-edit");
+    if (!block) return;
+    const editUrl = new URL(supabase + "/functions/v1/order-customer-actions-v1");
+    editUrl.searchParams.set("action", "edit_session");
+    const edit = await getJson(editUrl.toString(), headers);
+    const cart = Array.isArray(edit.cart) ? edit.cart : [];
+    const baskets = cart.filter((line) => line && line.type === "basket_mold");
+    const supported = edit.can_edit === true && baskets.length <= 1 && (!baskets.length || Number(baskets[0].qty) === 1);
+    if (!supported) {
+      const hint = $("order-edit-hint");
+      if (edit.can_edit === true && hint) {
+        hint.textContent = "Para alterar este pedido, fale com a loja pelo WhatsApp.";
+        block.hidden = false;
+        $("order-edit-button").hidden = true;
+      } else if (hint && ["prices_changed", "edit_probe_failed"].includes(String(edit.reason || ""))) {
+        hint.textContent = "Alguns valores mudaram desde o seu pedido. Para não cobrar diferente do combinado, fale com a loja pelo WhatsApp para alterar.";
+        block.hidden = false;
+        $("order-edit-button").hidden = true;
+      }
+      return;
+    }
+    $("order-edit-hint").textContent = "Você pode alterar este pedido até ele entrar em separação. O número continua o mesmo.";
+    block.hidden = false;
+    $("order-edit-button").addEventListener("click", () => {
+      const basketLine = baskets[0] || null;
+      const sizeKey = basketLine ? (SIZE_KEYS[normalizeKey((edit.basket_names || [])[0])] || "") : "";
+      if (basketLine && !sizeKey) {
+        $("order-edit-hint").textContent = "Não foi possível abrir este pedido para alteração. Fale com a loja pelo WhatsApp.";
+        return;
+      }
+      const items = basketLine ? (Array.isArray(basketLine.components) ? basketLine.components : []).map((component) => ({
+        position_id: String(component.position_id || ""),
+        product_id: String(component.product_id || ""),
+        quantity: Math.max(0, Math.trunc(Number(component.quantity || 0))),
+        options: (Array.isArray(component.options) ? component.options : []).map((option) => ({
+          product_id: String(option.product_id || ""),
+          quantity: Math.max(0, Math.trunc(Number(option.quantity || 0)))
+        })).filter((option) => option.product_id && option.quantity > 0)
+      })).filter((item) => item.position_id && item.product_id) : [];
+      const extras = (Array.isArray(edit.extras) ? edit.extras : []).map((row) => ({
+        id: String(row.id || ""), quantity: Math.max(0, Math.trunc(Number(row.quantity || 0))),
+        name: String(row.name || "Produto"), image_url: String(row.image_url || ""),
+        price_cents: Number(row.price_cents || 0), stock_quantity: Number(row.stock_quantity || 0)
+      })).filter((row) => row.id && row.quantity > 0);
+      try {
+        window.localStorage.setItem("dona-antonia:storefront-cart:v1", JSON.stringify({
+          version: 2, saved_at: Date.now(), size_key: sizeKey, custom: !basketLine,
+          items, extras, home_extras: []
+        }));
+        window.localStorage.setItem("dona-antonia:edit-order:v1", JSON.stringify({
+          token: capability, version: Number(edit.version) || 0, order_number: String(edit.order_number || ""),
+          phone: String(edit.phone_e164 || ""), total_cents: Number(edit.total_cents) || 0, saved_at: Date.now()
+        }));
+      } catch (_) {
+        $("order-edit-hint").textContent = "Seu navegador não permitiu abrir a edição. Fale com a loja pelo WhatsApp.";
+        return;
+      }
+      window.location.href = "../site/";
+    });
   }
 
   loadOrder().catch(() => {
