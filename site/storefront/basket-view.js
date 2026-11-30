@@ -223,9 +223,7 @@
         : "");
       const count = unitCount(data);
       return '<div class="bv-intro"><p class="bv-count"><strong>' + count + " " + (count === 1 ? "produto" : "produtos") + "</strong> nesta cesta</p>" +
-        '<div class="bv-tip"><p><strong>Estes são os produtos da sua cesta.</strong> Se quiser, em cada produto você pode:</p>' +
-        "<ul><li><b>− e +</b> levar mais ou menos</li><li><b>Outras marcas</b> trocar, ou levar outra junto</li><li><b>✕ Tirar</b> tirar da cesta</li></ul>" +
-        '<p>Se não quiser mudar nada, é só tocar no botão vermelho <span class="bv-only-stacked">lá embaixo</span><span class="bv-only-side">ao lado</span>.</p></div></div>' +
+        "</div>" +
         '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>";
     }
 

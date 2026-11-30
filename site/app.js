@@ -452,6 +452,51 @@
     renderCards();
   }
 
+  // Quantidade de unidades com que a cesta vem (sem as mudanças que o cliente fizer).
+  function basketUnitCount(data) {
+    if (!data || !data.detailLoaded || data.error || !data.baseComposition) return null;
+    return Object.values(data.baseComposition).reduce((sum, position) =>
+      sum + (Array.isArray(position && position.options) ? position.options : [])
+        .reduce((total, option) => total + Math.max(0, Math.trunc(Number(option && option.quantity || 0))), 0), 0);
+  }
+
+  function basketCountText(sizeKey) {
+    const count = basketUnitCount(state.baskets.get(sizeKey));
+    return count == null ? "" : count + (count === 1 ? " produto" : " produtos");
+  }
+
+  function updateCardCount(sizeKey) {
+    const node = document.querySelector('[data-basket-count="' + String(sizeKey).replace(/["\\]/g, "") + '"]');
+    if (node) node.textContent = basketCountText(sizeKey);
+  }
+
+  // Depois que a vitrine aparece, carrega a composição de cada cesta em segundo plano:
+  // mostra quantos produtos vêm em cada uma e deixa a cesta pronta quando o cliente toca.
+  async function prefetchBasketDetails(cards) {
+    try { await state.cartRestorePromise; } catch (_) {}
+    await Promise.all(cards.map((card) => {
+      if (state.cards !== cards) return null;
+      const sizeKey = card.size_key || keyOf(card.name);
+      const data = state.baskets.get(sizeKey);
+      if (!data || data.customOrder === true || data.detailLoaded || data.detailPromise) {
+        updateCardCount(sizeKey);
+        return null;
+      }
+      data.detailPromise = basketForSize(sizeKey).then((detail) => {
+        if (data.detailLoaded) return;
+        Object.assign(data, detail, { summary: data.summary, detailLoaded: true, error: false });
+        attachHomeSelections(data);
+      }).catch(() => {
+        if (state.activeKey === sizeKey && !$("detail-sheet").hidden) data.error = true;
+      }).finally(() => {
+        data.detailPromise = null;
+        updateCardCount(sizeKey);
+        if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetail();
+      });
+      return data.detailPromise;
+    }));
+  }
+
   function renderCards() {
     const host = $("basket-grid");
     host.setAttribute("aria-busy", "false");
@@ -465,10 +510,12 @@
         ? '<p class="basket-price">' + esc(money(priceCents)) + '</p>'
         : '<p class="basket-price basket-price-pending">' +
           (card.price_loading ? "Carregando preço…" : "Confira o valor na cesta") + "</p>";
+      const fullTitle = /^cesta\b/i.test(title) ? title : "Cesta " + title;
       return '<article class="basket-card">' +
-        '<img class="basket-photo" src="' + esc(imageForBasket(card, sizeKey)) + '" alt="Cesta ' + esc(title) + '" width="420" height="420" loading="' + loading + '" fetchpriority="' + priority + '" decoding="async">' +
-        '<div class="basket-body"><h3 class="basket-title">' + esc(title) + '</h3>' + priceMarkup +
-        '<button class="button button-primary card-button" type="button" data-open-basket="' + esc(sizeKey) + '">Ver cesta</button></div></article>';
+        '<img class="basket-photo" src="' + esc(imageForBasket(card, sizeKey)) + '" alt="' + esc(fullTitle) + '" width="420" height="420" loading="' + loading + '" fetchpriority="' + priority + '" decoding="async">' +
+        '<div class="basket-body"><div class="basket-head"><h3 class="basket-title">' + esc(fullTitle) + '</h3>' + priceMarkup + '</div>' +
+        '<p class="basket-count" data-basket-count="' + esc(sizeKey) + '">' + esc(basketCountText(sizeKey)) + '</p>' +
+        '<button class="button button-primary card-button" type="button" data-open-basket="' + esc(sizeKey) + '">Ver os produtos da cesta</button></div></article>';
     }).join("");
     host.querySelectorAll("[data-open-basket]").forEach((button) => button.addEventListener("click", () => openDetail(button.dataset.openBasket)));
   }
@@ -507,7 +554,8 @@
       $("catalog-status").textContent = state.cards.length + " tamanhos";
       $("home-extras").hidden = false;
       initHomeExtras();
-      restoreCartSnapshot();
+      state.cartRestorePromise = Promise.resolve().then(() => restoreCartSnapshot()).catch(() => {});
+      void prefetchBasketDetails(state.cards);
     } catch (error) {
       $("home-extras").hidden = true;
       showEmpty("O catálogo está temporariamente indisponível. Você ainda pode consultar nossas cestas pelo WhatsApp.");
