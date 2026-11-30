@@ -424,3 +424,5 @@
   .order-conversation-sheet .whatsapp-conversation-messages{padding:10px 0 4px}
 }
 @media(prefers-reduced-motion:reduce){.order-conversation-sheet[open]{animation:none}}
+
+.order-edited-badge{display:inline-block;margin:4px 0;padding:3px 8px;border-radius:999px;background:#fff4d6;color:#4a3200;border:1px solid #e0a800;font-size:.78rem;font-weight:700}

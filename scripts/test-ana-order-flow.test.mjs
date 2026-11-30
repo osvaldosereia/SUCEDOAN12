@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   addressConfirmMessage, advanceOrderFlow, basketListMessage, compareBasketsText, deliveryButtonsMessage, deliveryTitle, explainSubmitError,
   cleanComplement, fetchBasketDetail, formatAddress, formatBasketProducts, isOrderReply, isServiceCity, orderConfirmedText, ordersAllowed, ordersMode,
-  parseOrderReply, paymentButtonsMessage, submitChatOrder, summaryMessage,
+  parseOrderReply, paymentButtonsMessage, paymentDetail, submitChatOrder, summaryMessage,
 } from "../supabase/functions/_shared/ana-order-flow-v1.mjs";
 
 const CATALOG = [
@@ -309,4 +309,14 @@ test("worker e banco: criar pedido só com ANA_ORDERS, sem ela vira só consulta
   assert.match(sql, /create unique index if not exists ana_order_drafts_v1_one_open[^;]*where status = 'open'/);
   assert.match(sql, /revoke all on table public\.ana_order_drafts_v1 from public, anon, authenticated/);
   assert.match(sql, /interval '120 minutes'/);
+});
+
+test("Pix pode ser pago na entrega ou adiantado; dinheiro e cartão, na entrega", () => {
+  assert.match(paymentDetail("PIX"), /na entrega ou adiantado \(chave 65984491018 \(Osvaldo Sereia Junior\)/);
+  assert.equal(paymentDetail("Dinheiro"), "Dinheiro, na entrega");
+  assert.equal(paymentDetail("Cartão de crédito"), "Cartão de crédito, na entrega");
+  assert.match(paymentButtonsMessage().body.text, /adiantar o Pix/);
+  const summary = summaryMessage({ basket_name: "Grande", price_label: "R$ 410,00", delivery_label: "terça-feira", address_text: "Rua A, 1", payment_method: "PIX" });
+  assert.match(summary.body.text, /Pagamento: PIX, na entrega ou adiantado/);
+  assert.ok(summary.body.text.length <= 1024);
 });

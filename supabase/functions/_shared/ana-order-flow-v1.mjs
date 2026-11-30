@@ -152,7 +152,7 @@ export function noAddressMessage() {
 
 export function paymentButtonsMessage() {
   return buildButtonsMessage({
-    body: 'Como você prefere pagar? O pagamento é feito na entrega.',
+    body: 'Como você prefere pagar? O pagamento é feito na entrega e, se preferir, você pode adiantar o Pix.',
     buttons: [{ id: 'ana:o:p:dinheiro', title: 'Dinheiro' }, { id: 'ana:o:p:cartao', title: 'Cartão de crédito' }, { id: 'ana:o:p:pix', title: 'Pix' }],
   });
 }
@@ -163,7 +163,7 @@ export function summaryMessage(draft) {
     `• Cesta ${clean(draft.basket_name, 40)}: ${clean(draft.price_label, 20)}`,
     `• Entrega: ${clean(draft.delivery_label, 60)}`,
     `• Endereço: ${clean(draft.address_text, 240)}`,
-    `• Pagamento: ${clean(draft.payment_method, 40)} (na entrega)`,
+    `• Pagamento: ${paymentDetail(draft.payment_method)}`,
     `Total: ${clean(draft.price_label, 20)}. Sem taxa de entrega.`,
     'Está tudo certo?',
   ];
@@ -171,6 +171,14 @@ export function summaryMessage(draft) {
     body: lines.join('\n'),
     buttons: [{ id: 'ana:o:ok', title: 'Confirmar pedido' }, { id: 'ana:o:alt', title: 'Alterar' }, { id: 'ana:o:human', title: 'Falar com atendente' }],
   });
+}
+
+// Pix pode ser pago na entrega ou adiantado (o Admin marca "pago adiantado"); dinheiro e cartão, na entrega.
+export const PIX_KEY_TEXT = '65984491018 (Osvaldo Sereia Junior)';
+export function paymentDetail(method) {
+  const label = clean(method, 40);
+  if (/^pix$/i.test(label)) return `PIX, na entrega ou adiantado (chave ${PIX_KEY_TEXT}; se pagar antes, avise a equipe)`;
+  return `${label}, na entrega`;
 }
 
 export function paymentLabel(key) {
