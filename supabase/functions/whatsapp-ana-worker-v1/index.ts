@@ -6,7 +6,7 @@ import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
 import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
-import {fetchBasketPhoto,photoRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
+import {fetchBasketPhoto,photoRequest,basketBrowseRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
 import {formatBasketProducts,advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
@@ -374,10 +374,12 @@ async function sendPhoto(db:any,job:any,meta:{accessToken:string,graphVersion:st
 
 // O cliente pediu foto da cesta. Com os botões liberados: mostra o menu para escolher UMA cesta (ou, se já disse qual, mostra
 // foto + produtos) e o resto segue pelos botões. Sem botões: manda a foto da cesta pedida, ou pergunta qual ela quer ver.
-async function trySendPhotoRequest(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,wanted:{key:string|null}):Promise<any>{
-  if(!(await photosEnabledFor(db,job)))return null;
+// Com browse=true (cliente perguntou valor/modelos das cestas) só precisa dos botões: abre a lista de cestas com preço.
+async function trySendPhotoRequest(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,wanted:{key:string|null,browse?:boolean}):Promise<any>{
+  const browse=wanted.browse===true;
+  if(browse?!(await buttonsEnabledFor(db,job)):!(await photosEnabledFor(db,job)))return null;
   const baseUrl=Deno.env.get('SUPABASE_URL')||'';
-  const catalog=(await fetchBasketCatalog({baseUrl})).filter((item:any)=>item.key&&item.available&&basketPhotoUrl(item.key));
+  const catalog=(await fetchBasketCatalog({baseUrl})).filter((item:any)=>item.key&&item.available&&(browse||basketPhotoUrl(item.key)));
   if(!catalog.length)return null;
   const basket=wanted.key?catalog.find((item:any)=>item.key===wanted.key):null;
   if(wanted.key&&!basket)return null;
@@ -521,6 +523,12 @@ async function processLiveJob(db:any,job:any,apiKey:string,model:string,meta:{ac
     if(wanted.wants){
       const photos=await trySendPhotoRequest(db,job,meta,model,wanted);
       if(photos)return photos;
+    }else{
+      const browse=basketBrowseRequest(inboundText);
+      if(browse.wants){
+        const list=await trySendPhotoRequest(db,job,meta,model,{key:browse.key,browse:true});
+        if(list)return list;
+      }
     }
   }
   const activeConfig=await db.rpc('ops2_ana_active_config_v1');
