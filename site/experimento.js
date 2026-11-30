@@ -87,6 +87,25 @@
 
   function setMobilePage(page) {
     if (document.body) document.body.dataset.mobilePage = page;
+    if (page !== "builder") setBuilderFilter("");
+  }
+
+  // No celular, cada botão de categoria do Monte sua Cesta mostra só a sua lista,
+  // em vez de empilhar todas as categorias numa página enorme.
+  function setBuilderFilter(kind, key) {
+    if (!document.body) return;
+    if (kind) document.body.dataset.builderShow = kind;
+    else delete document.body.dataset.builderShow;
+    let style = document.getElementById("builder-filter-style");
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "builder-filter-style";
+      document.head.appendChild(style);
+    }
+    const safeKey = String(key || "").replace(/["\\]/g, "");
+    style.textContent = kind === "category" && safeKey
+      ? '@media (max-width:820px){body[data-mobile-page="builder"] #home-extra-categories-panel [data-home-extra-section]:not([data-home-extra-section="' + safeKey + '"]){display:none!important}}'
+      : "";
   }
 
   function closeBasketDetail() {
@@ -129,6 +148,7 @@
     setMobilePage("builder");
     const normalizedKey = String(key || "").toLowerCase();
     if (normalizedKey === "mais_vendidos" || normalizedKey === "mais-vendidos") {
+      setBuilderFilter("popular");
       setActiveBySection("popular");
       const api = window.DonaStorefrontPublicNavigation;
       const load = api && typeof api.ensureHomeCategory === "function"
@@ -143,6 +163,7 @@
     }
     setActive(null);
     setMobileNavActive("builder");
+    setBuilderFilter("category", normalizedKey);
     setBuilderTabActive("category", normalizedKey);
     const api = window.DonaStorefrontPublicNavigation;
     const load = api && typeof api.ensureHomeCategory === "function"
@@ -195,6 +216,7 @@
     }
     if (hash === "monte-sua-cesta") {
       setMobilePage("builder");
+      setBuilderFilter("popular");
       closeBasketDetail();
       setActiveBySection("builder");
       scrollToNode(document.getElementById("home-extras"));
