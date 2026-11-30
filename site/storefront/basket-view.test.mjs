@@ -148,3 +148,73 @@ test("a composição original guarda todos os produtos de cada posição", async
   assert.equal(detail.baseTotalCents, 41000);
   assert.deepEqual(detail.baseComposition.tempero.options.map((row) => [row.product_id, row.quantity]), [["sal", 1], ["jonas", 1]]);
 });
+
+function aisleView(info) {
+  const window = {};
+  const document = { addEventListener() {}, getElementById() { return null; } };
+  const source = readFileSync(new URL("./basket-view.js", import.meta.url), "utf8");
+  runInNewContext(source, { window, document, Map, Set, Number, String, Math, Array, Object, Promise, Date, Element: class {} });
+  const data = basketData();
+  data.detailLoaded = true;
+  const state = { activeKey: "grande", baskets: new Map([["grande", data]]) };
+  const calls = [];
+  let rerenders = 0;
+  const view = window.DonaStorefrontBasketView.create({
+    state, $: () => null, esc: (value) => String(value), money: (cents) => "R$" + cents, toast() {}, basket: {},
+    basketImage: () => "", request: async (action, options) => { calls.push([action, options.params]); return info; },
+    rerender: () => { rerenders += 1; }
+  });
+  return { view, data, calls, rerenders: () => rerenders };
+}
+
+const aisleInfo = {
+  ok: true,
+  aisles: [
+    { key: "basicos", title: "Arroz, feijão e óleo", position_ids: ["arroz", "feijao"] },
+    { key: "doces", title: "Açúcar, farinhas e bolo", position_ids: ["acucar"] }
+  ],
+  position_roles: { acucar: { geleia: "leve", chinelo: "oculto" } },
+  leve: {
+    basicos: [],
+    doces: [
+      { position_id: "acucar", product_id: "geleia", name: "Geleia", price_cents: 900, stock_quantity: 5, is_offer: true },
+      { position_id: "acucar", product_id: "doce", name: "Açúcar", price_cents: 629, stock_quantity: 9 },
+      { position_id: "acucar", product_id: "cond", name: "Leite condensado", price_cents: 700, stock_quantity: 3 },
+      { position_id: "acucar", product_id: "creme", name: "Creme de leite", price_cents: 400, stock_quantity: 3 },
+      { position_id: "acucar", product_id: "zero", name: "Sem estoque", price_cents: 400, stock_quantity: 0 }
+    ]
+  }
+};
+
+test("corredores vêm do servidor e o Leve também mostra uma linha com Ver mais", async () => {
+  const { view, data, calls, rerenders } = aisleView(aisleInfo);
+  view.productListMarkup(data);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls.map(([action]) => action), ["basket_aisles"]);
+  assert.equal(rerenders(), 1);
+  const html = view.productListMarkup(data);
+  assert.match(html, /Arroz, feijão e óleo[\s\S]*Açúcar, farinhas e bolo[\s\S]*Outros produtos/);
+  assert.equal((html.match(/Leve também/g) || []).length, 1, "corredor sem produtos a mais não mostra o bloco");
+  assert.equal((html.match(/data-bv-action="leve-add"/g) || []).length, 2, "uma linha de 2 no celular");
+  assert.match(html, /Ver mais 1 produto</);
+  assert.doesNotMatch(html, /data-bv-product="doce" aria-label="Colocar/, "produto que já está na cesta não aparece");
+  assert.doesNotMatch(html, /Sem estoque/);
+  assert.equal(calls.length, 1, "a consulta é feita uma vez só");
+});
+
+test("a janela de troca mostra só outras marcas do mesmo produto", async () => {
+  const { view, data } = aisleView(aisleInfo);
+  view.productListMarkup(data);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const item = data.items.find((row) => row.position_id === "acucar");
+  item._optionsLoaded = true;
+  item._alternatives = [
+    { product_id: "doce", name: "Açúcar", stock_quantity: 9 },
+    { product_id: "geleia", name: "Geleia", stock_quantity: 5 },
+    { product_id: "chinelo", name: "Chinelo", stock_quantity: 5 }
+  ];
+  const html = view.productListMarkup(data);
+  assert.doesNotMatch(html, /data-bv-action="options" data-bv-pos="acucar"/, "sem outra marca de açúcar, não há botão de troca");
+  item._alternatives.push({ product_id: "uniao", name: "Açúcar União", stock_quantity: 4 });
+  assert.match(view.productListMarkup(data), /data-bv-action="options" data-bv-pos="acucar"/);
+});

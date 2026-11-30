@@ -779,7 +779,11 @@
     displayedTotalCents: extras.displayedTotalCents
   });
   basketView = window.DonaStorefrontBasketView
-    ? window.DonaStorefrontBasketView.create({ state, $, esc, money, toast, basket, basketImage: (key) => imageForBasket(null, key) })
+    ? window.DonaStorefrontBasketView.create({
+      state, $, esc, money, toast, basket, request,
+      basketImage: (key) => imageForBasket(null, key),
+      rerender: () => { if (!$("detail-sheet").hidden) renderDetailPreservingScroll(); }
+    })
     : null;
   const checkout = window.DonaStorefrontCheckout.create({
     state, $, esc, phoneDigits, money, toast, request, whatsappNumber, quantityOf, closeSheet, showSheet,
