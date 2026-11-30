@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
-  PHOTO_BASE_URL, PHOTO_KEYS, basketPhotoUrl, fetchBasketPhoto, photoCaption, photoRequest, photosAllowed, photosMode, resetPhotoCache,
+  PHOTO_BASE_URL, PHOTO_KEYS, basketPhotoUrl, fetchBasketPhoto, photoCaption, photoRequest, basketBrowseRequest, photosAllowed, photosMode, resetPhotoCache,
 } from "../supabase/functions/_shared/ana-photos-v1.mjs";
 import { advanceOrderFlow } from "../supabase/functions/_shared/ana-order-flow-v1.mjs";
 
@@ -177,4 +177,20 @@ test("com o pedido pelo chat ligado, ver a cesta e tocar em 'Quero esta cesta' c
   assert.equal(db.rows[0].basket_key, "economica");
   assert.equal(db.rows[0].price_cents, 8990);
   assert.equal(db.rows[0].step, "delivery");
+});
+
+test("pergunta de valor ou modelos das cestas abre a lista com preço", () => {
+  assert.deepEqual(basketBrowseRequest("Olá, qual o valor das cestas básicas?"), { wants: true, key: null });
+  assert.deepEqual(basketBrowseRequest("qual o link do site para eu ver os kits promocionais e ofertas"), { wants: true, key: null });
+  assert.deepEqual(basketBrowseRequest("Quanto custa a cesta grande?"), { wants: true, key: "grande" });
+  assert.deepEqual(basketBrowseRequest("tem cesta básica?"), { wants: true, key: null });
+  assert.deepEqual(basketBrowseRequest("Oi vende cesta em 15 dia"), { wants: true, key: null }, "pergunta se vende cesta: mostra as cestas");
+  assert.deepEqual(basketBrowseRequest("quero a cesta grande"), { wants: false, key: null }, "sem pergunta de valor ou modelo, segue o fluxo normal");
+});
+
+test("perguntas de pedido, entrega e pagamento não são desviadas para a lista", () => {
+  for (const text of [
+    "quero fazer um pedido de uma cesta", "quanto fica a entrega da cesta grande?", "posso pagar a cesta no pix?",
+    "minha cesta atrasou, quando chega?", "quero cancelar o pedido da cesta", "qual o valor do frete?", "qual o preço do arroz?",
+  ]) assert.equal(basketBrowseRequest(text).wants, false, text);
 });

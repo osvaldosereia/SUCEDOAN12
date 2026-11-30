@@ -40,6 +40,18 @@ export function photoRequest(text) {
   return { wants: true, key };
 }
 
+// "qual o valor das cestas?", "tem kits promocionais?", "quanto custa a cesta grande" → { wants: true, key } e a ANA abre a lista
+// de cestas com preço (em vez de só mandar o link). Perguntas de pedido, entrega, pagamento ou cancelamento ficam de fora:
+// essas seguem para as respostas prontas e para a equipe.
+export function basketBrowseRequest(text) {
+  const value = norm(text).replace(/[^a-z0-9 ]+/g, ' ');
+  if (!/\b(cesta|cestas|basica|basicas|kit|kits|economica|mini|pequena|media|grande)\b/.test(value)) return { wants: false, key: null };
+  if (/\b(pedido|pedidos|pedir|comprar|compra|entrega|entregar|entregue|entregador|horario|atras\w*|cancel\w*|alterar|trocar|pix|pagar|pagamento|pago|paguei|cartao|boleto|reclam\w*|errad\w*|faltou|devol\w*)\b/.test(value)) return { wants: false, key: null };
+  if (!/\b(valor|valores|preco|precos|quanto|custa|custam|sai|fica|tabela|promocao|promocoes|promocional|promocionais|oferta|ofertas|catalogo|link|site|quais|vende|vendem|modelo|modelos|opcao|opcoes|tem)\b/.test(value)) return { wants: false, key: null };
+  const key = PHOTO_KEYS.find((candidate) => new RegExp(`\\b${candidate}\\b`).test(value)) || null;
+  return { wants: true, key };
+}
+
 export async function fetchBasketPhoto({ key, fetchFn = fetch, now = Date.now(), timeoutMs = 8000 } = {}) {
   const url = basketPhotoUrl(key);
   if (!url) return null;
