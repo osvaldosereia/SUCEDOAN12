@@ -6,6 +6,9 @@ O catálogo público fica em `/site/`; o painel administrativo fica em `/site/ad
 
 - `site/app.js` coordena a vitrine. A página principal carrega `site/storefront/experimento-extras.js`, `basket.js` e `checkout.js`. A página de compatibilidade `versao-anterior.html` usa `extras.js`.
 - A vitrine carrega fotos sob demanda e consulta o preço, a composição e a disponibilidade quando a pessoa abre uma cesta.
+- A página da cesta é desenhada por `site/storefront/basket-view.js` (estilos em `basket-view.css`): um cartão por produto com foto, quantidade em unidades e os botões **− e +**, **✕ Tirar** e **Outras marcas** (trocar ou levar outra junto). Tirar pede confirmação, e o produto tirado continua visível com **Colocar de volta**. Produtos que não vêm na cesta ficam no fim, em **Quer colocar mais alguma coisa?**. Opções de troca sem estoque (inclusive vencidas) não aparecem.
+- Cada mudança é enviada a `basket_mold_quote` por `basket.setOptionQuantities`; o total exibido é sempre o do servidor, que soma ou desconta pelo valor unitário de cada produto. O resumo **O que você mudou** compara com a composição com que a cesta foi carregada e mostra qualquer diferença do servidor como **Outros ajustes da cesta**.
+- No computador (1024 px ou mais), os produtos ficam em grade e o total, o resumo de mudanças e o botão principal ficam fixos à direita.
 - O pedido é criado no servidor por `storefront-v2`; o acesso privilegiado ao Supabase não é enviado ao navegador.
 - O checkout envia o total apresentado em centavos. Uma mudança de preço exige nova confirmação e o banco valida esse total antes de gravar o pedido.
 - Os novos pedidos usam um único código curto no formato duas letras e três números. O mesmo código aparece no pedido, no admin e na lista pública. Os códigos históricos não são regravados.

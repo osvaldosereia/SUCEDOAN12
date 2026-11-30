@@ -557,6 +557,7 @@
   }, true);
 
   let basket = null;
+  let basketView = null;
 
   function renderDetail() {
     const data = state.baskets.get(state.activeKey);
@@ -577,6 +578,7 @@
       : differentBasketInCart
         ? "Trocar cesta do pedido"
         : "Adicionar cesta ao pedido";
+    if (basketView && (!data || data.error || !data.detailLoaded)) basketView.updateFooter(null);
     if (!data || data.error) {
       $("detail-content").innerHTML = '<div class="empty-state">Não foi possível carregar os produtos. Tente novamente.</div>';
       $("detail-total").textContent = "—";
@@ -590,132 +592,18 @@
       $("order-button").disabled = true;
       return;
     }
-    $("detail-title").textContent = data.basket.name || "Produtos da cesta";
+    const basketName = String(data.basket.name || "").trim();
+    $("detail-title").textContent = basketName ? (/^cesta\b/i.test(basketName) ? basketName : "Cesta " + basketName) : "Produtos da cesta";
     $("detail-total").textContent = money(displayedTotalCents(data));
-    const groupedItems = [];
-    const groupBySession = new Map();
-    data.items.forEach((item, index) => {
-      const sessionId = String(item.session_id || item.position_id || "session-" + index);
-      let group = groupBySession.get(sessionId);
-      if (!group) {
-        group = { sessionId, items: [] };
-        groupBySession.set(sessionId, group);
-        groupedItems.push(group);
-      }
-      group.items.push({ item, index });
-    });
-    const rows = groupedItems.map((group) => {
-      const groupItems = group.items.slice().sort((left, right) =>
-        Number(left.item.slot_order || left.index + 1) - Number(right.item.slot_order || right.index + 1) || left.index - right.index
-      );
-      const firstItem = groupItems[0].item;
-      const title = String(firstItem.label || "Produtos da cesta").replace(/\s+·\s+Padrão\s+\d+$/i, "").trim() || "Produtos da cesta";
-      const isCollapsed = groupItems.every(({ item }) => item._optionsCollapsed === true);
-      const panelId = "basket-session-panel-" + String(firstItem.position_id || group.sessionId).replace(/[^a-zA-Z0-9_-]/g, "");
-      const patterns = groupItems.map(({ item, index }) => {
-        const alternatives = item._alternatives || [];
-        const selectedOptions = (Array.isArray(item.selected_options) ? item.selected_options : [])
-          .filter((option) => option && option.product_id && option.is_active !== false && Number(option.quantity || 0) > 0);
-        const selectedById = new Map(selectedOptions.map((option) => [String(option.product_id), option]));
-        const choiceById = new Map(alternatives.filter((option) => option && option.product_id && option.is_active !== false).map((option) => [String(option.product_id), option]));
-        selectedOptions.forEach((option) => {
-          if (!choiceById.has(String(option.product_id))) choiceById.set(String(option.product_id), option);
-        });
-        const fallbackId = String(item.product_id || "");
-        if (fallbackId && item.is_active !== false && !choiceById.has(fallbackId)) {
-          choiceById.set(fallbackId, {
-            product_id: fallbackId, name: item.name, image_url: item.image_url,
-            price_cents: item.price_cents, stock_quantity: item.stock_quantity,
-            is_active: item.is_active, is_offer: item.is_offer, packaging: item.packaging
-          });
-        }
-        const optionChoices = Array.from(choiceById.values());
-        const optionCount = Math.max(Number(item.alternative_count || 0), optionChoices.length);
-        const changingThisItem = String(data.changingPosition || "") === String(item.position_id);
-        const itemQuantityAtLimit = (row) => quantityOf(row) >= 1000;
-        const renderChoice = (alt) => {
-          const productId = String(alt.product_id || "");
-          const selected = selectedById.get(productId);
-          const quantity = Math.max(0, Math.trunc(Number(selected && selected.quantity || 0)));
-          const stockValue = alt.stock_quantity != null ? alt.stock_quantity : selected && selected.stock_quantity;
-          const stock = Math.max(0, Math.trunc(Number(stockValue || 0)));
-          const disabled = data.changing || item._optionsLoading;
-          const optionName = alt.name || selected && selected.name || "Produto";
-          const optionPrice = alt.price_cents == null ? "Preço indisponível" : money(alt.price_cents);
-          return productChoiceMarkup(alt, {
-            name: optionName,
-            quantity,
-            standardLabel: "",
-            priceText: optionPrice,
-            stockNote: stock <= 0 ? "Sem estoque disponível" : "",
-            attributes: { "data-option-card": productId },
-            quantityAttributes: { "data-option-quantity": productId },
-            adjustAttributes: {
-              "data-adjust-option": null,
-              "data-adjust-position": item.position_id,
-              "data-adjust-product": productId
-            },
-            decreaseDisabled: disabled || quantity <= 0,
-            increaseDisabled: disabled || quantity >= stock || itemQuantityAtLimit(item)
-          });
-        };
-        const carouselChoices = optionChoices;
-        const moreOptionsStatus = item._optionsMoreLoading
-          ? item._optionsPageError
-            ? '<p class="variation-status" role="alert">Não foi possível carregar mais opções.</p><button class="button button-outline variation-retry" type="button" data-retry-position="' + esc(item.position_id) + '">Tentar novamente</button>'
-            : item._optionsPageLoading
-              ? '<p class="variation-status" role="status">Carregando mais opções…</p>'
-              : ""
-          : "";
-        const optionStatus = item._optionsError
-          ? '<p class="variation-status" role="alert">Não foi possível carregar outras opções.</p><button class="button button-outline variation-retry" type="button" data-retry-position="' + esc(item.position_id) + '">Tentar novamente</button>'
-          : !item._optionsLoaded && optionCount > 1
-            ? '<p class="variation-status" role="status">Carregando opções disponíveis…</p>'
-            : "";
-        const carouselHint = optionCount > 1 ? ". Deslize horizontalmente para ver as opções." : "";
-        const carouselMarkup = productCarouselMarkup(carouselChoices, {
-          className: "product-option-picker",
-          attributes: { "data-option-carousel": null, "data-option-position": item.position_id },
-          role: "group",
-          ariaLabel: "Produtos da sessão " + title + carouselHint,
-          singleOption: optionCount <= 1,
-          renderItem: renderChoice
-        });
-        return '<section class="basket-session-pattern" data-product-row="' + esc(item.position_id) + '">' +
-          carouselMarkup + optionStatus + moreOptionsStatus + '</section>';
-      }).join("");
-      const selectedProductCount = groupItems.reduce((sum, entry) => sum + (Array.isArray(entry.item.selected_options)
-        ? entry.item.selected_options.filter((option) => option && Number(option.quantity || 0) > 0).length
-        : (Number(entry.item.quantity || 0) > 0 ? 1 : 0)), 0);
-      const summary = selectedProductCount + (selectedProductCount === 1 ? " produto incluído" : " produtos incluídos");
-      const toggle = '<button class="extra-category-toggle basket-session-toggle" type="button" data-basket-session-toggle="' + esc(group.sessionId) + '" aria-expanded="' + String(!isCollapsed) + '" aria-controls="' + esc(panelId) + '">' +
-        '<span class="basket-session-title">' + esc(title) + '</span><span class="basket-session-summary">' + summary + '</span><span class="variation-chevron" aria-hidden="true">' + (isCollapsed ? "+" : "−") + '</span></button>';
-      return '<article class="product-row basket-session-row"><div class="product-row-main">' + toggle + '</div>' +
-        '<div class="extra-category-panel basket-session-panel" id="' + esc(panelId) + '" data-basket-session-panel' + (isCollapsed ? " hidden" : "") + '>' + patterns + '</div></article>';
-    }).join("");
+    const rows = basketView ? basketView.productListMarkup(data) : "";
     const note = data.orderable ? "" : '<p class="helper stock-note">Esta composição está sem estoque disponível no momento.</p>';
     const manualReplacementNote = data.items.some((item) => item.manual_replacement_required === true)
       ? '<p class="helper stock-note">Produtos configurados indisponíveis foram retirados da composição e o valor da cesta foi ajustado.</p>'
       : "";
-    $("detail-content").innerHTML = note + manualReplacementNote + '<div class="product-list">' + rows + "</div>" +
+    $("detail-content").innerHTML = note + manualReplacementNote + rows +
       '<div data-home-extra-review-mount>' + homeSelectionReviewMarkup(data) + "</div>" + extraCategoriesMarkup(data);
     $("order-button").disabled = !data.orderable || data.changing === true;
     $("detail-content").querySelectorAll("[data-retry-position]").forEach((button) => button.addEventListener("click", () => retryItemOptions(button.dataset.retryPosition)));
-    $("detail-content").querySelectorAll("[data-adjust-option]").forEach((button) => button.addEventListener("click", () => basket.changeProductQuantity(button.dataset.adjustPosition, button.dataset.adjustProduct, Number(button.dataset.delta || 0))));
-    $("detail-content").querySelectorAll("[data-adjust-position]:not([data-adjust-option])").forEach((button) => button.addEventListener("click", () => changeBasketItemQuantity(button.dataset.adjustPosition, Number(button.dataset.delta || 0))));
-    $("detail-content").querySelectorAll("[data-basket-session-toggle]").forEach((button) => button.addEventListener("click", () => {
-      const sessionId = String(button.dataset.basketSessionToggle || "");
-      const items = data.items.filter((entry) => String(entry.session_id || entry.position_id) === sessionId);
-      const panel = document.getElementById(button.getAttribute("aria-controls"));
-      if (!items.length || !panel) return;
-      const expanded = panel.hidden;
-      items.forEach((item) => { item._optionsCollapsed = !expanded; });
-      panel.hidden = !expanded;
-      button.setAttribute("aria-expanded", String(expanded));
-      const icon = button.querySelector(".variation-chevron");
-      if (icon) icon.textContent = expanded ? "−" : "+";
-      if (expanded && basket) basket.queuePendingOptions();
-    }));
     $("detail-content").querySelectorAll("[data-extra-category]").forEach((button) => button.addEventListener("click", () => toggleExtraCategory(button.dataset.extraCategory)));
     bindExtraProductControls($("detail-content"));
     bindHomeSelectionControls($("detail-content"), data);
@@ -726,9 +614,18 @@
       });
       basket.queuePendingOptions();
     }
+    if (basketView) {
+      basketView.updateFooter(data);
+      basketView.refreshDialog();
+    }
   }
 
-  function renderDetailPreservingScroll(positionId) {
+  function renderDetailPreservingScroll(positionId, options) {
+    // Com a página nova, carregar outras marcas não muda a lista: só a janela aberta.
+    if (options && options.optionsOnly && basketView) {
+      basketView.refreshDialog();
+      return;
+    }
     const content = $("detail-content");
     const rows = Array.from(content.querySelectorAll("[data-product-row]"));
     const viewportBottom = window.innerHeight || document.documentElement.clientHeight;
@@ -745,6 +642,8 @@
       ? active.dataset.adjustPosition : "";
     const focusProduct = focusPosition ? active.dataset.adjustProduct : "";
     const focusDelta = focusPosition ? active.dataset.delta : "";
+    const bvFocus = active && content.contains(active) && active.matches("[data-bv-action]")
+      ? [active.dataset.bvAction, active.dataset.bvPos || "", active.dataset.bvProduct || ""] : null;
     const carouselScroll = new Map(Array.from(content.querySelectorAll("[data-option-carousel]"))
       .map((carousel) => [String(carousel.dataset.optionPosition || ""), carousel.scrollLeft]));
 
@@ -772,6 +671,12 @@
         button.dataset.delta === String(focusDelta)
       );
       if (focusTarget) focusTarget.focus({ preventScroll: true });
+    }
+    if (bvFocus) {
+      const bvTarget = Array.from(content.querySelectorAll("[data-bv-action]")).find((button) =>
+        button.dataset.bvAction === bvFocus[0] && (button.dataset.bvPos || "") === bvFocus[1] && (button.dataset.bvProduct || "") === bvFocus[2]
+      );
+      if (bvTarget && !bvTarget.disabled) bvTarget.focus({ preventScroll: true });
     }
   }
 
@@ -824,6 +729,9 @@
     state, $, request, toast, renderDetailPreservingScroll, quantityOf, money,
     displayedTotalCents: extras.displayedTotalCents
   });
+  basketView = window.DonaStorefrontBasketView
+    ? window.DonaStorefrontBasketView.create({ state, $, esc, money, toast, basket, basketImage: (key) => imageForBasket(null, key) })
+    : null;
   const checkout = window.DonaStorefrontCheckout.create({
     state, $, esc, phoneDigits, money, toast, request, whatsappNumber, quantityOf, closeSheet, showSheet,
     changeBasketItemQuantity: basket.changeBasketItemQuantity,
