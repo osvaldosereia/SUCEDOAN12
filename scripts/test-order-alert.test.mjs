@@ -70,3 +70,34 @@ test("banco: 3 recusas em 15 min, 1 aviso por hora, decisão atômica e acesso s
   assert.match(sql, /revoke execute on function public\.ops2_order_rejection_alert_claim_v1\(integer, integer, integer\) from public, anon, authenticated/);
   assert.match(sql, /revoke all on table public\.order_rejection_alerts_v1 from public, anon, authenticated/);
 });
+
+test("v2 no banco: conta clientes diferentes, 6 de uma pessoa só avisam e só entre 7h e 22h de Cuiabá", () => {
+  const file = readdirSync("supabase/migrations").find((name) => name.endsWith("_order_rejection_alert_v2.sql"));
+  assert.ok(file);
+  const sql = readFileSync("supabase/migrations/" + file, "utf8");
+  assert.match(sql, /add column if not exists phone_hash text/);
+  assert.match(sql, /count\(distinct coalesce\(phone_hash,id::text\)\)/);
+  assert.match(sql, /v_count>=v_threshold and v_people>=v_distinct\) or v_count>=v_single/);
+  assert.match(sql, /at time zone 'America\/Cuiaba'/);
+  assert.match(sql, /v_hour<7 or v_hour>=22/);
+  assert.match(sql, /quiet_hours/);
+  assert.match(sql, /revoke execute on function public\.ops2_order_rejection_alert_claim_v1\(integer, integer, integer, integer, integer, timestamptz\) from public, anon, authenticated/);
+});
+
+test("pedido do site: registra as recusas de estoque, data, endereço, pagamento e excesso de tentativas, sem guardar o telefone", () => {
+  const code = readFileSync("supabase/functions/storefront-v2/index.ts", "utf8");
+  for (const reason of ["stock_conflict", "all_items_unavailable", "delivery_date_unavailable", "delivery_address_invalid", "delivery_address_required", "invalid_payment", "rate_limited", "checkout_confirmation_required"]) {
+    assert.match(code, new RegExp(`logRejection\\("${reason}"\\)`), reason);
+  }
+  assert.match(code, /phone_hash:rejectionCode/);
+  assert.match(code, /rejectionCode=ph\?await rejectionPersonCode\(ph\):null/);
+  assert.match(code, /name:"HMAC",hash:"SHA-256"/);
+  assert.doesNotMatch(code, /rejectionCode=ph\?await sha\(ph\)/);
+  // erros de digitação do cliente e troca normal de preço não entram na contagem
+  assert.doesNotMatch(code, /logRejection\("customer_name_required"\)/);
+  assert.doesNotMatch(code, /logRejection\("delivery_details_required"\)/);
+  assert.doesNotMatch(code, /logRejection\("invalid_whatsapp_phone"\)/);
+  assert.doesNotMatch(code, /logRejection\("checkout_price_changed"\)/);
+  // o texto do telefone nunca vai para a tabela
+  assert.doesNotMatch(code, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*whatsapp_phone/);
+});
