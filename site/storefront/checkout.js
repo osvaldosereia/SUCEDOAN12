@@ -559,6 +559,12 @@
       const orderContent = document.querySelector("#order-sheet .sheet-content");
       if (orderContent) orderContent.scrollTop = 0;
       showSheet("order-sheet");
+      const editing = window.DonaOrderEdit ? window.DonaOrderEdit.read() : null;
+      const confirmButton = $("confirm-order");
+      if (confirmButton && !state.submittingOrder) confirmButton.textContent = editing ? "Salvar alterações" : "Confirmar pedido";
+      if (editing && editing.phone && !$("customer-phone").value) {
+        $("customer-phone").value = phoneDigits(editing.phone).replace(/^55(?=\d{10,11}$)/, "");
+      }
       const closeButton = document.querySelector('#order-sheet [data-close="order"]');
       if (closeButton) closeButton.focus({ preventScroll: true });
       loadDeliveryOptions();
@@ -1118,6 +1124,7 @@
         return;
       }
       const button = $("confirm-order");
+      const editMode = window.DonaOrderEdit ? window.DonaOrderEdit.read() : null;
       state.submittingOrder = true;
       updateConfirmOrderAvailability();
       button.textContent = "Registrando…";
@@ -1132,6 +1139,7 @@
             delivery_date: deliveryDate,
             payment_method: payment.value,
             expected_total_cents: expectedTotal,
+            ...(editMode ? { edit_token: editMode.token, edit_version: editMode.version } : {}),
             customer_details: {
               name: customer.masked === true ? "" : customer.display_name || "",
               address_id: customer.address && customer.address.id || "",
@@ -1154,7 +1162,10 @@
         closeSheet("order-sheet");
         const receipt = $("order-receipt");
         const publicOrderCode = String(result.order_number || "").trim().slice(0, 24);
-        $("order-receipt-title").textContent = publicOrderCode ? "Pedido " + publicOrderCode : "Seu pedido foi recebido";
+        $("order-receipt-title").textContent = editMode
+          ? "Pedido " + (publicOrderCode || editMode.orderNumber) + " alterado"
+          : (publicOrderCode ? "Pedido " + publicOrderCode : "Seu pedido foi recebido");
+        if (editMode && window.DonaOrderEdit) window.DonaOrderEdit.clear();
         const serverTotalCents = result && result.total_cents;
         const finalTotalCents = serverTotalCents !== null && serverTotalCents !== undefined && Number.isFinite(Number(serverTotalCents))
           ? Number(serverTotalCents)
@@ -1204,9 +1215,11 @@
         if (typeof onOrderSubmitted === "function") onOrderSubmitted();
         updateSidebarCheckoutCount();
         const orderLabel = publicOrderCode ? "Pedido " + publicOrderCode : "Pedido";
-        toast(result.stock_adjustment
-          ? orderLabel + " recebido com ajuste de estoque."
-          : orderLabel + " recebido com sucesso.");
+        toast(editMode
+          ? orderLabel + " alterado com sucesso."
+          : (result.stock_adjustment
+            ? orderLabel + " recebido com ajuste de estoque."
+            : orderLabel + " recebido com sucesso."));
       } catch (error) {
         const reason = String(error && error.message || "");
         const responseData = error && error.data && typeof error.data === "object" ? error.data : {};
@@ -1223,6 +1236,13 @@
         }
         if (reason === "delivery_date_unavailable") await loadDeliveryOptions();
         const messages = {
+          separation_started: "Este pedido já entrou em separação e não pode mais ser alterado. Fale com a loja pelo WhatsApp.",
+          order_status_closed: "Este pedido não pode mais ser alterado. Fale com a loja pelo WhatsApp.",
+          order_already_confirmed: "Este pedido já foi confirmado e não pode mais ser alterado. Fale com a loja pelo WhatsApp.",
+          bling_sync_started: "Este pedido já foi encaminhado e não pode mais ser alterado. Fale com a loja pelo WhatsApp.",
+          order_edit_version_changed: "Este pedido foi alterado em outro aparelho. Abra o link do pedido novamente para continuar.",
+          edit_phone_mismatch: "Use o mesmo WhatsApp do pedido para salvar as alterações.",
+          edit_not_found: "Não encontramos o pedido para alterar. Abra o link do pedido novamente.",
           checkout_price_changed: "O total mudou. Atualize a página para revisar os preços. Seu carrinho foi mantido.",
           checkout_stock_changed: "O estoque mudou durante a confirmação. Atualize a página para conferir os itens. Seu carrinho foi mantido.",
           checkout_confirmation_required: "Atualize a página para revisar o total antes de confirmar. Seu carrinho foi mantido.",
@@ -1280,7 +1300,7 @@
         toast(message);
       } finally {
         state.submittingOrder = false;
-        button.textContent = "Confirmar pedido";
+        button.textContent = window.DonaOrderEdit && window.DonaOrderEdit.read() ? "Salvar alterações" : "Confirmar pedido";
         updateConfirmOrderAvailability();
       }
     }

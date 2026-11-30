@@ -183,6 +183,14 @@
       lines.join("") + "</div>";
   }
 
+  function editedBadgeMarkup(order) {
+    const snapshot = order && order.checkout_snapshot || {};
+    const count = Number(snapshot.edit_count || 0);
+    if (!(count > 0)) return "";
+    const when = snapshot.last_edited_at ? " em " + date(snapshot.last_edited_at) : "";
+    return "<span class='order-edited-badge'>Editado pelo cliente" + (count > 1 ? " (" + count + "x)" : "") + esc(when) + "</span>";
+  }
+
   function renderList() {
     const list = $("orders-list");
     const status = $("orders-status");
@@ -255,6 +263,7 @@
         "<button class='order-card-open' type='button' data-order-open='" + esc(order.id) + "' aria-label='Ver produtos do pedido " + esc(orderNumber(order)) + "'>" +
           "<span class='order-card-top'><strong>" + esc(orderNumber(order)) + "</strong><time>" + esc(date(order.created_at)) + "</time></span>" +
           "<span class='order-card-name'>" + esc(customerName(order)) + "</span>" +
+          editedBadgeMarkup(order) +
           sourceChannelMarkup +
           customerPhoneMarkup +
           deliveryDetails +

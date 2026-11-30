@@ -1360,6 +1360,17 @@ async function rejectionPersonCode(phoneValue:string):Promise<string|null>{
 async function submit(req:Request,p:any){
   const pay=txt(p?.payment_method,80),rawPhone=txt(p?.whatsapp_phone,40),ph=phone(rawPhone),requestedItems=Array.isArray(p?.items)?p.items:[],whatsappOriginRaw=txt(p?.whatsapp_origin,4),whatsappOrigin=['0975','1018'].includes(whatsappOriginRaw)?whatsappOriginRaw:'';
   if(!ph)return {error:"invalid_whatsapp_phone",status:400};
+  // Edição do pedido pelo cliente: o link secreto do pedido (256 bits) é a chave; o servidor confere tudo de novo no banco.
+  let editOrderId:string|null=null,editVersion=0;
+  const editTokenRaw=txt(p?.edit_token,128);
+  if(editTokenRaw){
+    if(!/^[a-f0-9]{64}$/i.test(editTokenRaw))return {error:"edit_not_found",status:404};
+    const editSession=await db.rpc("ops3_get_customer_order_action_v1",{p_token_hash:await sha(editTokenRaw)});
+    if(editSession.error||editSession.data?.ok!==true||!uid(editSession.data?.order_id))return {error:"edit_not_found",status:404};
+    editOrderId=String(editSession.data.order_id);
+    editVersion=Number(p?.edit_version);
+    if(!Number.isInteger(editVersion)||editVersion<0||editVersion>1000)return {error:"edit_version_invalid",status:400};
+  }
   // Registro das recusas para o alerta do dono. Guarda só um código do cliente com chave secreta do servidor (HMAC), nunca o telefone. Nunca atrapalha a resposta.
   const rejectionCode=ph?await rejectionPersonCode(ph):null;
   const logRejection=async(code:string)=>{try{await db.from("storefront_order_rejections_v1").insert({error_code:String(code).slice(0,80),phone_hash:rejectionCode})}catch(_){/* o registro nunca pode atrapalhar a resposta ao cliente */}};
@@ -1451,9 +1462,17 @@ async function submit(req:Request,p:any){
     ...(marketingCampaign?{marketing_campaign:marketingCampaign}:{}),
     expected_total_cents:expectedTotal
   };
-  const created=await db.rpc("create_vitrine_cart_order_v3",{
-    p_phone:ph,p_payment_method:pay,p_items:items,p_customer_snapshot:customerSnapshot,p_delivery:del
-  });
+  const created=editOrderId
+    ?await db.rpc("ops3_customer_edit_order_v1",{
+      p_order_id:editOrderId,p_expected_version:editVersion,p_phone:ph,p_payment_method:pay,p_items:items,p_customer_snapshot:customerSnapshot,p_delivery:del
+    })
+    :await db.rpc("create_vitrine_cart_order_v3",{
+      p_phone:ph,p_payment_method:pay,p_items:items,p_customer_snapshot:customerSnapshot,p_delivery:del
+    });
+  if(editOrderId&&!created.error&&created.data?.ok===false){
+    // A edição recusa sem erro de banco (pedido já separado, versão antiga, telefone diferente...). O pedido original fica intacto.
+    return {error:txt(created.data.error,60)||"edit_unavailable",status:409,edit_blocked:true};
+  }
   if(created.error){
     const e=txt(created.error.message,160).split("\n")[0];
     if(e==="checkout_price_changed"){
@@ -1468,7 +1487,7 @@ async function submit(req:Request,p:any){
     return {error:e||"order_failed",status:ORDER_CONFLICT_CODES.has(e)?409:400,minimum_order_cents:MINIMUM_ORDER_CENTS,stock_adjustment:stockAdjustment,adjusted_items:adjustedItems,stock_conflict_items:stockConflictItems.length?stockConflictItems:adjustedItems}
   }
   const orderId=created.data?.order_id;let papoaiLink:any=null;let publicOrderLink:any=null;let canonicalOrderNumber:any=created.data?.order_number||null;
-  if(orderId&&ph){try{const linked=await db.rpc("ops2_link_storefront_order_from_identity_v1",{p_order_id:orderId});if(!linked.error)papoaiLink=linked.data||null}catch(e){console.error("papoai_identity_order_link",txt((e as any)?.message,180))}}
+  if(orderId&&ph&&!editOrderId){try{const linked=await db.rpc("ops2_link_storefront_order_from_identity_v1",{p_order_id:orderId});if(!linked.error)papoaiLink=linked.data||null}catch(e){console.error("papoai_identity_order_link",txt((e as any)?.message,180))}}
   if(orderId){
     try{
       const [publicLink,storedOrder]=await Promise.all([
@@ -1479,9 +1498,9 @@ async function submit(req:Request,p:any){
       if(!storedOrder.error&&storedOrder.data?.order_number)canonicalOrderNumber=storedOrder.data.order_number;
     }catch(e){console.error("order_public_identity",txt((e as any)?.message,180))}
   }
-  if(orderId&&ph)kickWhatsappOrderOutbound(orderId);
+  if(orderId&&ph&&!editOrderId)kickWhatsappOrderOutbound(orderId);
   const customerStatus=customer?.registration_complete===true?"registered":"pending_registration";
-  await recordOpsEvent("order.received","Pedido recebido pelo site e aguardando confirmação.",orderId,{source:"vitrine",customer_status:customerStatus,payment_method:pay||null,delivery_date:deliveryDate||null,stock_reserved:created.data?.stock_reserved===true,reservation_timing:created.data?.reservation_timing||null,reservation_status:created.data?.reservation_status||null,papoai_conversation_linked:Boolean(papoaiLink?.linked),stock_adjustment:stockAdjustment,adjusted_items:adjustedItems},"order-received:"+orderId);
+  await recordOpsEvent(editOrderId?"order.edited":"order.received",editOrderId?"Pedido alterado pelo cliente antes da separação.":"Pedido recebido pelo site e aguardando confirmação.",orderId,{source:"vitrine",customer_status:customerStatus,payment_method:pay||null,delivery_date:deliveryDate||null,stock_reserved:created.data?.stock_reserved===true,reservation_timing:created.data?.reservation_timing||null,reservation_status:created.data?.reservation_status||null,papoai_conversation_linked:Boolean(papoaiLink?.linked),stock_adjustment:stockAdjustment,adjusted_items:adjustedItems},(editOrderId?"order-edited:"+orderId+":"+String(created.data?.edit_version||0):"order-received:"+orderId));
   const orderCode=publicOrderLink?.public_code||canonicalOrderNumber||created.data?.order_number||null;
   return {...created.data,order_number:orderCode,order_public_url:publicOrderLink?.public_url||null,order_public_code:orderCode,phone_attached:Boolean(ph),customer_status:customerStatus,registration_complete:customer?.registration_complete===true,minimum_order_cents:MINIMUM_ORDER_CENTS,delivery:del,customer:customer||null,history_synced:Boolean(customer),papoai_conversation_linked:Boolean(papoaiLink?.linked),stock_adjustment:stockAdjustment,adjusted_items:adjustedItems};
 }
