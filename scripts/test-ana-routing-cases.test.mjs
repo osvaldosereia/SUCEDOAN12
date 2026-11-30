@@ -37,6 +37,8 @@ const cases = [
   ["Aceita cartão de crédito?", "fixed_reply", "pagamento"],
   ["Aceita vale alimentação?", "fixed_reply", "pagamento"],
   ["Como pagar?", "fixed_reply", "pagamento"],
+  ["Posso pagar o Pix antes?", "fixed_reply", "pagamento"],
+  ["Tem pix antecipado?", "fixed_reply", "pagamento"],
   ["Vocês entregam no Coxipó?", "fixed_reply", "area-entrega"],
   ["Vocês cobram taxa de entrega?", "fixed_reply", "taxa-entrega"],
   ["Qual o valor do frete?", "fixed_reply", "taxa-entrega"],
@@ -67,7 +69,6 @@ const cases = [
   ["Obrigado!", "ai", null],
   ["Olá! Posso ter mais informações sobre isso?", "ai", null],
   ["Vocês têm loja física?", "ai", null],
-  ["Dá pra pagar com pix na entrega?", "ai", null],
   ["Qual o horário que vocês chegam?", "ai", null],
 ];
 

@@ -137,7 +137,7 @@
    "actions": [
     {
      "type": "fixed_reply",
-     "response_text": "Aceitamos dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega."
+     "response_text": "Aceitamos dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega e, se preferir, você pode pagar o Pix antes: chave Pix (celular) 65984491018, em nome de Osvaldo Sereia Junior. Depois de pagar, é só avisar a equipe."
     }
    ],
    "enabled": true,
@@ -147,17 +147,21 @@
     "como pagar",
     "aceita pix",
     "aceita cartão",
-    "aceita cartao",
     "pagar no cartão",
-    "pagar no cartao",
     "tem pix",
     "pode pagar na entrega",
     "aceita ticket",
     "aceita alelo",
     "aceita vale",
-    "aceita vale alimentação",
-    "aceita vale refeição",
-    "parcela"
+    "parcela",
+    "pagar antes",
+    "pagamento antecipado",
+    "pix antecipado",
+    "pagar adiantado",
+    "pagar o pix antes",
+    "pagar pix antes",
+    "adiantar o pix",
+    "pix adiantado"
    ],
    "channels": [
     "all"
@@ -467,7 +471,7 @@
    "key": "pagamento-formas",
    "title": "Formas de pagamento",
    "status": "published",
-   "content": "Dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega.",
+   "content": "Dinheiro, Pix, cartão de débito, cartão de crédito parcelado sem juros em até 3x e cartões alimentação e refeição (Alelo, Sodexo, Pluxee, Caju, iFood e Flash). O pagamento é feito na entrega. O Pix também pode ser pago antes da entrega (chave Pix celular 65984491018, em nome de Osvaldo Sereia Junior); depois de pagar, o cliente avisa a equipe, que marca o pedido como pago adiantado.",
    "category": "pagamento"
   },
   {
