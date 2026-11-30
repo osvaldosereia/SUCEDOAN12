@@ -136,9 +136,10 @@
       return Math.max(Number(item.alternative_count || 0), alternativesOf(item).length) > 1;
     }
 
-    function optionsLabel(item) {
-      const name = shortName(item.label);
-      return name ? "Outras marcas de " + name : "Outras marcas";
+    // As opções de uma posição nem sempre são marcas do mesmo produto
+    // (ex.: café e chá, açúcar e geleia); o rótulo diz só o que o botão faz.
+    function optionsLabel() {
+      return "Trocar ou adicionar";
     }
 
     function cardMarkup(data, item, option, state_) {
@@ -264,8 +265,7 @@
       const current = optionsOf(item);
       const from = current.find((option) => option.product_id === String(dialog.productId)) || null;
       const selectedIds = new Set(current.map((option) => option.product_id));
-      const name = shortName(item.label);
-      const title = name ? "Outras marcas de " + name : "Outras marcas";
+      const title = from ? "Trocar ou adicionar" : "Escolha o produto";
       let body = "";
       current.forEach((option) => {
         body += '<div class="bv-opt is-current">' + photo(option.image_url, "") + '<div class="bv-text"><h4 class="bv-name">' + esc(option.name) +
@@ -273,7 +273,7 @@
       });
       const loading = !item._optionsLoaded && !item._optionsError;
       const others = alternativesOf(item).filter((option) => !selectedIds.has(String(option.product_id)) && stockAvailable(option));
-      body += '<p class="bv-opt-label">' + esc(title) + ":</p>";
+      body += '<p class="bv-opt-label">Outras opções</p>';
       if (loading) body += '<p class="bv-status" role="status">Carregando as outras marcas…</p>';
       else if (item._optionsError) body += '<p class="bv-status" role="alert">Não foi possível carregar as outras marcas.</p><button type="button" class="bv-secondary" data-bv-action="retry-options" data-bv-pos="' + esc(item.position_id) + '">Tentar novamente</button>';
       else if (!others.length) body += '<p class="bv-status">No momento não há outras marcas disponíveis.</p>';
@@ -287,23 +287,19 @@
           (from ? '<button type="button" class="bv-swap" data-bv-action="swap" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + (canSwap ? busy : " disabled") + ">Trocar por este</button>" : "") +
           '<button type="button" class="bv-also" data-bv-action="also" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + busy + ">＋ " + (from ? "Levar também" : "Colocar na cesta") + "</button></div></div>";
       });
-      const sub = from
-        ? "<p><b>Trocar por este</b>: tira o que está na cesta e coloca este.</p><p><b>Levar também</b>: fica com os dois.</p>"
-        : "<p>Escolha o produto que você quer colocar na cesta.</p>";
-      return { title, sub, body, foot: '<button type="button" class="bv-secondary" data-bv-close>Voltar para a cesta</button>' };
+      return { title, sub: "", body, foot: '<button type="button" class="bv-secondary" data-bv-close>Voltar para a cesta</button>' };
     }
 
     function removeDialog(data, item) {
       const option = optionsOf(item).find((row) => row.product_id === String(dialog.productId));
       if (!option) return null;
-      const name = shortName(item.label);
       const busy = data.changing ? " disabled" : "";
       return {
-        title: name ? "Tirar " + name + " da cesta?" : "Tirar este produto da cesta?",
+        title: "Tirar da cesta?",
         sub: "",
         body: '<div class="bv-opt is-plain">' + photo(option.image_url, "") + '<div class="bv-text"><h4 class="bv-name">' + esc(option.name) + '</h4><p class="bv-price">' +
           option.quantity + " " + units(option.quantity) + '</p></div></div><p class="bv-money">Sua cesta fica <b>' + money(option.quantity * option.price_cents) +
-          " mais barata.</b><br>Você pode colocar de volta depois.</p>",
+          " mais barata.</b></p>",
         foot: '<button type="button" class="bv-primary" data-bv-action="remove-confirm" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + esc(option.product_id) + '"' + busy + ">Sim, tirar da cesta</button>" +
           '<button type="button" class="bv-secondary" data-bv-close>Não, deixar na cesta</button>'
       };
@@ -421,7 +417,7 @@
         if (!option) { closeDialog(); return; }
         closeDialog();
         if (await setQuantities(positionId, [{ product_id: option.product_id, quantity: 0 }])) {
-          toast("Produto tirado da cesta. Você pode colocar de volta quando quiser.");
+          toast("Produto tirado da cesta.");
         }
         return;
       }
@@ -447,7 +443,7 @@
         }
         closeDialog();
         if (await setQuantities(positionId, updates, "Essa troca não está disponível agora. A escolha anterior foi mantida.")) {
-          toast(action === "swap" ? "Pronto, produto trocado." : "Colocamos na cesta. Use + para levar mais.");
+          toast(action === "swap" ? "Pronto, produto trocado." : "Colocado na cesta.");
         }
       }
     }
