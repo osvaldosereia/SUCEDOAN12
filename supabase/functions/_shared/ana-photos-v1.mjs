@@ -6,7 +6,7 @@
 
 import { isTestNumber } from './ana-voice-v1.mjs';
 
-export const PHOTO_BASE_URL = 'https://donaantonia.com.br/site/assets/cestas/';
+export const PHOTO_BASE_URL = 'https://donaantonia.com.br/site/assets/cestas-wa/';
 export const PHOTO_KEYS = ['economica', 'mini', 'pequena', 'media', 'grande'];
 export const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;
 const CACHE_MS = 10 * 60_000;

@@ -7,7 +7,7 @@ import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-orde
 import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
 import {fetchBasketPhoto,photoRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
-import {advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
+import {formatBasketProducts,advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
 import {transcribeInboundAudio,AUDIO_MIN_CONFIDENCE,DEFAULT_TRANSCRIBE_MODEL} from '../_shared/ana-audio-v1.mjs';
 import {uploadMetaMedia} from '../_shared/whatsapp-meta-media-v1.mjs';
 import {voiceMode,voiceAllowed,canSpeak,needsTextCompanion,synthesizeVoice,DEFAULT_VOICE_MODEL,DEFAULT_VOICE_NAME} from '../_shared/ana-voice-v1.mjs';
@@ -372,29 +372,31 @@ async function sendPhoto(db:any,job:any,meta:{accessToken:string,graphVersion:st
   }
 }
 
-// O cliente pediu foto da cesta ("foto da cesta grande", "tem foto das cestas?"): manda as fotos do site com nome e preço.
+// O cliente pediu foto da cesta. Com os botões liberados: mostra o menu para escolher UMA cesta (ou, se já disse qual, mostra
+// foto + produtos) e o resto segue pelos botões. Sem botões: manda a foto da cesta pedida, ou pergunta qual ela quer ver.
 async function trySendPhotoRequest(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,wanted:{key:string|null}):Promise<any>{
   if(!(await photosEnabledFor(db,job)))return null;
-  const catalog=(await fetchBasketCatalog({baseUrl:Deno.env.get('SUPABASE_URL')||''})).filter((item:any)=>item.key&&item.available&&basketPhotoUrl(item.key));
-  const targets=(wanted.key?catalog.filter((item:any)=>item.key===wanted.key):catalog).slice(0,5);
-  if(!targets.length)return null;
-  let sentCount=0;
-  const photoResults:any[]=[];
-  for(let index=0;index<targets.length;index+=1){
-    const result=await sendPhoto(db,job,meta,targets[index].key,photoCaption(targets[index]),index);
-    photoResults.push({key:targets[index].key,ok:result.ok===true,error:result.error||null});
-    if(result.ok===true)sentCount+=1;
-    else{
-      console.error('ana photo failed',targets[index].key,String(result.error||'unknown').slice(0,120));
-      if(result.uncertain)break;
-    }
+  const baseUrl=Deno.env.get('SUPABASE_URL')||'';
+  const catalog=(await fetchBasketCatalog({baseUrl})).filter((item:any)=>item.key&&item.available&&basketPhotoUrl(item.key));
+  if(!catalog.length)return null;
+  const basket=wanted.key?catalog.find((item:any)=>item.key===wanted.key):null;
+  if(wanted.key&&!basket)return null;
+  const buttonsOk=await buttonsEnabledFor(db,job);
+  if(buttonsOk){
+    const ordersOn=await ordersEnabledFor(db,job);
+    return await handleOrderReply(db,job,basket?`ana:o:b:${basket.key}`:'ana:o:start',meta,model,!ordersOn);
   }
-  if(!sentCount)return null;
-  const tail=(await buttonsEnabledFor(db,job))
-    ?'Para ver o que vem em cada cesta e fazer o pedido por aqui, mande *menu*. 😊'
-    :`Para ver o que vem em cada cesta e fazer o pedido, acesse: ${await issueCatalogLink(db,job)}`;
-  await sendPlainText(db,job,meta,tail);
-  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photos_sent',p_model:model,p_metadata:{photos:sentCount,photo_key:wanted.key,photo_results:photoResults}});
+  if(!basket){
+    const names=catalog.map((item:any)=>item.name).join(', ');
+    const asked=await sendPlainText(db,job,meta,`Qual cesta você quer ver? Temos: ${names}. Me diga o nome, por exemplo "foto da cesta ${catalog[0].name.toLowerCase()}". 😊`);
+    return asked?await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photo_ask_which',p_model:model,p_metadata:{}}):null;
+  }
+  const photo=await sendPhoto(db,job,meta,basket.key,photoCaption(basket),0);
+  if(photo.ok!==true)return null;
+  const detail=await fetchBasketDetail({baseUrl,basketId:basket.id});
+  if(detail?.items?.length)await sendPlainText(db,job,meta,formatBasketProducts({name:basket.name,price:basket.price,items:detail.items}));
+  await sendPlainText(db,job,meta,`Para fazer o pedido da cesta ${basket.name}, acesse: ${await issueCatalogLink(db,job)}`);
+  return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:'ana_photo_sent',p_model:model,p_metadata:{photo_key:basket.key}});
 }
 
 // Link do catálogo com código pessoal (vale 2 h). Sem ele, vale o link comum.
@@ -419,7 +421,7 @@ async function ordersEnabledFor(db:any,job:any):Promise<boolean>{
   return ordersAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_ORDERS_TEST_NUMBERS')||''});
 }
 
-async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:string,graphVersion:string},model:string):Promise<any>{
+async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:string,graphVersion:string},model:string,browseOnly=false):Promise<any>{
   const base={buttons:true,reply_id:replyId,order_flow:true};
   const conversation=(await db.from('conversations').select('id,customer_id,wa_contact_e164').eq('id',job.conversation_id).maybeSingle()).data;
   const baseUrl=Deno.env.get('SUPABASE_URL')||'';
@@ -435,6 +437,7 @@ async function handleOrderReply(db:any,job:any,replyId:string,meta:{accessToken:
     sendText:(text:string)=>sendPlainText(db,job,meta,text),
     createOrder:(draft:any)=>submitChatOrder({baseUrl,draft,conversation,storeLine}),
     sendPhoto:async(basket:any)=>{if(await photosEnabledFor(db,job))await sendPhoto(db,job,meta,basket.key,photoCaption(basket),0)},
+    browseOnly,
   }});
   if(outcome.ok===true){
     return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_reason:outcome.reason||'order_step',p_model:model,
@@ -460,7 +463,8 @@ async function handleButtonReply(db:any,job:any,replyId:string,meta:{accessToken
   if(!(await buttonsEnabledFor(db,job)))return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'buttons_disabled',p_model:model,p_metadata:base});
   if(isOrderReply(replyId)||replyId==='ana:pedido'){
     if(await ordersEnabledFor(db,job))return await handleOrderReply(db,job,replyId,meta,model);
-    if(isOrderReply(replyId))return await finishHandoff(db,job,meta,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_reason:'orders_disabled',p_model:model,p_metadata:base});
+    // Pedido pelo chat desligado: o cliente ainda pode ver cestas, fotos e produtos; para pedir, vai para o site.
+    if(isOrderReply(replyId))return await handleOrderReply(db,job,replyId,meta,model,true);
   }
   const generated={response_id:null,latency_ms:0};
   const textResult=(text:string,reason:string)=>({decision:'suggest',confidence:1,response_text:text,reason,missing_context:[]});
