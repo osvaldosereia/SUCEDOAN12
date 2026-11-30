@@ -17,5 +17,5 @@ Os dois avisos atualizam na hora quando você edita as quantidades ou os produto
 
 ## Limites
 
-- O aviso aparece quando alguém abre a tela de Cestas no Admin. Não há mensagem automática no WhatsApp: isso depende do modelo de mensagem aprovado pela Meta, que ainda não existe.
+- O aviso aparece na tela de Cestas e, desde 30/11/2026, também como um número no item Cestas do menu (veja [Cestas no Admin](cestas-admin.md)). Não há mensagem automática no WhatsApp: isso depende do modelo de mensagem aprovado pela Meta, que ainda não existe.
 - Só vale para a composição padrão (quantidade maior que zero em cada cesta). Produtos que são apenas opções do carrossel não entram.

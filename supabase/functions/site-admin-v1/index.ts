@@ -8,6 +8,7 @@ import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage 
 import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
 import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
+import { basketGridTypeVersion, basketGridPriceVersion, mergeBasketGrid, basketGridChangedTitles } from "../_shared/basket-grid-merge-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -921,12 +922,16 @@ async function productSetMostSold(input: any) {
   return { product: result.data };
 }
 
+// Quando um produto da composição é desativado, a quantidade dele em cada cesta passa para
+// o substituto mais parecido da mesma sessão (ativo, com saldo, preço mais próximo).
+// Sem substituto disponível, nada muda e o Admin recebe um aviso.
 async function reassignBasketDefaultsForInactiveProduct(id: string, gridBefore: any) {
   if (!Array.isArray(gridBefore?.types) || !Array.isArray(gridBefore?.baskets)) {
     return { changes: 0, warning: false };
   }
+  const hasQuantity = (option: any) => Object.values(option?.quantities || {}).some((quantity: any) => Number(quantity || 0) > 0);
   const affected = gridBefore.types.filter((type: any) =>
-    String(type.default_product_id || type.options?.[0]?.product_id || "") === id
+    (type.options || []).some((option: any) => String(option.product_id) === id && hasQuantity(option))
   );
   if (!affected.length) return { changes: 0, warning: false };
 
@@ -955,33 +960,43 @@ async function reassignBasketDefaultsForInactiveProduct(id: string, gridBefore: 
   let changes = 0;
   let unresolved = false;
   const updatedTypes = gridBefore.types.map((type: any) => {
-    if (String(type.default_product_id || type.options?.[0]?.product_id || "") !== id) return type;
-    const oldProduct = (type.options || []).find((option: any) => String(option.product_id) === id)?.product || {};
+    const oldOption = (type.options || []).find((option: any) => String(option.product_id) === id);
+    if (!oldOption || !hasQuantity(oldOption)) return type;
+    const oldProduct = oldOption.product || {};
     const referencePrice = Number(oldProduct.effective_price_cents ?? productPriceCents(oldProduct));
-    const alternatives = (type.options || []).filter((option: any) =>
-      String(option.product_id) !== id && option.product?.is_active === true
-    );
     const stockFor = (option: any) => sellableStock.has(String(option.product_id))
       ? Number(sellableStock.get(String(option.product_id)) || 0)
-      : Math.max(0, Number(option.product?.stock || 0));
-    const inStock = alternatives.filter((option: any) => stockFor(option) > 0);
-    const candidates = inStock.slice().sort((a: any, b: any) => {
-      const aPrice = Number(a.product?.effective_price_cents ?? productPriceCents(a.product || {}));
-      const bPrice = Number(b.product?.effective_price_cents ?? productPriceCents(b.product || {}));
-      return Math.abs(aPrice - referencePrice) - Math.abs(bPrice - referencePrice)
-        || stockFor(b) - stockFor(a)
-        || String(a.product?.name || "").localeCompare(String(b.product?.name || ""), "pt-BR");
-    });
+      : Math.max(0, Number(option.product?.sellable_stock ?? option.product?.stock ?? 0));
+    const candidates = (type.options || [])
+      .filter((option: any) => String(option.product_id) !== id && option.product?.is_active === true && stockFor(option) > 0)
+      .sort((a: any, b: any) => {
+        const aPrice = Number(a.product?.effective_price_cents ?? productPriceCents(a.product || {}));
+        const bPrice = Number(b.product?.effective_price_cents ?? productPriceCents(b.product || {}));
+        return Math.abs(aPrice - referencePrice) - Math.abs(bPrice - referencePrice)
+          || stockFor(b) - stockFor(a)
+          || String(a.product?.name || "").localeCompare(String(b.product?.name || ""), "pt-BR");
+      });
     const replacement = candidates[0];
     if (!replacement) {
       unresolved = true;
       return type;
     }
     changes++;
+    const replacementId = String(replacement.product_id);
     return {
       ...type,
-      default_product_id: String(replacement.product_id),
-      options: [replacement, ...(type.options || []).filter((option: any) => option !== replacement)],
+      options: (type.options || []).map((option: any) => {
+        const productId = String(option.product_id);
+        if (productId === id) {
+          return { ...option, quantities: Object.fromEntries(Object.keys(option.quantities || {}).map((basketId) => [basketId, 0])) };
+        }
+        if (productId !== replacementId) return option;
+        const quantities = { ...(option.quantities || {}) };
+        for (const [basketId, quantity] of Object.entries(oldOption.quantities || {})) {
+          quantities[basketId] = Math.min(999, Number(quantities[basketId] || 0) + Number(quantity || 0));
+        }
+        return { ...option, quantities };
+      }),
     };
   });
 
@@ -991,7 +1006,10 @@ async function reassignBasketDefaultsForInactiveProduct(id: string, gridBefore: 
         String(basket.id).toLowerCase(),
         Number(basket.default_price_cents || 0),
       ]));
-      const saved = await basketGridSave({ types: updatedTypes, basket_prices: basketPrices });
+      const saved = await basketGridSave({ types: updatedTypes, basket_prices: basketPrices }, {
+        operator: "Ajuste automático (produto desativado)",
+        source: "product_deactivated",
+      });
       if (saved?.error || saved?.status >= 400) {
         console.error("basket_default_adjustment_failed", saved?.error || saved?.message || "unknown");
         return { changes, warning: true };
@@ -1148,6 +1166,47 @@ async function basketList(status = "active") {
   return { baskets };
 }
 
+async function basketGridProductMap(productIds: string[]) {
+  const productById = new Map<string, any>();
+  if (productIds.length) {
+    const productIdBatches = Array.from(
+      { length: Math.ceil(productIds.length / 80) },
+      (_, index) => productIds.slice(index * 80, (index + 1) * 80),
+    );
+    const [productsByBatch, stockByBatch, checkoutStockByBatch] = await Promise.all([
+      mapLimit(productIdBatches, 4, async (batch: string[]) => {
+        const result = await db.from("products").select(PRODUCT_COLUMNS).in("id", batch);
+        if (result.error) throw result.error;
+        return result.data || [];
+      }),
+      mapLimit(productIdBatches, 4, async (batch: string[]) => {
+        const result = await db.from("storefront_product_sellable_stock_v1")
+          .select("product_id,sellable_stock,is_active,price,validity_date")
+          .in("product_id", batch);
+        if (result.error) throw result.error;
+        return result.data || [];
+      }),
+      mapLimit(productIdBatches, 4, async (batch: string[]) => {
+        const result = await db.from("storefront_ean_sellable_stock_v1")
+          .select("product_id,is_active,stock_authority,loose_sellable_stock,ean_sellable_stock")
+          .in("product_id", batch);
+        if (result.error) throw result.error;
+        return result.data || [];
+      }),
+    ]);
+    const websiteById = new Map(stockByBatch.flat().map((row: any) => [String(row.product_id), row]));
+    const checkoutById = new Map(checkoutStockByBatch.flat().map((row: any) => [String(row.product_id), row]));
+    const today = todayInCuiaba();
+    productsByBatch.flat().forEach((product: any) => {
+      const id = String(product.id);
+      const availability = basketSellableStock(websiteById.get(id), checkoutById.get(id), today);
+      productById.set(id, { ...product, sellable_stock: availability.quantity,
+        basket_stock_reason: availability.reason, effective_price_cents: productPriceCents(product) });
+    });
+  }
+  return productById;
+}
+
 async function basketGridList() {
   const categoryResult = await db.from("basket_categories").select("id").eq("slug", "cestas-completas").maybeSingle();
   if (categoryResult.error) throw categoryResult.error;
@@ -1208,43 +1267,7 @@ async function basketGridList() {
   const quantityRows = quantitiesResult.data || [];
   const optionQuantityRows = optionQuantityPages.flat();
   const productIds = [...new Set(optionRows.map((row: any) => String(row.product_id)))];
-  const productById = new Map<string, any>();
-  if (productIds.length) {
-    const productIdBatches = Array.from(
-      { length: Math.ceil(productIds.length / 80) },
-      (_, index) => productIds.slice(index * 80, (index + 1) * 80),
-    );
-    const [productsByBatch, stockByBatch, checkoutStockByBatch] = await Promise.all([
-      mapLimit(productIdBatches, 4, async (batch: string[]) => {
-        const result = await db.from("products").select(PRODUCT_COLUMNS).in("id", batch);
-        if (result.error) throw result.error;
-        return result.data || [];
-      }),
-      mapLimit(productIdBatches, 4, async (batch: string[]) => {
-        const result = await db.from("storefront_product_sellable_stock_v1")
-          .select("product_id,sellable_stock,is_active,price,validity_date")
-          .in("product_id", batch);
-        if (result.error) throw result.error;
-        return result.data || [];
-      }),
-      mapLimit(productIdBatches, 4, async (batch: string[]) => {
-        const result = await db.from("storefront_ean_sellable_stock_v1")
-          .select("product_id,is_active,stock_authority,loose_sellable_stock,ean_sellable_stock")
-          .in("product_id", batch);
-        if (result.error) throw result.error;
-        return result.data || [];
-      }),
-    ]);
-    const websiteById = new Map(stockByBatch.flat().map((row: any) => [String(row.product_id), row]));
-    const checkoutById = new Map(checkoutStockByBatch.flat().map((row: any) => [String(row.product_id), row]));
-    const today = todayInCuiaba();
-    productsByBatch.flat().forEach((product: any) => {
-      const id = String(product.id);
-      const availability = basketSellableStock(websiteById.get(id), checkoutById.get(id), today);
-      productById.set(id, { ...product, sellable_stock: availability.quantity,
-        basket_stock_reason: availability.reason, effective_price_cents: productPriceCents(product) });
-    });
-  }
+  const productById = await basketGridProductMap(productIds);
 
   const optionQuantitiesByProduct = new Map<string, Record<string, number>>();
   optionQuantityRows.forEach((row: any) => {
@@ -1275,15 +1298,18 @@ async function basketGridList() {
     quantities[String(row.basket_id)] = Number(row.quantity || 0);
     quantitiesByType.set(typeId, quantities);
   });
-  const types = (typesResult.data || []).map((row: any) => ({
-    id: String(row.id),
-    title: String(row.title || ""),
-    session_id: String(row.session_id || row.id),
-    slot_order: Number(row.slot_order || 1),
-    sort_order: Number(row.sort_order || 0),
-    options: optionsByType.get(String(row.id)) || [],
-    quantities: quantitiesByType.get(String(row.id)) || {},
-  }));
+  const types = (typesResult.data || []).map((row: any) => {
+    const type = {
+      id: String(row.id),
+      title: String(row.title || ""),
+      session_id: String(row.session_id || row.id),
+      slot_order: Number(row.slot_order || 1),
+      sort_order: Number(row.sort_order || 0),
+      options: optionsByType.get(String(row.id)) || [],
+      quantities: quantitiesByType.get(String(row.id)) || {},
+    };
+    return { ...type, version: basketGridTypeVersion(type) };
+  });
   const basketsWithPrices = baskets.map((row: any) => {
     const mold: any = moldByBasket.get(String(row.id)) || {};
     const productTotalCents = types.reduce((total: number, type: any) => total + (type.options || []).reduce((subtotal: number, option: any) => {
@@ -1308,20 +1334,44 @@ async function basketGridList() {
       sort_order: Number(row.sort_order || 0),
       is_active: row.is_active === true,
       default_price_cents: defaultPriceCents,
+      price_version: basketGridPriceVersion(defaultPriceCents),
     };
   });
   return { baskets: basketsWithPrices, types, basket_drafts_enabled: true };
 }
 
 
-async function basketGridSave(input: any) {
-  const inputTypes = Array.isArray(input.types) ? input.types : null;
+type BasketGridSaveContext = { operator?: string; source?: string };
+
+async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
+  let inputTypes = Array.isArray(input.types) ? input.types : null;
   if (!inputTypes?.length) return { status: 400, error: "basket_grid_types_required", message: "Adicione pelo menos uma sessão de produtos." };
 
   const grid = await basketGridList();
   const knownBasketIds = new Set(grid.baskets.map((basket: any) => String(basket.id).toLowerCase()));
   const basketIdByKey = new Map(grid.baskets.map((basket: any) => [String(basket.id).toLowerCase(), String(basket.id)]));
   if (!knownBasketIds.size) return { status: 409, error: "basket_grid_baskets_missing", message: "Não há cestas configuradas para editar." };
+
+  // Com "base", o Admin informa a versão de cada sessão e preço que carregou. A gravação
+  // mescla por sessão: o que outra pessoa salvou nesse meio-tempo é preservado e só há
+  // conflito quando os dois mexeram na mesma sessão ou no mesmo preço.
+  let keptRemote = 0;
+  if (input.base && typeof input.base === "object" && !Array.isArray(input.base)) {
+    const merged = mergeBasketGrid(grid, { types: inputTypes, basket_prices: input.basket_prices }, input.base);
+    if (merged.conflicts.length) {
+      const names = merged.conflicts.slice(0, 5).map((conflict: any) => "“" + conflict.title + "”").join(", ");
+      return {
+        status: 409,
+        error: "basket_grid_conflict",
+        conflicts: merged.conflicts,
+        message: "Outra pessoa salvou mudanças em " + names + " depois que você abriu a tela. Nada foi gravado. Atualize a grade para ver a versão atual e refaça sua alteração nessas sessões.",
+      };
+    }
+    inputTypes = merged.types;
+    input = { ...input, types: merged.types, basket_prices: merged.basket_prices };
+    keptRemote = merged.kept_remote;
+    if (!inputTypes.length) return { status: 400, error: "basket_grid_types_required", message: "Adicione pelo menos uma sessão de produtos." };
+  }
 
   const normalized = [] as Array<Record<string, any>>;
   const typeIds = new Set<string>();
@@ -1452,10 +1502,11 @@ async function basketGridSave(input: any) {
     basketPrices[String(basket.id).toLowerCase()],
   ]));
 
+  const operator = clean(context.operator, 120) || "Admin site Dona Antônia";
   const saved = await db.rpc("site_admin_save_basket_grid_with_prices_v2", {
     p_rows: activeRows,
     p_basket_prices: activePrices,
-    p_operator: "Admin site Dona Antônia",
+    p_operator: operator,
   });
   if (saved.error) throw saved.error;
 
@@ -1509,10 +1560,104 @@ async function basketGridSave(input: any) {
     }
   }
 
+  const history = await recordBasketGridVersion(grid, normalized, basketPrices, operator, context.source || "editor");
   return {
     saved: true,
+    kept_remote_changes: keptRemote,
+    history_saved: history,
     result: { ...(saved.data || {}), draft_baskets_saved: draftBaskets.length },
   };
+}
+
+// Histórico da grade: cada gravação guarda a grade resultante, quem salvou e o que mudou.
+// A tabela pode ainda não existir (migração pendente); nesse caso a gravação segue normal.
+const BASKET_GRID_HISTORY_LIMIT = 200;
+
+function basketGridSnapshot(types: any[], basketPrices: Record<string, number>, baskets: any[]) {
+  return {
+    types: types.map((type: any) => ({
+      id: String(type.id),
+      session_id: String(type.session_id || type.id),
+      title: String(type.title || ""),
+      options: (type.options || []).map((option: any) => ({
+        product_id: String(option.product_id),
+        metadata: option.metadata || {},
+        quantities: Object.fromEntries(Object.entries(option.quantities || {}).map(([id, quantity]) => [String(id).toLowerCase(), Number(quantity || 0)])),
+      })),
+    })),
+    basket_prices: Object.fromEntries(Object.entries(basketPrices).map(([id, value]) => [String(id).toLowerCase(), Number(value || 0)])),
+    baskets: baskets.map((basket: any) => ({ id: String(basket.id).toLowerCase(), name: String(basket.name || "") })),
+  };
+}
+
+async function recordBasketGridVersion(before: any, savedTypes: any[], basketPrices: Record<string, number>, operator: string, source: string) {
+  try {
+    const existing = await db.from("site_basket_grid_versions").select("id").order("id", { ascending: false }).limit(1);
+    if (existing.error) throw existing.error;
+    const rows: any[] = [];
+    if (!(existing.data || []).length) {
+      // Primeira gravação: guarda também o estado anterior, para poder voltar a ele.
+      const beforePrices = Object.fromEntries((before.baskets || []).map((basket: any) => [String(basket.id).toLowerCase(), Number(basket.default_price_cents || 0)]));
+      rows.push({
+        operator: "Estado anterior",
+        source: "baseline",
+        summary: { changed_sessions: [], sessions: (before.types || []).length },
+        snapshot: basketGridSnapshot(before.types || [], beforePrices, before.baskets || []),
+      });
+    }
+    const changed = basketGridChangedTitles(before, { types: savedTypes });
+    const priceChanges = (before.baskets || [])
+      .filter((basket: any) => Number(basket.default_price_cents || 0) !== Number(basketPrices[String(basket.id).toLowerCase()] ?? basket.default_price_cents ?? 0))
+      .map((basket: any) => ({ name: String(basket.name || ""), from: Number(basket.default_price_cents || 0), to: Number(basketPrices[String(basket.id).toLowerCase()] || 0) }));
+    rows.push({
+      operator,
+      source,
+      summary: {
+        changed_sessions: changed.slice(0, 40),
+        changed_session_count: changed.length,
+        price_changes: priceChanges,
+        sessions: savedTypes.length,
+        products: savedTypes.reduce((sum: number, type: any) => sum + (type.options || []).length, 0),
+      },
+      snapshot: basketGridSnapshot(savedTypes, basketPrices, before.baskets || []),
+    });
+    const inserted = await db.from("site_basket_grid_versions").insert(rows);
+    if (inserted.error) throw inserted.error;
+    const cutoff = await db.from("site_basket_grid_versions").select("id").order("id", { ascending: false }).range(BASKET_GRID_HISTORY_LIMIT, BASKET_GRID_HISTORY_LIMIT);
+    const cutoffId = cutoff.error ? null : cutoff.data?.[0]?.id;
+    if (cutoffId != null) await db.from("site_basket_grid_versions").delete().lte("id", cutoffId);
+    return true;
+  } catch (error) {
+    console.error("basket_grid_history_failed", String((error as any)?.message || error));
+    return false;
+  }
+}
+
+async function basketGridHistoryList() {
+  const result = await db.from("site_basket_grid_versions")
+    .select("id,created_at,operator,source,summary")
+    .order("id", { ascending: false })
+    .limit(40);
+  if (result.error) {
+    console.error("basket_grid_history_list_failed", result.error.message || result.error);
+    return { versions: [], history_available: false };
+  }
+  return { versions: result.data || [], history_available: true };
+}
+
+async function basketGridHistoryGet(input: any) {
+  const id = integer(input.id, 1, Number.MAX_SAFE_INTEGER);
+  if (id === null) return { status: 400, error: "invalid_basket_grid_version", message: "Versão inválida." };
+  const result = await db.from("site_basket_grid_versions")
+    .select("id,created_at,operator,source,summary,snapshot")
+    .eq("id", id)
+    .maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data) return { status: 404, error: "basket_grid_version_not_found", message: "Essa versão não existe mais." };
+  const productIds = [...new Set((result.data.snapshot?.types || []).flatMap((type: any) =>
+    (type.options || []).map((option: any) => String(option.product_id))))] as string[];
+  const productById = await basketGridProductMap(productIds);
+  return { version: result.data, products: Object.fromEntries(productById) };
 }
 
 
@@ -1751,15 +1896,48 @@ async function basketGridCreate(input: any) {
   }
 }
 
-async function basketSetActive(input: any) {
+async function basketCompleteCategoryId() {
+  const categoryResult = await db.from("basket_categories").select("id").eq("slug", "cestas-completas").maybeSingle();
+  if (categoryResult.error) throw categoryResult.error;
+  return categoryResult.data ? String(categoryResult.data.id) : "";
+}
+
+async function setBasketGridDraftFlag(basketId: string, metadata: any) {
+  const next = { ...(metadata && typeof metadata === "object" ? metadata : {}), site_admin_basket_grid_draft: true };
+  const result = await db.from("basket_molds").update({ metadata: next }).eq("basket_id", basketId);
+  if (result.error) throw result.error;
+}
+
+async function basketSetActive(input: any, context: BasketGridSaveContext = {}) {
   const basketId = uuid(input.basket_id);
   if (!basketId || typeof input.is_active !== "boolean") {
     return { status: 400, error: "invalid_basket_status", message: "Cesta ou situação inválida." };
   }
 
-  const moldResult = await db.from("basket_molds").select("metadata").eq("basket_id", basketId).maybeSingle();
+  const [moldResult, templateResult] = await Promise.all([
+    db.from("basket_molds").select("metadata").eq("basket_id", basketId).maybeSingle(),
+    db.from("basket_templates").select("id,name,is_active,category_id").eq("id", basketId).maybeSingle(),
+  ]);
   if (moldResult.error) throw moldResult.error;
-  const isDraft = moldResult.data?.metadata?.site_admin_basket_grid_draft === true;
+  if (templateResult.error) throw templateResult.error;
+  if (!templateResult.data) return { status: 404, error: "basket_not_found", message: "Cesta não encontrada." };
+  if (!moldResult.data) {
+    return { status: 409, error: "basket_without_composition", message: "Esta cesta não tem composição na grade. Ela não pode ser ativada por aqui." };
+  }
+
+  if (input.is_active === false) {
+    if (templateResult.data.is_active !== true) return { basket: templateResult.data };
+    const others = await db.from("basket_templates")
+      .select("id")
+      .eq("category_id", templateResult.data.category_id)
+      .eq("is_active", true);
+    if (others.error) throw others.error;
+    if ((others.data || []).filter((row: any) => String(row.id) !== basketId).length === 0) {
+      return { status: 409, error: "last_active_basket", message: "Esta é a única cesta ativa. Ative outra antes de tirar esta da loja." };
+    }
+    // Continua na grade como rascunho: a composição é preservada para reativar depois.
+    await setBasketGridDraftFlag(basketId, moldResult.data.metadata);
+  }
 
   const result = await db.from("basket_templates")
     .update({ is_active: input.is_active })
@@ -1769,12 +1947,16 @@ async function basketSetActive(input: any) {
   if (result.error) throw result.error;
   if (!result.data) return { status: 404, error: "basket_not_found", message: "Cesta não encontrada." };
 
-  if (input.is_active && isDraft) {
+  // Ativar sempre valida a composição gravando a grade: uma cesta sem nenhum produto com
+  // quantidade não pode entrar na loja (e travaria as próximas gravações da grade).
+  if (input.is_active && templateResult.data.is_active !== true) {
     try {
+      if (moldResult.data.metadata?.site_admin_basket_grid_draft !== true) await setBasketGridDraftFlag(basketId, moldResult.data.metadata);
       const grid = await basketGridList();
       const saved = await basketGridSave({
         types: (grid.types || []).map((type: any) => ({
           id: type.id,
+          session_id: type.session_id,
           title: type.title,
           options: (type.options || []).map((option: any) => ({
             product_id: option.product_id,
@@ -1787,7 +1969,7 @@ async function basketSetActive(input: any) {
           basket.id,
           basket.default_price_cents,
         ])),
-      });
+      }, { operator: context.operator, source: "basket_activated" });
       if (saved?.error) throw new Error(saved.message || "Não foi possível validar a composição da cesta.");
     } catch (error) {
       const rollback = await db.from("basket_templates").update({ is_active: false }).eq("id", basketId);
@@ -1797,6 +1979,150 @@ async function basketSetActive(input: any) {
   }
 
   return { basket: result.data };
+}
+
+// Gestão das cestas: nome, descrição, foto e ordem na loja, separados da composição.
+async function basketManageList() {
+  const categoryId = await basketCompleteCategoryId();
+  if (!categoryId) return { baskets: [] };
+  const templates = await db.from("basket_templates")
+    .select("id,name,description,image_url,sort_order,is_active")
+    .eq("category_id", categoryId)
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+  if (templates.error) throw templates.error;
+  const ids = (templates.data || []).map((row: any) => String(row.id));
+  const molds = ids.length
+    ? await db.from("basket_molds").select("basket_id,metadata").in("basket_id", ids)
+    : { data: [], error: null };
+  if (molds.error) throw molds.error;
+  const moldByBasket = new Map((molds.data || []).map((row: any) => [String(row.basket_id), row]));
+  return {
+    baskets: (templates.data || []).map((row: any) => {
+      const mold: any = moldByBasket.get(String(row.id));
+      return {
+        id: String(row.id),
+        name: String(row.name || ""),
+        description: String(row.description || ""),
+        image_url: String(row.image_url || ""),
+        sort_order: Number(row.sort_order || 0),
+        is_active: row.is_active === true,
+        has_composition: !!mold,
+        in_grid: !!mold && (row.is_active === true || mold.metadata?.site_admin_basket_grid_draft === true),
+      };
+    }),
+  };
+}
+
+async function basketMetaSave(input: any) {
+  const basketId = uuid(input.basket_id);
+  const rawName = String(input.name ?? "").trim();
+  const name = clean(rawName, 120);
+  const description = String(input.description ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1000);
+  if (!basketId) return { status: 400, error: "invalid_basket_id", message: "Cesta inválida." };
+  if (name.length < 2 || rawName.length > 120) return { status: 400, error: "invalid_basket_name", message: "Informe um nome de 2 a 120 caracteres." };
+  const categoryId = await basketCompleteCategoryId();
+  const current = await db.from("basket_templates").select("id,image_url,category_id").eq("id", basketId).maybeSingle();
+  if (current.error) throw current.error;
+  if (!current.data || String(current.data.category_id) !== categoryId) return { status: 404, error: "basket_not_found", message: "Cesta não encontrada." };
+  const names = await db.from("basket_templates").select("id,name").eq("category_id", categoryId);
+  if (names.error) throw names.error;
+  if ((names.data || []).some((row: any) => String(row.id) !== basketId
+    && String(row.name || "").trim().toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+    return { status: 409, error: "basket_name_exists", message: "Já existe uma cesta com esse nome." };
+  }
+
+  const payload: Record<string, unknown> = { name, description: description || null };
+  let uploadedImagePath: string | null = null;
+  if (input.image_upload !== undefined && input.image_upload !== null) {
+    const decodedImage = decodeProductImageUpload(input.image_upload);
+    if ("status" in decodedImage) return decodedImage;
+    const fileExtension = decodedImage.contentType === "image/webp" ? "webp" : "jpg";
+    uploadedImagePath = "admin-baskets/" + crypto.randomUUID() + "." + fileExtension;
+    const storage = db.storage.from("product-images");
+    const upload = await storage.upload(
+      uploadedImagePath,
+      new Blob([decodedImage.bytes], { type: decodedImage.contentType }),
+      { contentType: decodedImage.contentType, cacheControl: "31536000", upsert: false },
+    );
+    if (upload.error) throw upload.error;
+    payload.image_url = storage.getPublicUrl(uploadedImagePath).data.publicUrl;
+  }
+  const result = await db.from("basket_templates").update(payload).eq("id", basketId)
+    .select("id,name,description,image_url,sort_order,is_active").maybeSingle();
+  if (result.error) {
+    if (uploadedImagePath) await db.storage.from("product-images").remove([uploadedImagePath]);
+    throw result.error;
+  }
+  return { basket: result.data };
+}
+
+async function basketReorder(input: any) {
+  const ids = Array.isArray(input.basket_ids) ? input.basket_ids.map((value: unknown) => uuid(value)) : null;
+  if (!ids?.length || ids.some((id: string | null) => !id) || new Set(ids).size !== ids.length) {
+    return { status: 400, error: "invalid_basket_order", message: "Ordem de cestas inválida." };
+  }
+  const categoryId = await basketCompleteCategoryId();
+  const current = await db.from("basket_templates").select("id").eq("category_id", categoryId);
+  if (current.error) throw current.error;
+  const known = new Set((current.data || []).map((row: any) => String(row.id).toLowerCase()));
+  if (ids.length !== known.size || ids.some((id: string) => !known.has(String(id).toLowerCase()))) {
+    return { status: 409, error: "basket_order_stale", message: "A lista de cestas mudou. Atualize e tente novamente." };
+  }
+  for (const [index, id] of ids.entries()) {
+    const result = await db.from("basket_templates").update({ sort_order: index }).eq("id", id);
+    if (result.error) throw result.error;
+  }
+  return basketManageList();
+}
+
+async function basketGridInclude(input: any) {
+  const basketId = uuid(input.basket_id);
+  if (!basketId) return { status: 400, error: "invalid_basket_id", message: "Cesta inválida." };
+  const mold = await db.from("basket_molds").select("metadata").eq("basket_id", basketId).maybeSingle();
+  if (mold.error) throw mold.error;
+  if (!mold.data) return { status: 409, error: "basket_without_composition", message: "Esta cesta não tem composição para trazer à grade." };
+  await setBasketGridDraftFlag(basketId, mold.data.metadata);
+  return basketManageList();
+}
+
+// Alertas para o menu: produtos da composição padrão das cestas ativas que a loja não
+// consegue vender agora ou que vencem nos próximos 7 dias.
+const BASKET_ALERT_EXPIRING_DAYS = 7;
+
+async function basketAlerts() {
+  const grid = await basketGridList();
+  const today = todayInCuiaba();
+  const limitDate = new Date(today + "T12:00:00Z");
+  limitDate.setUTCDate(limitDate.getUTCDate() + BASKET_ALERT_EXPIRING_DAYS);
+  const limit = limitDate.toISOString().slice(0, 10);
+  const baskets = (grid.baskets || []).filter((basket: any) => basket.is_active === true).map((basket: any) => {
+    const unavailable: any[] = [];
+    const expiring: any[] = [];
+    for (const type of grid.types || []) {
+      for (const option of type.options || []) {
+        const quantity = Number(option.quantities?.[basket.id] || 0);
+        if (!(quantity > 0)) continue;
+        const product = option.product || {};
+        const reason = String(product.basket_stock_reason || "");
+        const name = String(product.name || "Produto");
+        if (product.is_active === false || (reason && reason !== "available")) {
+          unavailable.push({ name, reason: reason || "inactive", session: type.title });
+          continue;
+        }
+        const validity = String(product.validity_date || "").slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(validity) && validity >= today && validity <= limit) {
+          expiring.push({ name, validity, session: type.title });
+        }
+      }
+    }
+    return { id: basket.id, name: basket.name, unavailable, expiring };
+  }).filter((basket: any) => basket.unavailable.length || basket.expiring.length);
+  return {
+    unavailable_count: baskets.reduce((sum: number, basket: any) => sum + basket.unavailable.length, 0),
+    expiring_count: baskets.reduce((sum: number, basket: any) => sum + basket.expiring.length, 0),
+    baskets,
+  };
 }
 
 async function basketSave(input: any) {
@@ -5458,6 +5784,14 @@ async function beginBlingOauth() {
   };
 }
 
+function adminOperatorName(access: any) {
+  const name = clean(access?.name, 80);
+  if (name) return name;
+  const email = clean(access?.email, 120);
+  if (email) return email;
+  return access?.kind === "user" ? "Administrador" : "Admin (código de acesso)";
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (!["GET", "POST"].includes(req.method)) return json(req, { ok: false, error: "method_not_allowed" }, 405);
@@ -5551,7 +5885,14 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "product_set_active") result = await productSetActive(input);
     else if (req.method === "POST" && action === "product_set_most_sold") result = await productSetMostSold(input);
     else if (req.method === "POST" && action === "basket_save") result = await basketSave(input);
-    else if (req.method === "POST" && action === "basket_grid_save") result = await basketGridSave(input);
+    else if (req.method === "POST" && action === "basket_grid_save") result = await basketGridSave(input, { operator: adminOperatorName(adminAccess), source: "editor" });
+    else if (req.method === "GET" && action === "basket_grid_history") result = await basketGridHistoryList();
+    else if (req.method === "GET" && action === "basket_grid_history_get") result = await basketGridHistoryGet(input);
+    else if (req.method === "GET" && action === "basket_alerts") result = await basketAlerts();
+    else if (req.method === "GET" && action === "basket_manage_list") result = await basketManageList();
+    else if (req.method === "POST" && action === "basket_meta_save") result = await basketMetaSave(input);
+    else if (req.method === "POST" && action === "basket_reorder") result = await basketReorder(input);
+    else if (req.method === "POST" && action === "basket_grid_include") result = await basketGridInclude(input);
     else if (req.method === "POST" && action === "basket_grid_create") result = await basketGridCreate(input);
     else if (req.method === "POST" && action === "extra_sections_list") result = await extraSectionsList();
     else if (req.method === "POST" && action === "builder_categories_admin_list") result = await builderCategoriesAdminList();
@@ -5559,7 +5900,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "extra_section_save") result = await extraSectionSave(input);
     else if (req.method === "POST" && action === "extra_section_delete") result = await extraSectionDelete(input);
     else if (req.method === "POST" && action === "extra_sections_reorder") result = await extraSectionsReorder(input);
-    else if (req.method === "POST" && action === "basket_set_active") result = await basketSetActive(input);
+    else if (req.method === "POST" && action === "basket_set_active") result = await basketSetActive(input, { operator: adminOperatorName(adminAccess) });
     else if (req.method === "GET" && action === "orders_list") result = await ordersList(input);
     else if (req.method === "GET" && action === "order_detail") result = await orderDetail(input);
     else if (req.method === "GET" && action === "order_separation") result = await orderSeparation(input);
