@@ -132,9 +132,14 @@ test("botão do WhatsApp só aparece depois de 3 falhas seguidas", () => {
   assert.match(src, /if \(!conflictNames\.length\) orderFailureCount \+= 1;/);
 });
 
-test("pedido recusado grava só o código do motivo, sem atrapalhar a resposta", () => {
+test("pedido recusado grava só o código do motivo e um código irreversível do cliente (HMAC com chave secreta), sem atrapalhar a resposta", () => {
   assert.match(edge, /from\("storefront_order_rejections_v1"\)\.insert\(\{error_code:/);
-  assert.doesNotMatch(edge, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*(phone|name|address)/i);
+  // nunca nome, endereço ou telefone: o único campo ligado ao cliente é o código HMAC
+  assert.doesNotMatch(edge, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*(name|address|whatsapp)/i);
+  assert.doesNotMatch(edge, /storefront_order_rejections_v1"\)\.insert\(\{[^}]*phone(?!_hash)/i);
+  assert.match(edge, /phone_hash:rejectionCode/);
+  assert.match(edge, /name:"HMAC",hash:"SHA-256"/);
+  assert.match(edge, /REJECTION_HASH_KEY/);
 });
 
 test("checkout busca o cadastro sozinho quando o telefone está completo", () => {

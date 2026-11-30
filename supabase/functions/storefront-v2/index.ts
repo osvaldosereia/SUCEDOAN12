@@ -1345,30 +1345,47 @@ async function stockConflictDetailsFromError(error:any,rawItems:any[]){
   }];
 }
 
+// Código curto e irreversível do cliente (HMAC com chave secreta do servidor), só para contar clientes diferentes no alerta.
+// Sem a chave configurada devolve null e cada recusa conta como uma pessoa.
+async function rejectionPersonCode(phoneValue:string):Promise<string|null>{
+  try{
+    const secret=Deno.env.get("REJECTION_HASH_KEY")||"";
+    if(!secret)return null;
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(String(phoneValue)));
+    return Array.from(new Uint8Array(signature)).slice(0,8).map(b=>b.toString(16).padStart(2,"0")).join("");
+  }catch(_){return null}
+}
+
 async function submit(req:Request,p:any){
   const pay=txt(p?.payment_method,80),rawPhone=txt(p?.whatsapp_phone,40),ph=phone(rawPhone),requestedItems=Array.isArray(p?.items)?p.items:[],whatsappOriginRaw=txt(p?.whatsapp_origin,4),whatsappOrigin=['0975','1018'].includes(whatsappOriginRaw)?whatsappOriginRaw:'';
   if(!ph)return {error:"invalid_whatsapp_phone",status:400};
+  // Registro das recusas para o alerta do dono. Guarda só um código do cliente com chave secreta do servidor (HMAC), nunca o telefone. Nunca atrapalha a resposta.
+  const rejectionCode=ph?await rejectionPersonCode(ph):null;
+  const logRejection=async(code:string)=>{try{await db.from("storefront_order_rejections_v1").insert({error_code:String(code).slice(0,80),phone_hash:rejectionCode})}catch(_){/* o registro nunca pode atrapalhar a resposta ao cliente */}};
   if(!requestedItems.length)return {error:"empty_cart",status:400};
-  if(requestedItems.length>80)return {error:"too_many_items",status:400};
-  if(requestedItems.some((item:any)=>!["product","basket_mold"].includes(String(item?.type||"product"))))return {error:"invalid_item_type",status:400};
+  if(requestedItems.length>80){await logRejection("too_many_items");return {error:"too_many_items",status:400}}
+  if(requestedItems.some((item:any)=>!["product","basket_mold"].includes(String(item?.type||"product")))){await logRejection("invalid_item_type");return {error:"invalid_item_type",status:400}}
   const expectedTotal=p?.expected_total_cents;
-  if(expectedTotal===undefined)return {error:"checkout_confirmation_required",status:409};
+  if(expectedTotal===undefined){await logRejection("checkout_confirmation_required");return {error:"checkout_confirmation_required",status:409}}
   if(!Number.isSafeInteger(expectedTotal)||expectedTotal<0||expectedTotal>MAXIMUM_ORDER_CENTS){
     return {error:"checkout_confirmation_invalid",status:400};
   }
   if(requestedItems.some((item:any)=>!Number.isInteger(item?.qty)||item.qty<1||item.qty>30)){
     return {error:"invalid_quantity",status:400};
   }
-  if(requestedItems.some((item:any)=>!uid(item?.id)))return {error:"invalid_item_id",status:400};
+  if(requestedItems.some((item:any)=>!uid(item?.id))){await logRejection("invalid_item_id");return {error:"invalid_item_id",status:400}}
   const deliveryDate=txt(p?.delivery_date,10),del=selectedDelivery(deliveryDate);
-  if(!del)return {error:"delivery_date_unavailable",status:409};
-  if(!pay)return {error:"invalid_payment",status:400};
+  if(!del){await logRejection("delivery_date_unavailable");return {error:"delivery_date_unavailable",status:409}}
+  if(!pay){await logRejection("invalid_payment");return {error:"invalid_payment",status:400}}
   const stock=await reconcileOrderItemsForStock(requestedItems);
   const items=stock.items;
   const stockAdjustment=stock.stock_adjustment;
   const adjustedItems=[...stock.adjusted_items];
   const productConflicts=adjustedItems.filter((item:StockAdjustment)=>item.kind==="product");
+  if(productConflicts.length){await logRejection("stock_conflict")}
   if(productConflicts.length)return {error:"stock_conflict",status:409,stock_adjustment:true,adjusted_items:adjustedItems,stock_conflict_items:productConflicts,minimum_order_cents:MINIMUM_ORDER_CENTS};
+  if(!items.length){await logRejection("all_items_unavailable")}
   if(!items.length)return {error:"all_items_unavailable",status:409,stock_adjustment:true,adjusted_items:adjustedItems,stock_conflict_items:adjustedItems,minimum_order_cents:MINIMUM_ORDER_CENTS};
   async function allowOrderAttempt(rateKey:string,limit:number,scope:string){
     try{
@@ -1381,10 +1398,10 @@ async function submit(req:Request,p:any){
     }
   }
   const ik=await sha(ip(req)||"unknown");
-  if(!(await allowOrderAttempt("vitrine-direct:v2:ip:"+ik,30,"ip")))return {error:"rate_limited",status:429,retry_after_seconds:60};
+  if(!(await allowOrderAttempt("vitrine-direct:v2:ip:"+ik,30,"ip"))){await logRejection("rate_limited");return {error:"rate_limited",status:429,retry_after_seconds:60}}
   if(ph){
     const pk=await sha(ph);
-    if(!(await allowOrderAttempt("vitrine-direct:v2:phone:"+pk,10,"phone")))return {error:"rate_limited",status:429,retry_after_seconds:60};
+    if(!(await allowOrderAttempt("vitrine-direct:v2:phone:"+pk,10,"phone"))){await logRejection("rate_limited");return {error:"rate_limited",status:429,retry_after_seconds:60}}
   }
   // Resolve the customer from the server-side phone match, then use only an active address owned by that customer.
   let customer:any=null;
@@ -1400,13 +1417,13 @@ async function submit(req:Request,p:any){
       const selected=await db.from("customer_addresses")
         .select("id,label,street,number,complement,neighborhood,city,state,postal_code,reference,is_default")
         .eq("id",addressId).eq("customer_id",customer.id).eq("is_active",true).maybeSingle();
-      if(selected.error)return {error:"delivery_address_unavailable",status:503};
-      if(!selected.data)return {error:"delivery_address_invalid",status:409};
+      if(selected.error){await logRejection("delivery_address_unavailable");return {error:"delivery_address_unavailable",status:503}}
+      if(!selected.data){await logRejection("delivery_address_invalid");return {error:"delivery_address_invalid",status:409}}
       canonicalAddress=selected.data;
     }else{
       canonicalAddress=customer.address||null;
     }
-    if(!canonicalAddress)return {error:"delivery_address_required",status:409};
+    if(!canonicalAddress){await logRejection("delivery_address_required");return {error:"delivery_address_required",status:409}}
   }
   const sourceAddress=canonicalAddress||submittedAddress;
   const recipientAddress={
@@ -1446,7 +1463,7 @@ async function submit(req:Request,p:any){
         ...(Number.isSafeInteger(actualTotal)&&actualTotal>=0&&actualTotal<=MAXIMUM_ORDER_CENTS?{actual_total_cents:actualTotal}:{})};
     }
     console.error("storefront_order_rejected",{error_code:e||"order_failed"});
-    try{await db.from("storefront_order_rejections_v1").insert({error_code:(e||"order_failed").slice(0,80)})}catch(_){/* o registro nunca pode atrapalhar a resposta ao cliente */}
+    await logRejection(e||"order_failed");
     const stockConflictItems=STOCK_CONFLICT_CODES.has(e)?await stockConflictDetailsFromError(created.error,items):[];
     return {error:e||"order_failed",status:ORDER_CONFLICT_CODES.has(e)?409:400,minimum_order_cents:MINIMUM_ORDER_CENTS,stock_adjustment:stockAdjustment,adjusted_items:adjustedItems,stock_conflict_items:stockConflictItems.length?stockConflictItems:adjustedItems}
   }
