@@ -115,7 +115,7 @@
       .reduce((sum, item) => sum + optionsOf(item).reduce((total, option) => total + option.quantity, 0), 0);
   }
 
-  function create({ state, $, esc, money, toast, basket, basketImage, request, rerender }) {
+  function create({ state, $, esc, money, toast, basket, basketImage, request, rerender, extras }) {
     const signed = (cents) => (cents < 0 ? "− " : "+ ") + money(Math.abs(cents));
     const dialog = { type: "", positionId: "", productId: "", opener: null };
 
@@ -160,6 +160,94 @@
     // Na janela de troca só aparecem outras marcas do mesmo produto.
     function swapChoices(data, item) {
       return alternativesOf(item).filter((option) => roleOf(data, item.position_id, option.product_id) === "troca");
+    }
+
+    // Produtos Extras: andares (Higiene, Bebê…) e seções (Shampoo, Fraldas…), só com produtos
+    // de fora da cesta. A lista vem do servidor (extra_shelves); sem ela, fica a vitrine antiga.
+    let shelfCache = null;
+    const activeShelf = new Map();
+
+    function shelvesInfo() {
+      if (typeof request !== "function" || !extras || typeof extras.setExtraQuantity !== "function") return null;
+      if (shelfCache && !(shelfCache.status === "error" && Date.now() - shelfCache.at > 30000)) return shelfCache.status === "ok" ? shelfCache.info : null;
+      shelfCache = { status: "loading" };
+      Promise.resolve()
+        .then(() => request("extra_shelves", {}))
+        .then((info) => {
+          const floors = Array.isArray(info && info.floors) ? info.floors : [];
+          const products = info && info.products && typeof info.products === "object" ? info.products : {};
+          const offers = Array.isArray(info && info.offers) ? info.offers : [];
+          shelfCache = floors.length || offers.length
+            ? { status: "ok", info: { floors, offers, products } }
+            : { status: "error", at: Date.now() };
+        })
+        .catch(() => { shelfCache = { status: "error", at: Date.now() }; })
+        .then(() => { if (activeData() && typeof rerender === "function") rerender(); });
+      return null;
+    }
+
+    function extraQuantity(data, productId) {
+      const selected = data && data.extraSelections instanceof Map ? data.extraSelections.get(String(productId)) : null;
+      return selected ? toInt(selected.quantity) : 0;
+    }
+
+    function extraCardMarkup(data, product, trackKey) {
+      const id = esc(product.id);
+      const name = esc(product.name || "Produto");
+      const quantity = extraQuantity(data, product.id);
+      const stock = toInt(product.stock_quantity);
+      const regular = Number(product.regular_price_cents || 0);
+      const price = Number(product.price_cents || 0);
+      const off = product.is_offer && regular > price ? Math.round((1 - price / regular) * 100) : 0;
+      const where = ' data-bv-aisle="' + esc(trackKey) + '" data-bv-pos="" data-bv-product="' + id + '"';
+      const control = quantity > 0
+        ? '<div class="bv-extra-stepper" role="group" aria-label="Quantidade de ' + name + '">' +
+          '<button type="button" data-bv-action="extra-dec"' + where + ' aria-label="Diminuir ' + name + '">−</button>' +
+          '<span aria-live="polite">' + quantity + "</span>" +
+          '<button type="button" data-bv-action="extra-inc"' + where + ' aria-label="Aumentar ' + name + '"' + (quantity >= stock ? " disabled" : "") + ">+</button></div>"
+        : '<button type="button" class="bv-leve-add" data-bv-action="extra-add"' + where + ' aria-label="Colocar ' + name + ' na cesta">＋ Colocar na cesta</button>';
+      return '<article class="bv-leve-card' + (quantity > 0 ? " is-in-basket" : "") + '">' +
+        (product.is_offer ? '<span class="bv-leve-offer">Oferta' + (off >= 1 ? " −" + off + "%" : "") + "</span>" : "") + photo(product.image_url, "") +
+        '<h5 class="bv-name">' + name + '</h5><p class="bv-price"><b>' + money(price) + "</b> cada</p>" + control + "</article>";
+    }
+
+    function carouselMarkup(data, products, trackKey) {
+      const first = wide() ? 3 : 2;
+      const rest = Math.max(0, products.length - first);
+      const nav = rest > 0
+        ? '<div class="bv-leve-nav">' +
+          '<button type="button" class="bv-leve-arrow" data-bv-action="leve-prev" data-bv-aisle="' + esc(trackKey) + '" aria-label="Ver os produtos anteriores" disabled>←</button>' +
+          '<span class="bv-leve-more" aria-live="polite">' + leveMoreText(rest) + "</span>" +
+          '<button type="button" class="bv-leve-arrow" data-bv-action="leve-next" data-bv-aisle="' + esc(trackKey) + '" aria-label="Ver mais produtos">→</button></div>'
+        : "";
+      return '<div class="bv-leve-track" data-bv-leve-track="' + esc(trackKey) + '">' +
+        products.map((product) => extraCardMarkup(data, product, trackKey)).join("") + "</div>" + nav;
+    }
+
+    function extrasMarkup(data) {
+      const info = data && data.detailLoaded ? shelvesInfo() : null;
+      state.extraShelvesReady = Boolean(info);
+      if (!info) return "";
+      const pick = (ids) => (Array.isArray(ids) ? ids : []).map((id) => info.products[String(id)]).filter((product) => product && toInt(product.stock_quantity) > 0);
+      const offers = pick(info.offers);
+      let html = "";
+      if (offers.length) {
+        html += '<div class="bv-leve bv-shelf bv-shelf-offers"><h4 class="bv-leve-title">Ofertas do dia</h4>' + carouselMarkup(data, offers, "x-ofertas") + "</div>";
+      }
+      info.floors.forEach((floor) => {
+        const shelves = (floor.shelves || []).filter((shelf) => pick(shelf.product_ids).length);
+        if (!shelves.length) return;
+        const activeKey = shelves.some((shelf) => shelf.key === activeShelf.get(floor.key)) ? activeShelf.get(floor.key) : shelves[0].key;
+        const active = shelves.find((shelf) => shelf.key === activeKey);
+        const tabs = shelves.length > 1
+          ? '<div class="bv-shelf-tabs" role="group" aria-label="Seções de ' + esc(floor.title) + '">' + shelves.map((shelf) =>
+            '<button type="button" data-bv-action="extra-shelf" data-bv-aisle="' + esc(floor.key) + '" data-bv-pos="" data-bv-product="' + esc(shelf.key) + '" aria-pressed="' + (shelf.key === activeKey ? "true" : "false") + '">' + esc(shelf.title) + "</button>").join("") + "</div>"
+          : "";
+        html += '<div class="bv-leve bv-shelf" data-bv-floor="' + esc(floor.key) + '"><h4 class="bv-leve-title">' + esc(floor.title) + "</h4>" + tabs +
+          carouselMarkup(data, pick(active.product_ids), "x-" + floor.key) + "</div>";
+      });
+      if (!html) return "";
+      return '<section class="bv-aisle bv-extras" aria-label="Produtos Extras"><h3 class="bv-aisle-title">Produtos Extras</h3>' + html + "</section>";
     }
 
     function wide() {
@@ -527,6 +615,30 @@
         if (item) { item._optionsError = false; renderDialog(); await basket.ensureAllOptions(positionId); renderDialog(); }
         return;
       }
+      if (action === "extra-shelf") {
+        const floorKey = button.dataset.bvAisle || "";
+        activeShelf.set(floorKey, productId);
+        leveScroll.delete(aisleKeyOf(data) + ":x-" + floorKey);
+        if (typeof rerender === "function") rerender();
+        const again = document.querySelector('[data-bv-action="extra-shelf"][data-bv-aisle="' + floorKey + '"][data-bv-product="' + productId + '"]');
+        if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
+        return;
+      }
+      if (action === "extra-add" || action === "extra-inc" || action === "extra-dec") {
+        const info = shelvesInfo();
+        const product = info && info.products[String(productId)];
+        if (!product || !extras) return;
+        const current = extraQuantity(data, productId);
+        const next = action === "extra-dec" ? current - 1 : current + 1;
+        if (next > toInt(product.stock_quantity)) { toast("Não há estoque suficiente desse produto agora."); return; }
+        extras.setExtraQuantity(product, next);
+        if (typeof rerender === "function") rerender();
+        const trackKey = button.dataset.bvAisle || "";
+        const target = document.querySelector('[data-bv-action="' + (next > 0 ? (action === "extra-dec" ? "extra-dec" : "extra-inc") : "extra-add") + '"][data-bv-aisle="' + trackKey + '"][data-bv-product="' + productId + '"]');
+        if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+        if (action === "extra-add") toast("Colocado na cesta.");
+        return;
+      }
       if (action === "leve-prev" || action === "leve-next") {
         const track = button.closest(".bv-leve") && button.closest(".bv-leve").querySelector("[data-bv-leve-track]");
         if (track) track.scrollBy({ left: (action === "leve-next" ? 1 : -1) * Math.max(1, track.clientWidth), behavior: "smooth" });
@@ -616,6 +728,7 @@
 
     return {
       productListMarkup,
+      extrasMarkup,
       updateFooter,
       refreshDialog: renderDialog,
       closeDialog,

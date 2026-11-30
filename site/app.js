@@ -650,7 +650,8 @@
       ? '<p class="helper stock-note">Produtos configurados indisponíveis foram retirados da composição e o valor da cesta foi ajustado.</p>'
       : "";
     $("detail-content").innerHTML = note + manualReplacementNote + rows +
-      '<div data-home-extra-review-mount>' + homeSelectionReviewMarkup(data) + "</div>" + extraCategoriesMarkup(data);
+      '<div data-home-extra-review-mount>' + homeSelectionReviewMarkup(data) + "</div>" +
+      (basketView && typeof basketView.extrasMarkup === "function" ? basketView.extrasMarkup(data) : "") + extraCategoriesMarkup(data);
     $("order-button").disabled = !data.orderable || data.changing === true;
     $("detail-content").querySelectorAll("[data-retry-position]").forEach((button) => button.addEventListener("click", () => retryItemOptions(button.dataset.retryPosition)));
     $("detail-content").querySelectorAll("[data-extra-category]").forEach((button) => button.addEventListener("click", () => toggleExtraCategory(button.dataset.extraCategory)));
@@ -780,7 +781,7 @@
   });
   basketView = window.DonaStorefrontBasketView
     ? window.DonaStorefrontBasketView.create({
-      state, $, esc, money, toast, basket, request,
+      state, $, esc, money, toast, basket, request, extras,
       basketImage: (key) => imageForBasket(null, key),
       rerender: () => { if (!$("detail-sheet").hidden) renderDetailPreservingScroll(); }
     })

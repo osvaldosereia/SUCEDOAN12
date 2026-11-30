@@ -218,3 +218,35 @@ test("a janela de troca mostra só outras marcas do mesmo produto", async () => 
   item._alternatives.push({ product_id: "uniao", name: "Açúcar União", stock_quantity: 4 });
   assert.match(view.productListMarkup(data), /data-bv-action="options" data-bv-pos="acucar"/);
 });
+
+test("Produtos Extras: andares com seções, ofertas no topo e quantidade do carrinho", async () => {
+  const window = {};
+  const document = { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } };
+  const source = readFileSync(new URL("./basket-view.js", import.meta.url), "utf8");
+  runInNewContext(source, { window, document, Map, Set, Number, String, Math, Array, Object, Promise, Date, Element: class {} });
+  const data = basketData();
+  data.detailLoaded = true;
+  data.extraSelections = new Map([["fralda", { id: "fralda", quantity: 2 }]]);
+  const state = { activeKey: "grande", baskets: new Map([["grande", data]]) };
+  const product = (id, extra = {}) => ({ id, name: id, price_cents: 1000, stock_quantity: 5, ...extra });
+  const info = {
+    offers: ["oferta"],
+    floors: [
+      { key: "bebe", title: "Bebê", shelves: [{ key: "fraldas", title: "Fraldas", product_ids: ["fralda"] }, { key: "banho", title: "Banho", product_ids: ["sabonete"] }] },
+      { key: "pets", title: "Pets", shelves: [{ key: "pets", title: "Cães e gatos", product_ids: ["racao", "sem-estoque"] }] }
+    ],
+    products: { oferta: product("oferta", { is_offer: true, regular_price_cents: 1250 }), fralda: product("fralda"), sabonete: product("sabonete"), racao: product("racao"), "sem-estoque": product("sem-estoque", { stock_quantity: 0 }) }
+  };
+  const semCarrinho = window.DonaStorefrontBasketView.create({ state, $: () => null, esc: String, money: (c) => "R$" + c, toast() {}, basket: {}, request: async () => info });
+  assert.equal(semCarrinho.extrasMarkup(data), "", "sem a função de carrinho dos extras, fica a vitrine antiga");
+  const view = window.DonaStorefrontBasketView.create({ state, $: () => null, esc: String, money: (c) => "R$" + c, toast() {}, basket: {},
+    request: async () => info, rerender() {}, extras: { setExtraQuantity() { return true; } } });
+  assert.equal(view.extrasMarkup(data), "");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const html = view.extrasMarkup(data);
+  assert.equal(state.extraShelvesReady, true);
+  assert.match(html, /Ofertas do dia[\s\S]*Oferta −20%[\s\S]*Bebê[\s\S]*aria-pressed="true">Fraldas<[\s\S]*Banho[\s\S]*Pets/);
+  assert.match(html, /data-bv-action="extra-dec"[^>]*data-bv-product="fralda"[\s\S]*<span aria-live="polite">2<\/span>/, "produto no carrinho mostra − 2 +");
+  assert.doesNotMatch(html, /sem-estoque/);
+  assert.doesNotMatch(html, /bv-shelf-tabs" role="group" aria-label="Seções de Pets"/, "andar com uma seção não mostra abas");
+});

@@ -309,6 +309,11 @@
     function extraCategoriesMarkup(data) {
       const categories = extraCategoriesFor(data);
       const search = productSearchStateFor("basket-extras", data);
+      // Com a vitrine nova de Produtos Extras (andares e seções), aqui fica só a busca.
+      if (state.extraShelvesReady === true) {
+        return '<section class="extras-section extras-search-only" aria-labelledby="extras-search-title"><h3 id="extras-search-title">Procurar outro produto</h3>' +
+          productSearchPanelMarkup("basket-extras", "Digite o nome do produto", "Ex.: fralda, desodorante, pilha", search, data) + "</section>";
+      }
       const activeSearch = normalizeProductSearchText(search.query).length >= 2;
       const searchPanel = productSearchPanelMarkup("basket-extras", "Buscar um produto extra", "Ex.: arroz, sabão ou óleo", search, data);
       const emptyMessage = data.extraCategoriesConfigured && !categories.length
@@ -1217,7 +1222,27 @@
       if (typeof state.updateSidebarCheckoutCount === "function") state.updateSidebarCheckoutCount();
     }
 
+    // Define a quantidade de um produto extra da cesta (vitrine de Produtos Extras).
+    function setExtraQuantity(product, quantity) {
+      const data = state.baskets.get(state.activeKey);
+      if (!data || !product || !product.id) return false;
+      if (!(data.extraSelections instanceof Map)) data.extraSelections = new Map();
+      const id = String(product.id);
+      const stock = Math.max(0, Math.trunc(Number(product.stock_quantity || 0)));
+      const next = Math.max(0, Math.min(stock, Math.trunc(Number(quantity || 0))));
+      if (next === 0) data.extraSelections.delete(id);
+      else data.extraSelections.set(id, {
+        id, name: product.name || "Produto", image_url: product.image_url || "",
+        price_cents: Number(product.price_cents || 0), stock_quantity: stock, quantity: next
+      });
+      updateBasketExtraCards(id, next, stock);
+      $("detail-total").textContent = money(displayedTotalCents(data));
+      if (typeof state.updateSidebarCheckoutCount === "function") state.updateSidebarCheckoutCount();
+      return true;
+    }
+
     return {
+      setExtraQuantity,
       extraTotalCents,
       displayedTotalCents,
       extraCategoriesFor,
