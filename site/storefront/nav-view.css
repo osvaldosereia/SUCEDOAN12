@@ -1,0 +1,70 @@
+/* Menus legíveis e só a página atual em destaque. */
+
+/* Celular: menu de baixo com letra de 14 px, escrita normal, e a Sacola sem fundo fixo. */
+@media (max-width: 820px) {
+  :root { --mobile-app-nav-height: 78px; }
+  body .mobile-app-nav { min-height: var(--mobile-app-nav-height); }
+  body .mobile-app-nav .mobile-app-nav-link {
+    gap: 3px;
+    color: #5f544b;
+    font-size: .875rem;
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  body .mobile-app-nav .mobile-app-nav-link span:not(.mobile-app-nav-count) {
+    font-size: .875rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  body .mobile-app-nav .mobile-app-nav-link.is-active { background: #f6eee5; color: var(--brand, #7e3029); }
+  body .mobile-app-nav .mobile-app-nav-whatsapp { color: #17763f; }
+  body .mobile-app-nav .mobile-app-nav-checkout {
+    position: relative;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #5f544b;
+    transform: none;
+  }
+  body .mobile-app-nav .mobile-app-nav-checkout svg { width: 23px; height: 23px; }
+  body .mobile-app-nav .mobile-app-nav-count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--brand, #7e3029);
+    color: #fff;
+    font-size: .875rem;
+    font-weight: 800;
+    line-height: 22px;
+    text-align: center;
+  }
+}
+
+/* Computador: menu lateral mais largo, letra de 15 px; "Ofertas" só em destaque quando aberta. */
+@media (min-width: 821px) {
+  :root { --experiment-rail: 176px; }
+  body .experiment-sidebar .experiment-nav-link {
+    min-height: 46px;
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  body .experiment-sidebar .experiment-nav-link.experiment-nav-offers:not(.is-active) {
+    border-color: #eee6db;
+    background: #fffdfa;
+    color: #756d63;
+  }
+  body .experiment-sidebar .experiment-nav-link.experiment-nav-offers:not(.is-active) .experiment-icon,
+  body .experiment-sidebar .experiment-nav-link.experiment-nav-offers:not(.is-active) .experiment-icon svg { color: #756d63; }
+  body .experiment-sidebar .experiment-nav-link.experiment-nav-offers:not(.is-active):hover { background: #f6eee5; color: var(--brand, #7e3029); }
+  body .experiment-sidebar .experiment-whatsapp span,
+  body .experiment-sidebar .experiment-whatsapp small { font-size: .9rem; }
+}
