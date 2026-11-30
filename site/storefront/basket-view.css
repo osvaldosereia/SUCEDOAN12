@@ -365,3 +365,79 @@ body.basket-detail-open .toast {
 /* Entre o − e o + fica só o número, em todas as larguras (a palavra cortava em colunas estreitas). */
 .bv-card .bv-qty small { display: none; }
 .bv-card .bv-qty { font-size: 1.15rem; }
+
+/* "Leve também" de cada corredor (aprovado em 30/11/2026): uma linha aberta
+   (2 produtos no celular, 3 no computador), ofertas primeiro, e "Ver mais N produtos"
+   abrindo mais produtos ali mesmo, para baixo. */
+.bv-leve {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 20px;
+  background: #fdf3d8;
+}
+.bv-leve-title {
+  margin: 0 2px 10px;
+  color: #5b4206;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+.bv-leve-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.bv-leve-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(60, 30, 10, .08);
+}
+.bv-leve-card .bv-photo { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.bv-leve-card .bv-name { font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
+.bv-leve-card .bv-price { margin: 0 0 auto; font-size: 1rem; }
+.bv-leve-offer {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 14px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f2c35b;
+  color: #3a2604;
+  font-size: .875rem;
+  font-weight: 800;
+}
+.bv-leve-add,
+.bv-leve-more {
+  width: 100%;
+  min-height: 3rem;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.bv-leve-add {
+  padding: 6px 8px;
+  border: 0;
+  background: #2a6334;
+  color: #fff;
+}
+.bv-leve-more {
+  margin-top: 10px;
+  padding: 0 1rem;
+  border: 2px solid #c9a24a;
+  background: #fff;
+  color: #5b4206;
+}
+.bv-leve button:disabled { cursor: not-allowed; opacity: .6; }
+.bv-leve button:focus-visible { outline: 3px solid #1d5a85; outline-offset: 2px; }
+@media (min-width: 640px) {
+  .bv-leve-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+}

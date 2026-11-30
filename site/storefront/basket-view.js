@@ -115,9 +115,57 @@
       .reduce((sum, item) => sum + optionsOf(item).reduce((total, option) => total + option.quantity, 0), 0);
   }
 
-  function create({ state, $, esc, money, toast, basket, basketImage }) {
+  function create({ state, $, esc, money, toast, basket, basketImage, request, rerender }) {
     const signed = (cents) => (cents < 0 ? "− " : "+ ") + money(Math.abs(cents));
     const dialog = { type: "", positionId: "", productId: "", opener: null };
+
+    // Corredores e "Leve também" vêm do servidor (grade do Admin). Enquanto não chegam,
+    // ou se falharem, a página usa os grupos fixos de AISLES e não mostra o "Leve também".
+    const aisleCache = new Map();
+    const leveShown = new Map();
+    const LEVE_STEP = 12;
+
+    function aisleKeyOf(data) {
+      return data && data.basket && data.basket.id ? String(data.basket.id) + "@" + String(data.basket.composition_number || 1) : "";
+    }
+
+    function aisleInfo(data) {
+      const key = aisleKeyOf(data);
+      if (!key || typeof request !== "function") return null;
+      const cached = aisleCache.get(key);
+      if (cached && !(cached.status === "error" && Date.now() - cached.at > 30000)) return cached.status === "ok" ? cached.info : null;
+      aisleCache.set(key, { status: "loading" });
+      Promise.resolve()
+        .then(() => request("basket_aisles", { params: { basket_id: data.basket.id, composition_number: data.basket.composition_number || 1 } }))
+        .then((info) => {
+          aisleCache.set(key, { status: "ok", info: {
+            aisles: Array.isArray(info && info.aisles) ? info.aisles : [],
+            roles: info && info.position_roles && typeof info.position_roles === "object" ? info.position_roles : {},
+            leve: info && info.leve && typeof info.leve === "object" ? info.leve : {}
+          } });
+        })
+        .catch(() => { aisleCache.set(key, { status: "error", at: Date.now() }); })
+        .then(() => {
+          const current = activeData();
+          if (current && aisleKeyOf(current) === key && typeof rerender === "function") rerender();
+        });
+      return null;
+    }
+
+    function roleOf(data, positionId, productId) {
+      const info = aisleInfo(data);
+      const roles = info && info.roles[String(positionId)];
+      return (roles && roles[String(productId)]) || "troca";
+    }
+
+    // Na janela de troca só aparecem outras marcas do mesmo produto.
+    function swapChoices(data, item) {
+      return alternativesOf(item).filter((option) => roleOf(data, item.position_id, option.product_id) === "troca");
+    }
+
+    function wide() {
+      return typeof window.matchMedia === "function" && window.matchMedia("(min-width: 640px)").matches;
+    }
 
     function activeData() {
       return state.baskets.get(state.activeKey);
@@ -132,8 +180,11 @@
         '" loading="lazy" decoding="async" width="160" height="160"></div>';
     }
 
-    function canChooseOthers(item) {
-      return Math.max(Number(item.alternative_count || 0), alternativesOf(item).length) > 1;
+    function canChooseOthers(data, item) {
+      if (item._optionsLoaded) return swapChoices(data, item).length > 1;
+      const info = aisleInfo(data);
+      const notSwaps = Object.keys(info && info.roles[String(item.position_id)] || {}).length;
+      return Math.max(Number(item.alternative_count || 0), alternativesOf(item).length) - notSwaps > 1;
     }
 
     // As opções de uma posição nem sempre são marcas do mesmo produto
@@ -169,7 +220,7 @@
         '<span class="bv-qty" aria-live="polite">' + option.quantity + "<small>" + units(option.quantity) + "</small></span>" +
         '<button type="button" data-bv-action="inc" data-bv-pos="' + pos + '" data-bv-product="' + id + '" aria-label="Aumentar ' + name + '"' + (busy || (atStock ? " disabled" : "")) + ">+</button>" +
         '</div><button type="button" class="bv-remove" data-bv-action="remove" data-bv-pos="' + pos + '" data-bv-product="' + id + '" aria-label="Tirar ' + name + ' da cesta"' + busy + ">✕ Tirar</button></div>" +
-        (canChooseOthers(item)
+        (roleOf(data, item.position_id, option.product_id) === "troca" && canChooseOthers(data, item)
           ? '<button type="button" class="bv-options" data-bv-action="options" data-bv-pos="' + pos + '" data-bv-product="' + id + '"' + busy + ">" + esc(optionsLabel(item)) + "</button>"
           : "") +
         "</article>";
@@ -185,7 +236,7 @@
         (optional ? money(Number(base.price_cents || 0)) + " cada · não vem nesta cesta" : "Você tirou este produto") + "</p></div></div>" +
         '<button type="button" class="bv-restore" data-bv-action="' + (optional ? "add-optional" : "restore") + '" data-bv-pos="' + pos + '" data-bv-product="' + esc(base.product_id) + '"' + busy + ">" +
         (optional ? "＋ Colocar na cesta" : "↩ Colocar de volta na cesta") + "</button>" +
-        (optional && canChooseOthers(item)
+        (optional && canChooseOthers(data, item)
           ? '<button type="button" class="bv-options" data-bv-action="options" data-bv-pos="' + pos + '" data-bv-product=""' + busy + ">" + esc(optionsLabel(item)) + "</button>"
           : "") +
         "</article>";
@@ -205,18 +256,62 @@
       return Boolean(base && !baseOptions(base).length && !optionsOf(item).length && base.fallback && base.fallback.product_id);
     }
 
+    function leveMarkup(data, info, aisleKey) {
+      const inBasket = new Set();
+      data.items.forEach((item) => optionsOf(item).forEach((option) => inBasket.add(String(item.position_id) + ":" + option.product_id)));
+      const list = (info.leve[aisleKey] || []).filter((product) => product && toInt(product.stock_quantity) > 0 &&
+        itemOf(data, product.position_id) && !inBasket.has(String(product.position_id) + ":" + String(product.product_id)));
+      if (!list.length) return "";
+      const first = wide() ? 3 : 2;
+      const shown = Math.min(list.length, Math.max(first, leveShown.get(aisleKeyOf(data) + ":" + aisleKey) || 0));
+      const rest = list.length - shown;
+      const next = Math.min(LEVE_STEP, rest);
+      const busy = data.changing ? " disabled" : "";
+      const cards = list.slice(0, shown).map((product) => {
+        const name = esc(product.name || "Produto");
+        return '<article class="bv-leve-card">' + (product.is_offer ? '<span class="bv-leve-offer">Oferta</span>' : "") + photo(product.image_url, "") +
+          '<h5 class="bv-name">' + name + '</h5><p class="bv-price"><b>' + money(Number(product.price_cents || 0)) + "</b> cada</p>" +
+          '<button type="button" class="bv-leve-add" data-bv-action="leve-add" data-bv-aisle="' + esc(aisleKey) + '" data-bv-pos="' + esc(product.position_id) +
+          '" data-bv-product="' + esc(product.product_id) + '" aria-label="Colocar ' + name + ' na cesta"' + busy + ">＋ Colocar na cesta</button></article>";
+      }).join("");
+      const more = rest > 0
+        ? '<button type="button" class="bv-leve-more" data-bv-action="leve-more" data-bv-aisle="' + esc(aisleKey) + '" data-bv-pos="" data-bv-product="' + esc(aisleKey) + '">' +
+          "Ver mais " + next + " " + (next === 1 ? "produto" : "produtos") + "</button>"
+        : "";
+      return '<div class="bv-leve"><h4 class="bv-leve-title">Leve também</h4><div class="bv-leve-grid">' + cards + "</div>" + more + "</div>";
+    }
+
     function productListMarkup(data) {
-      const groups = new Map();
       const optional = data.items.filter((item) => isOptional(data, item));
-      data.items.filter((item) => !isOptional(data, item)).forEach((item) => {
-        const aisle = aisleOf(item.label);
-        if (!groups.has(aisle)) groups.set(aisle, []);
-        groups.get(aisle).push(item);
-      });
-      const order = AISLES.map(([name]) => name).concat(OTHER_AISLE);
-      const sections = order.filter((name) => groups.has(name)).map((name) => {
-        const cards = groups.get(name).map((item) => positionMarkup(data, item)).join("");
-        return cards ? '<section class="bv-aisle" aria-label="' + esc(name) + '"><h3 class="bv-aisle-title">' + esc(name) + '</h3><div class="bv-cards">' + cards + "</div></section>" : "";
+      const regular = data.items.filter((item) => !isOptional(data, item));
+      const info = aisleInfo(data);
+      let groups;
+      if (info && info.aisles.length) {
+        const byId = new Map(regular.map((item) => [String(item.position_id), item]));
+        const used = new Set();
+        groups = info.aisles.map((aisle) => {
+          const items = (Array.isArray(aisle.position_ids) ? aisle.position_ids : []).map((id) => byId.get(String(id))).filter(Boolean);
+          items.forEach((item) => used.add(String(item.position_id)));
+          return { key: String(aisle.key || ""), title: String(aisle.title || ""), items };
+        });
+        const rest = regular.filter((item) => !used.has(String(item.position_id)));
+        if (rest.length) groups.push({ key: "", title: OTHER_AISLE, items: rest });
+      } else {
+        const byName = new Map();
+        regular.forEach((item) => {
+          const name = aisleOf(item.label);
+          if (!byName.has(name)) byName.set(name, []);
+          byName.get(name).push(item);
+        });
+        groups = AISLES.map(([name]) => name).concat(OTHER_AISLE).filter((name) => byName.has(name))
+          .map((name) => ({ key: "", title: name, items: byName.get(name) }));
+      }
+      const sections = groups.map((group) => {
+        const cards = group.items.map((item) => positionMarkup(data, item)).join("");
+        const leve = info && group.key ? leveMarkup(data, info, group.key) : "";
+        if (!cards && !leve) return "";
+        return '<section class="bv-aisle" aria-label="' + esc(group.title) + '"><h3 class="bv-aisle-title">' + esc(group.title) + "</h3>" +
+          (cards ? '<div class="bv-cards">' + cards + "</div>" : "") + leve + "</section>";
       }).join("") + (optional.length
         ? '<section class="bv-aisle bv-extra" aria-label="Quer colocar mais alguma coisa?"><h3 class="bv-aisle-title">Quer colocar mais alguma coisa?</h3>' +
           '<div class="bv-cards">' +
@@ -272,8 +367,8 @@
           '</h4><p class="bv-in">✓ Na sua cesta: ' + option.quantity + "</p></div></div>";
       });
       const loading = !item._optionsLoaded && !item._optionsError;
-      const others = alternativesOf(item).filter((option) => !selectedIds.has(String(option.product_id)) && stockAvailable(option));
-      body += '<p class="bv-opt-label">Outras opções</p>';
+      const others = swapChoices(data, item).filter((option) => !selectedIds.has(String(option.product_id)) && stockAvailable(option));
+      body += '<p class="bv-opt-label">Outras marcas</p>';
       if (loading) body += '<p class="bv-status" role="status">Carregando as outras marcas…</p>';
       else if (item._optionsError) body += '<p class="bv-status" role="alert">Não foi possível carregar as outras marcas.</p><button type="button" class="bv-secondary" data-bv-action="retry-options" data-bv-pos="' + esc(item.position_id) + '">Tentar novamente</button>';
       else if (!others.length) body += '<p class="bv-status">No momento não há outras marcas disponíveis.</p>';
@@ -398,8 +493,26 @@
         if (item) { item._optionsError = false; renderDialog(); await basket.ensureAllOptions(positionId); renderDialog(); }
         return;
       }
+      if (action === "leve-more") {
+        const shownKey = aisleKeyOf(data) + ":" + (button.dataset.bvAisle || "");
+        leveShown.set(shownKey, Math.max(wide() ? 3 : 2, leveShown.get(shownKey) || 0) + LEVE_STEP);
+        if (typeof rerender === "function") rerender();
+        return;
+      }
       if (!item || data.changing) return;
       const options = optionsOf(item);
+      if (action === "leve-add") {
+        const info = aisleInfo(data);
+        const product = info && (info.leve[button.dataset.bvAisle || ""] || [])
+          .find((row) => String(row.product_id) === String(productId) && String(row.position_id) === String(positionId));
+        if (!product) return;
+        const existing = options.find((row) => row.product_id === String(productId));
+        if (await setQuantities(positionId, [{ product_id: String(product.product_id), quantity: (existing ? existing.quantity : 0) + 1, choice: product }],
+          "Não foi possível colocar esse produto agora. A cesta não mudou.")) {
+          toast("Colocado na cesta.");
+        }
+        return;
+      }
       const option = options.find((row) => row.product_id === String(productId));
       const base = baseOf(data, item);
       if (action === "options") { await openOptions(positionId, productId, button); return; }

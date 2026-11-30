@@ -378,6 +378,78 @@ async function moldPositionOptionsBatch(basketId:string,compositionNumber:number
   });
   return {ok:true,positions};
 }
+// Corredores da página da cesta: agrupam as posições e trazem os produtos "Leve também".
+// O papel de cada produto vem da grade do Admin (site_basket_product_type_options.metadata.site_role):
+// "troca" (outra marca do mesmo produto), "leve" (produto a mais) ou "oculto" (não aparece).
+async function basketAisles(basketId:string,compositionNumber:number){
+  const id=uid(basketId);
+  if(!id||!Number.isInteger(compositionNumber)||compositionNumber<1||compositionNumber>6)return {error:"invalid_basket",status:400};
+  const [ready,mq,bq]=await Promise.all([
+    db.rpc("basket_mold_cutover_ready_v1",{p_basket_id:id}),
+    db.from("basket_molds").select("id,public_composition_count").eq("basket_id",id).maybeSingle(),
+    db.from("basket_templates").select("id,is_active").eq("id",id).maybeSingle()
+  ]);
+  if(ready.error)throw ready.error;if(mq.error)throw mq.error;if(bq.error)throw bq.error;
+  const mold=mq.data;
+  if(ready.data!==true||!mold||bq.data?.is_active!==true||compositionNumber>Number(mold.public_composition_count||1))return {error:"basket_mold_unavailable",status:404};
+  const pq=await db.from("basket_mold_positions").select("id,sort_order,metadata").eq("mold_id",mold.id).order("sort_order");
+  if(pq.error)throw pq.error;
+  const positions=pq.data||[];
+  const positionIds=positions.map((row:any)=>String(row.id));
+  const typeByPosition=new Map<string,string>();
+  for(const row of positions){const typeId=uid(row?.metadata?.site_basket_product_type_id);if(typeId)typeByPosition.set(String(row.id),typeId)}
+  const typeIds=[...new Set(typeByPosition.values())];
+  if(!positionIds.length||!typeIds.length)return {ok:true,aisles:[],position_roles:{},leve:{}};
+  const [typesQ,aislesQ,rolesQ,optionsQ]=await Promise.all([
+    db.from("site_basket_product_types").select("id,aisle_key").in("id",typeIds),
+    db.from("site_basket_aisles").select("key,title,sort_order").order("sort_order"),
+    db.from("site_basket_product_type_options").select("product_type_id,product_id,metadata").in("product_type_id",typeIds).range(0,4999),
+    db.from("basket_mold_position_options").select("position_id,product_id,sort_order").in("position_id",positionIds).order("sort_order").range(0,4999)
+  ]);
+  for(const q of [typesQ,aislesQ,rolesQ,optionsQ])if(q.error)throw q.error;
+  const aisleByType=new Map((typesQ.data||[]).map((row:any)=>[String(row.id),String(row.aisle_key||"")]));
+  const roleByKey=new Map<string,string>();
+  for(const row of rolesQ.data||[]){
+    const role=String(row?.metadata?.site_role||"");
+    if(role==="leve"||role==="oculto")roleByKey.set(String(row.product_type_id)+":"+String(row.product_id),role);
+  }
+  const orderByPosition=new Map(positions.map((row:any,index:number)=>[String(row.id),index]));
+  const positionRoles:Record<string,Record<string,string>>={};
+  const leveRows:any[]=[];
+  for(const option of optionsQ.data||[]){
+    const positionId=String(option.position_id),typeId=typeByPosition.get(positionId);
+    if(!typeId)continue;
+    const role=roleByKey.get(typeId+":"+String(option.product_id));
+    if(!role)continue;
+    (positionRoles[positionId]||(positionRoles[positionId]={}))[String(option.product_id)]=role;
+    if(role==="leve")leveRows.push({positionId,typeId,productId:String(option.product_id),sort:Number(option.sort_order||0)});
+  }
+  const leveIds=leveRows.map((row:any)=>row.productId);
+  const [products,stock]=await Promise.all([moldProductsMap(leveIds),moldAvailableStockMap(leveIds)]);
+  const leve:Record<string,any[]>={};
+  const seen=new Set<string>();
+  leveRows
+    .map((row:any)=>({...row,product:products.get(row.productId),stock:Math.max(0,Number(stock.get(row.productId)||0))}))
+    .filter((row:any)=>row.product?.is_active===true&&row.stock>0)
+    .sort((a:any,b:any)=>Number(isProductOffer(b.product))-Number(isProductOffer(a.product))
+      ||Number(orderByPosition.get(a.positionId)||0)-Number(orderByPosition.get(b.positionId)||0)
+      ||a.sort-b.sort||a.productId.localeCompare(b.productId))
+    .forEach((row:any)=>{
+      const aisle=aisleByType.get(row.typeId)||"";
+      if(!aisle||seen.has(aisle+":"+row.productId))return;
+      seen.add(aisle+":"+row.productId);
+      (leve[aisle]||(leve[aisle]=[])).push({
+        position_id:row.positionId,product_id:row.productId,name:row.product.name,brand:row.product.brand||"",
+        image_url:row.product.image_url||"",packaging:row.product.packaging||"",
+        price_cents:moldEffectivePriceCents(row.product),stock_quantity:row.stock,is_offer:isProductOffer(row.product),is_active:true
+      });
+    });
+  const aisles=(aislesQ.data||[]).map((aisle:any)=>({
+    key:String(aisle.key),title:String(aisle.title||""),
+    position_ids:positions.filter((row:any)=>aisleByType.get(typeByPosition.get(String(row.id))||"")===String(aisle.key)).map((row:any)=>String(row.id))
+  })).filter((aisle:any)=>aisle.position_ids.length);
+  return {ok:true,aisles,position_roles:positionRoles,leve};
+}
 async function moldQuote(payload:any){
   const id=uid(payload?.basket_id),n=Math.trunc(Number(payload?.composition_number||1)),allowUnavailablePreview=payload?.allow_unavailable_preview===true;
   if(!id)return {error:"invalid_basket",status:400};
@@ -1549,6 +1621,10 @@ Deno.serve(async(req:Request)=>{
     if(req.method==="GET"&&action==="basket_mold_options"){
       const r=await moldPositionOptions(u.searchParams.get("basket_id")||"",Math.trunc(Number(u.searchParams.get("composition_number")||0)),u.searchParams.get("position_id")||"",u.searchParams.get("selected_product_ids")||u.searchParams.get("selected_product_id")||"",Math.trunc(Number(u.searchParams.get("quantity")||0)),Math.trunc(Number(u.searchParams.get("offset")||0)));
       return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"});
+    }
+    if(req.method==="GET"&&action==="basket_aisles"){
+      const r=await basketAisles(u.searchParams.get("basket_id")||"",Math.trunc(Number(u.searchParams.get("composition_number")||0)));
+      return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"public, max-age=60"});
     }
     if(req.method==="GET"&&action==="basket_extra_products"){const r=await basketExtraProducts(u.searchParams.get("theme_id")||"",u.searchParams.get("offset")||0,u.searchParams.get("limit")||15);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
     if(req.method==="GET"&&action==="resolve_identity_code"){const r=await resolveCode(req,u.searchParams.get("code"));return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,{ok:true,...r},200,{"Cache-Control":"no-store"})}
