@@ -205,7 +205,7 @@
           '<button type="button" data-bv-action="extra-dec"' + where + ' aria-label="Diminuir ' + name + '">−</button>' +
           '<span aria-live="polite">' + quantity + "</span>" +
           '<button type="button" data-bv-action="extra-inc"' + where + ' aria-label="Aumentar ' + name + '"' + (quantity >= stock ? " disabled" : "") + ">+</button></div>"
-        : '<button type="button" class="bv-leve-add" data-bv-action="extra-add"' + where + ' aria-label="Colocar ' + name + ' na cesta">＋ Colocar na cesta</button>';
+        : '<button type="button" class="bv-leve-add" data-bv-action="extra-add"' + where + ' aria-label="Adicionar ' + name + ' ao pedido">＋ Adicionar ao pedido</button>';
       return '<article class="bv-leve-card' + (quantity > 0 ? " is-in-basket" : "") + '">' +
         (product.is_offer ? '<span class="bv-leve-offer">Oferta' + (off >= 1 ? " −" + off + "%" : "") + "</span>" : "") + photo(product.image_url, "") +
         '<h5 class="bv-name">' + name + '</h5><p class="bv-price"><b>' + money(price) + "</b> cada</p>" + control + "</article>";
@@ -247,7 +247,8 @@
           carouselMarkup(data, pick(active.product_ids), "x-" + floor.key) + "</div>";
       });
       if (!html) return "";
-      return '<section class="bv-aisle bv-extras" aria-label="Produtos Extras"><h3 class="bv-aisle-title">Produtos Extras</h3>' + html + "</section>";
+      return '<section class="bv-extras" aria-labelledby="bv-extras-title"><div class="bv-extras-head"><h3 class="bv-extras-title" id="bv-extras-title">Produtos Extras</h3>' +
+        '<p class="bv-extras-note">Não fazem parte da cesta. Leve se quiser.</p></div>' + html + "</section>";
     }
 
     function wide() {
@@ -441,7 +442,15 @@
       const count = unitCount(data);
       return '<div class="bv-intro"><p class="bv-count"><strong>' + count + " " + (count === 1 ? "produto" : "produtos") + "</strong> nesta cesta</p>" +
         "</div>" +
-        '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>";
+        '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>" +
+        // Fecho bem visível: daqui para baixo nada faz parte da cesta.
+        '<div class="bv-end" role="note"><strong>✓ Fim da ' + esc(basketTitle(data)) + "</strong><span>" + count + " " + (count === 1 ? "produto" : "produtos") +
+        " · " + money(Number(data.totalCents || 0)) + "</span></div>";
+    }
+
+    function basketTitle(data) {
+      const name = String(data && data.basket && data.basket.name || "").trim();
+      return /^cesta\b/i.test(name) ? name : "Cesta " + name;
     }
 
     function changesMarkup(lines) {
@@ -636,7 +645,7 @@
         const trackKey = button.dataset.bvAisle || "";
         const target = document.querySelector('[data-bv-action="' + (next > 0 ? (action === "extra-dec" ? "extra-dec" : "extra-inc") : "extra-add") + '"][data-bv-aisle="' + trackKey + '"][data-bv-product="' + productId + '"]');
         if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
-        if (action === "extra-add") toast("Colocado na cesta.");
+        if (action === "extra-add") toast("Adicionado ao pedido.");
         return;
       }
       if (action === "leve-prev" || action === "leve-next") {
