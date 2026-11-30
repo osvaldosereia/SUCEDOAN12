@@ -710,6 +710,40 @@
       + '<button class="button button-outline" type="button" data-ana-knowledge-remove>Remover</button></article>';
   }
 
+  // Respostas prontas (gatilhos): quando a frase do cliente combina, a ANA responde o texto ou chama um atendente.
+  // Só os gatilhos simples (uma ação: resposta fixa ou encaminhar) são editados aqui; os demais ficam como estão.
+  function anaTriggerKind(trigger) {
+    const actions = Array.isArray(trigger?.actions) ? trigger.actions : [];
+    if (actions.length === 1 && actions[0]?.type === "fixed_reply") return "reply";
+    if (actions.length === 1 && actions[0]?.type === "handoff") return "handoff";
+    return "other";
+  }
+
+  function anaTriggerRowMarkup(trigger) {
+    const kind = anaTriggerKind(trigger);
+    const key = esc(trigger?.key || "");
+    const phrases = (Array.isArray(trigger?.phrases) ? trigger.phrases : []).join("\n");
+    const enabled = trigger?.enabled !== false;
+    const reply = kind === "reply" ? String(trigger.actions[0].response_text || "") : "";
+    const kindLabel = kind === "reply" ? "Responde com um texto" : kind === "handoff" ? "Chama um atendente" : "Gatilho avançado (não editável aqui)";
+    const body = kind === "other"
+      ? '<p class="admin-muted">Este gatilho tem etiquetas ou condições. Para mudar, use a configuração avançada.</p>'
+      : '<label>Quando o cliente escrever (uma frase por linha)<textarea rows="3" maxlength="1200" data-ana-trigger-phrases>' + esc(phrases) + '</textarea></label>'
+        + (kind === "reply" ? '<label>A ANA responde<textarea rows="3" maxlength="500" data-ana-trigger-reply>' + esc(reply) + '</textarea></label>' : '<p class="admin-muted">Nesses casos a ANA para e passa a conversa para uma pessoa.</p>');
+    return '<article class="whatsapp-ana-trigger-row' + (enabled ? "" : " is-off") + '" data-ana-trigger-row data-trigger-key="' + key + '" data-trigger-kind="' + kind + '">'
+      + '<div class="whatsapp-ana-trigger-head"><label>Nome<input type="text" maxlength="100" data-ana-trigger-name value="' + esc(trigger?.name || "") + '"' + (kind === "other" ? " disabled" : "") + '></label>'
+      + '<span class="whatsapp-ana-trigger-kind">' + esc(kindLabel) + '</span>'
+      + '<label class="whatsapp-ana-trigger-toggle"><input type="checkbox" data-ana-trigger-enabled' + (enabled ? " checked" : "") + (kind === "other" ? " disabled" : "") + '> Ligada</label>'
+      + (kind === "other" ? "" : '<button class="button button-outline" type="button" data-ana-trigger-remove>Remover</button>') + '</div>' + body + '</article>';
+  }
+
+  function addAnaTriggerRow() {
+    const list = $("whatsapp-ana-content")?.querySelector("[data-ana-trigger-list]");
+    if (!list) return;
+    list.insertAdjacentHTML("beforeend", anaTriggerRowMarkup({ key: "", name: "", enabled: true, phrases: [], actions: [{ type: "fixed_reply", response_text: "" }] }));
+    list.querySelector("[data-ana-trigger-row]:last-child [data-ana-trigger-name]")?.focus();
+  }
+
   function anaConfigurationEditorMarkup(draft) {
     const configuration = draft?.configuration;
     if (!configuration || typeof configuration !== "object") {
@@ -735,6 +769,8 @@
       + '<label class="whatsapp-ana-first-greeting-toggle"><input type="checkbox" data-ana-first-greeting-enabled' + (firstGreetingEnabled ? " checked" : "") + '> Enviar o catálogo automaticamente</label>'
       + '<label>Tipo de link<select data-ana-first-greeting-link-mode><option value="personalized"' + (firstGreetingLinkMode === "personalized" ? " selected" : "") + '>Personalizado, identifica o cliente</option><option value="normal"' + (firstGreetingLinkMode === "normal" ? " selected" : "") + '>Normal, abre o catálogo do site</option></select></label>'
       + '<label class="whatsapp-ana-greeting-message">Texto da mensagem<textarea data-ana-first-greeting-message maxlength="1200" rows="4">' + esc(firstGreetingMessage) + '</textarea><span class="admin-muted">Use {nome} e {link}. O link é inserido automaticamente.</span></label></div></section>'
+      + '<section class="whatsapp-ana-triggers"><div class="whatsapp-ana-knowledge-heading"><div><h4>Respostas prontas</h4><p class="admin-muted">Quando a mensagem do cliente tiver uma dessas frases, a ANA responde o texto abaixo (ou chama um atendente) sem usar a inteligência artificial. Serve para perguntas que sempre têm a mesma resposta.</p></div><button class="button button-outline" type="button" data-ana-trigger-add>Nova resposta pronta</button></div>'
+      + '<div class="whatsapp-ana-trigger-list" data-ana-trigger-list>' + (Array.isArray(configuration.triggers) ? configuration.triggers.map(anaTriggerRowMarkup).join("") : "") + '</div></section>'
       + '<div class="whatsapp-ana-knowledge-heading"><div><h4>Informações da loja</h4><p class="admin-muted">A ANA usa apenas os fatos publicados quando a configuração é ativada.</p></div><button class="button button-outline" type="button" data-ana-knowledge-add>Adicionar informação</button></div>'
       + '<div class="whatsapp-ana-knowledge-list" data-ana-knowledge-list>' + rows + '</div>'
       + '<div class="whatsapp-ana-editor-footer"><p class="admin-muted" data-ana-editor-status role="status" aria-live="polite">Salvar não altera a ANA ativa. Teste e ativação ficam abaixo.</p><button class="button button-primary" type="submit">Salvar rascunho</button></div>'
@@ -797,6 +833,44 @@
       return;
     }
     configuration.knowledge = knowledge;
+    const triggerRows = Array.from(form.querySelectorAll("[data-ana-trigger-row]"));
+    const triggerByKey = new Map(triggerRows.map((row) => [String(row.dataset.triggerKey || ""), row]).filter(([key]) => key));
+    const takenKeys = new Set((configuration.triggers || []).map((item) => String(item.key || "")));
+    const readPhrases = (row) => Array.from(new Set((row.querySelector("[data-ana-trigger-phrases]")?.value || "").split(/\n/).map((line) => line.trim()).filter(Boolean)));
+    const triggers = [];
+    for (const item of Array.isArray(configuration.triggers) ? configuration.triggers : []) {
+      const row = triggerByKey.get(String(item.key || ""));
+      if (anaTriggerKind(item) === "other") { triggers.push(item); continue; }
+      if (!row) continue; // removida na tela
+      const next = Object.assign({}, item, {
+        name: row.querySelector("[data-ana-trigger-name]")?.value.trim() || item.name || item.key,
+        enabled: row.querySelector("[data-ana-trigger-enabled]")?.checked === true,
+        phrases: readPhrases(row),
+      });
+      if (anaTriggerKind(item) === "reply") next.actions = [Object.assign({}, item.actions[0], { response_text: row.querySelector("[data-ana-trigger-reply]")?.value.trim() || "" })];
+      triggers.push(next);
+    }
+    for (const row of triggerRows.filter((item) => !String(item.dataset.triggerKey || ""))) {
+      const name = row.querySelector("[data-ana-trigger-name]")?.value.trim() || "";
+      const phrases = readPhrases(row);
+      const replyText = row.querySelector("[data-ana-trigger-reply]")?.value.trim() || "";
+      if (!name && !phrases.length && !replyText) continue;
+      if (!name || !phrases.length || !replyText) {
+        if (status) status.textContent = "Em cada resposta pronta nova, preencha o nome, as frases e a resposta, ou remova a linha.";
+        return;
+      }
+      let key = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "resposta";
+      for (let index = 2; takenKeys.has(key); index += 1) key = key.slice(0, 34) + "-" + index;
+      takenKeys.add(key);
+      triggers.push({ key, name, match: "phrase", enabled: true, phrases, exclude_phrases: [], channels: ["all"], priority: 70, conditions: [], actions: [{ type: "fixed_reply", response_text: replyText }] });
+    }
+    for (const item of triggers) {
+      if (item.enabled === true && !(item.phrases || []).length) {
+        if (status) status.textContent = "A resposta pronta “" + (item.name || item.key) + "” está ligada mas sem frases. Coloque ao menos uma frase ou desligue.";
+        return;
+      }
+    }
+    configuration.triggers = triggers;
     form.dataset.saving = "true";
     if (submit) submit.disabled = true;
     if (status) status.textContent = "Salvando rascunho…";
@@ -1688,6 +1762,15 @@
     const pauseButton = target?.closest("[data-ana-pause]");
     const addKnowledgeButton = target?.closest("[data-ana-knowledge-add]");
     const removeKnowledgeButton = target?.closest("[data-ana-knowledge-remove]");
+    const addTriggerButton = target?.closest("[data-ana-trigger-add]");
+    const removeTriggerButton = target?.closest("[data-ana-trigger-remove]");
+    if (addTriggerButton) { addAnaTriggerRow(); return; }
+    if (removeTriggerButton) {
+      const row = removeTriggerButton.closest("[data-ana-trigger-row]");
+      const name = row?.querySelector("[data-ana-trigger-name]")?.value.trim();
+      if (row && (!row.dataset.triggerKey || window.confirm("Remover a resposta pronta" + (name ? " “" + name + "”" : "") + "? Nada muda na ANA até você testar e ativar."))) row.remove();
+      return;
+    }
     if (testButton) runAnaDryTest(testButton);
     else if (publishButton) publishAnaDraft(publishButton);
     else if (pauseButton) pauseAnaChannel(pauseButton);

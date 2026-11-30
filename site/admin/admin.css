@@ -991,3 +991,15 @@ dialog.whatsapp-label-manager-dialog::backdrop { background:#211511b8; backdrop-
   .storefront-maintenance-actions { width:100%; justify-content:space-between; }
   .storefront-maintenance-actions .button { flex:1 1 auto; }
 }
+
+/* Respostas prontas da ANA */
+.whatsapp-ana-triggers { margin-top:16px; padding:14px; border:1px solid #e8dbcc; border-radius:11px; background:#fcfaf7; }
+.whatsapp-ana-trigger-list { display:grid; gap:10px; margin-top:10px; }
+.whatsapp-ana-trigger-row { display:grid; gap:10px; padding:12px; border:1px solid #eadfd1; border-radius:10px; background:#fff; }
+.whatsapp-ana-trigger-row.is-off { opacity:.65; }
+.whatsapp-ana-trigger-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:end; gap:10px; }
+.whatsapp-ana-trigger-row label { display:grid; gap:6px; min-width:0; font-size:.78rem; font-weight:700; color:var(--ink); }
+.whatsapp-ana-trigger-row input[type="text"],.whatsapp-ana-trigger-row textarea { width:100%; min-width:0; min-height:40px; padding:9px 11px; border:1px solid #d8cfc3; border-radius:9px; background:#fff; color:var(--ink); font:inherit; }
+.whatsapp-ana-trigger-kind { padding:4px 10px; border-radius:999px; background:#f1ebe2; color:#5e5147; font-size:.76rem; font-weight:800; white-space:nowrap; }
+.whatsapp-ana-trigger-row .whatsapp-ana-trigger-toggle { display:inline-flex; align-items:center; gap:6px; }
+@media (max-width:760px) { .whatsapp-ana-trigger-head { grid-template-columns:minmax(0,1fr); } }
