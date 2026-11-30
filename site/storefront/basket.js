@@ -281,13 +281,13 @@
           targets.forEach((item) => { item._optionsLoading = false; });
           if (data.optionsBatchPromise === operation) data.optionsBatchPromise = null;
           if (state.activeKey === sizeKey && !$("detail-sheet").hidden) {
-            renderDetailPreservingScroll(positionId);
+            renderDetailPreservingScroll(positionId, { optionsOnly: true });
             queuePendingOptions();
           }
         }
       });
       data.optionsBatchPromise = operation;
-      if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetailPreservingScroll(positionId);
+      if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetailPreservingScroll(positionId, { optionsOnly: true });
       return operation;
     }
 
@@ -329,13 +329,13 @@
           item._optionsPageLoading = false;
           if (data.optionsBatchPromise === operation) data.optionsBatchPromise = null;
           if (state.activeKey === sizeKey && !$("detail-sheet").hidden) {
-            renderDetailPreservingScroll(positionId);
+            renderDetailPreservingScroll(positionId, { optionsOnly: true });
             queuePendingOptions();
           }
         }
       });
       data.optionsBatchPromise = operation;
-      if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetailPreservingScroll(positionId);
+      if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetailPreservingScroll(positionId, { optionsOnly: true });
       return operation;
     }
 
@@ -417,6 +417,24 @@
           });
         }),
         totalCents: Number(basket.display_price_cents || 0),
+        // Composição como a cesta chegou, para mostrar ao cliente o que ele mudou.
+        baseTotalCents: Number(basket.display_price_cents || 0),
+        baseComposition: Object.fromEntries(rawItems.map((item) => {
+          const describe = (row, quantity) => ({
+            product_id: String(row.product_id || ""),
+            quantity: Math.max(0, Math.trunc(Number(quantity || 0))),
+            name: row.name || item.name || "",
+            image_url: row.image_url || item.image_url || "",
+            price_cents: Number(row.price_cents ?? item.price_cents ?? 0),
+            stock_quantity: row.stock_quantity ?? item.stock_quantity,
+            packaging: row.packaging || item.packaging || ""
+          });
+          const options = optionRowsForItem(item).map((row) => describe(row, row.quantity)).filter((row) => row.product_id && row.quantity > 0);
+          return [String(item.position_id), {
+            options,
+            fallback: describe(item, 0)
+          }];
+        })),
         orderable: Number(basket.stock_quantity || 0) > 0,
         detailLoaded: true,
         detailPromise: null,
@@ -677,6 +695,85 @@
         "Não foi possível atualizar a quantidade da variação. A quantidade anterior foi mantida.");
     }
 
+    // Ajusta, de uma só vez, a quantidade de um ou mais produtos de uma posição da cesta.
+    // Cada atualização usa a quantidade final do produto; zero tira o produto da posição.
+    // O preço continua sendo calculado pelo servidor (basket_mold_quote).
+    async function setOptionQuantities(positionId, updates, failureMessage) {
+      const sizeKey = state.activeKey;
+      const data = state.baskets.get(sizeKey);
+      if (!data || data.changing || !Array.isArray(updates) || !updates.length) return false;
+      const selectedItems = cloneBasketItems(data.items);
+      const selected = selectedItems.find((row) => String(row.position_id) === String(positionId));
+      if (!selected) return false;
+      const options = optionRowsForItem(selected);
+      const byId = new Map(options.map((option) => [String(option.product_id), option]));
+      const order = options.map((option) => String(option.product_id));
+      for (const update of updates) {
+        const id = String(update && update.product_id || "");
+        if (!id) return false;
+        const quantity = Math.max(0, Math.min(1000, Math.trunc(Number(update.quantity || 0))));
+        const existing = byId.get(id);
+        const choice = existing || update.choice ||
+          (selected._alternatives || []).find((option) => String(option.product_id) === id);
+        if (!choice) return false;
+        const current = existing ? Number(existing.quantity || 0) : 0;
+        const stockSource = (selected._alternatives || []).find((option) => String(option.product_id) === id) || choice;
+        const stock = Math.max(0, Math.trunc(Number(stockSource.stock_quantity || 0)));
+        if (quantity > current && quantity > stock) {
+          toast("Não há estoque suficiente desse produto agora.");
+          return false;
+        }
+        if (quantity > 0) {
+          byId.set(id, Object.assign({}, choice, existing || {}, { product_id: id, quantity }));
+          if (!order.includes(id)) order.push(id);
+        } else {
+          byId.delete(id);
+        }
+      }
+      const updated = order.map((id) => byId.get(id)).filter((option) => option && option.quantity > 0);
+      const total = updated.reduce((sum, option) => sum + Number(option.quantity || 0), 0);
+      if (total > 1000) return false;
+      selected.selected_options = updated;
+      selected.quantity = total;
+      const representative = updated[0] || byId.get(String(selected.product_id)) || selected;
+      selected.product_id = representative.product_id || selected.product_id;
+      selected.name = representative.name || selected.name;
+      selected.image_url = representative.image_url || selected.image_url;
+      selected.packaging = representative.packaging || selected.packaging;
+      selected.stock_quantity = representative.stock_quantity ?? selected.stock_quantity;
+      selected.price_cents = representative.price_cents ?? selected.price_cents;
+      const ok = await quoteAndApplySelection(sizeKey, data, positionId, selectedItems,
+        failureMessage || "Não foi possível atualizar a cesta. A escolha anterior foi mantida.");
+      if (state.activeKey === sizeKey && !$("detail-sheet").hidden) renderDetailPreservingScroll(positionId);
+      return ok;
+    }
+
+    // Carrega todas as opções de troca de uma posição (até 100), para a janela "Outras marcas".
+    async function ensureAllOptions(positionId) {
+      const sizeKey = state.activeKey;
+      const data = state.baskets.get(sizeKey);
+      if (!data) return false;
+      const current = () => data.items.find((row) => String(row.position_id) === String(positionId));
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const item = current();
+        if (!item) return false;
+        if (!item._optionsLoaded) {
+          if (item._optionsError && attempt > 0) return false;
+          if (data.optionsBatchPromise) await data.optionsBatchPromise;
+          else await loadOptionsForItems(sizeKey, data, [item]);
+          continue;
+        }
+        if (item._optionsMoreLoading && !item._optionsPageError) {
+          if (data.optionsBatchPromise) await data.optionsBatchPromise;
+          else await loadNextOptionsPage(sizeKey, data, item);
+          continue;
+        }
+        return true;
+      }
+      const item = current();
+      return Boolean(item && item._optionsLoaded);
+    }
+
     window.addEventListener("scroll", queuePendingOptions, { passive: true });
     window.addEventListener("resize", queuePendingOptions, { passive: true });
     $("detail-content").addEventListener("scroll", queuePendingOptions, { passive: true });
@@ -689,7 +786,9 @@
       queuePendingOptions,
       changeBasketItemQuantity,
       changeProduct,
-      changeProductQuantity
+      changeProductQuantity,
+      setOptionQuantities,
+      ensureAllOptions
     };
   }
 

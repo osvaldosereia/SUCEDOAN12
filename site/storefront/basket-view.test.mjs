@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+
+function loadView() {
+  const window = {};
+  const document = { addEventListener() {}, getElementById() { return null; } };
+  const source = readFileSync(new URL("./basket-view.js", import.meta.url), "utf8");
+  runInNewContext(source, { window, document, Map, Set, Number, String, Math, Array, Object, Promise, Element: class {} });
+  return window.DonaStorefrontBasketView;
+}
+
+function loadBasket(request, data) {
+  const window = { addEventListener() {} };
+  const source = readFileSync(new URL("./basket.js", import.meta.url), "utf8");
+  runInNewContext(source, { window, Map, Set, Number, String, Math, Array, Object, Promise, requestAnimationFrame() {} });
+  const state = { activeKey: "grande", baskets: new Map([["grande", data]]) };
+  const toasts = [];
+  const api = window.DonaStorefrontBasket.create({
+    state, $: () => ({ hidden: true, addEventListener() {} }), request, toast: (message) => toasts.push(message),
+    renderDetailPreservingScroll() {}, quantityOf: (item) => item.quantity, money: String
+  });
+  return { api, toasts };
+}
+
+const option = (product_id, quantity, price_cents, name = product_id) => ({ product_id, quantity, price_cents, name });
+
+function basketData() {
+  return {
+    basket: { id: "b1", composition_number: 1 },
+    baseTotalCents: 41000,
+    totalCents: 41000,
+    baseComposition: {
+      arroz: { options: [option("rei", 4, 1883, "Arroz Rei")] },
+      feijao: { options: [option("carioca", 4, 799, "Feijão Carioca")] },
+      tempero: { options: [option("sal", 1, 329, "Sal"), option("jonas", 1, 343, "Tempero Jonas")] },
+      acucar: { options: [option("doce", 3, 629, "Açúcar")] }
+    },
+    items: [
+      { position_id: "arroz", label: "Arroz", product_id: "rei", quantity: 4, selected_options: [option("rei", 4, 1883, "Arroz Rei")] },
+      { position_id: "feijao", label: "Feijão", product_id: "carioca", quantity: 4, selected_options: [option("carioca", 4, 799, "Feijão Carioca")] },
+      { position_id: "tempero", label: "Temperos", product_id: "sal", quantity: 2, selected_options: [option("sal", 1, 329, "Sal"), option("jonas", 1, 343, "Tempero Jonas")] },
+      { position_id: "acucar", label: "Açúcar, Geléias, Doces...", product_id: "doce", quantity: 3, selected_options: [option("doce", 3, 629, "Açúcar")] }
+    ]
+  };
+}
+
+test("a cesta sem mudanças não mostra mudanças, mesmo com dois produtos na mesma posição", () => {
+  const view = loadView();
+  assert.deepEqual(Array.from(view.changesFor(basketData())), []);
+});
+
+test("a contagem soma as unidades de todos os produtos", () => {
+  const view = loadView();
+  assert.equal(view.unitCount(basketData()), 4 + 4 + 2 + 3);
+});
+
+test("o resumo usa o valor unitário de cada produto", () => {
+  const view = loadView();
+  const data = basketData();
+  data.items[0].selected_options = [option("caibi", 4, 2090, "Arroz Caibi")];
+  data.items[1].selected_options = [option("carioca", 4, 799, "Feijão Carioca"), option("preto", 2, 679, "Feijão Preto")];
+  data.items[3].selected_options = [];
+  data.items[3].quantity = 0;
+  data.items[2].selected_options = [option("sal", 3, 329, "Sal"), option("jonas", 1, 343, "Tempero Jonas")];
+  data.totalCents = 41000 + 4 * (2090 - 1883) + 2 * 679 - 3 * 629 + 2 * 329;
+  const lines = Array.from(view.changesFor(data)).map((line) => [line.text, line.cents]);
+  assert.deepEqual(lines, [
+    ["Trocou Arroz Rei por Arroz Caibi", 828],
+    ["Adicionou 2 Feijão Preto", 1358],
+    ["Sal: de 1 para 3", 658],
+    ["Tirou Açúcar", -1887]
+  ]);
+});
+
+test("uma diferença do servidor aparece como ajuste, sem esconder o total", () => {
+  const view = loadView();
+  const data = basketData();
+  data.items[3].selected_options = [];
+  data.items[3].quantity = 0;
+  data.totalCents = 41000 - 1887 + 100;
+  const lines = Array.from(view.changesFor(data));
+  assert.equal(lines.at(-1).text, "Outros ajustes da cesta");
+  assert.equal(lines.at(-1).cents, 100);
+});
+
+test("corredores e nomes curtos vêm do rótulo da posição", () => {
+  const view = loadView();
+  assert.equal(view.aisleOf("Feijão"), "Arroz e feijão");
+  assert.equal(view.aisleOf("Óleo de Soja, Azeite, Vinagre..."), "Mercearia");
+  assert.equal(view.aisleOf("Sabonete"), "Higiene");
+  assert.equal(view.aisleOf("Sabão em Barra"), "Limpeza");
+  assert.equal(view.aisleOf("Algo novo"), "Outros produtos");
+  assert.equal(view.shortName("Açúcar, Geléias, Doces, Leite Conensado, Chocolates..."), "açúcar");
+  assert.equal(view.shortName("Feijão"), "feijão");
+});
+
+test("trocar envia a nova marca com a mesma quantidade e o servidor calcula o preço", async () => {
+  const data = basketData();
+  data.items[0]._alternatives = [{ product_id: "rei", stock_quantity: 100, price_cents: 1883 }, { product_id: "caibi", stock_quantity: 50, price_cents: 2090, name: "Arroz Caibi" }];
+  let body;
+  const { api } = loadBasket(async (action, options) => {
+    assert.equal(action, "basket_mold_quote");
+    body = options.body;
+    return { basket: data.basket, total_cents: 41828, items: data.items };
+  }, data);
+  assert.equal(await api.setOptionQuantities("arroz", [{ product_id: "rei", quantity: 0 }, { product_id: "caibi", quantity: 4 }]), true);
+  const arroz = body.items.find((row) => row.position_id === "arroz");
+  assert.deepEqual(JSON.parse(JSON.stringify(arroz.options)), [{ product_id: "caibi", quantity: 4 }]);
+  assert.equal(arroz.quantity, 4);
+  assert.equal(data.totalCents, 41828);
+});
+
+test("levar também mantém o produto da cesta e soma o novo", async () => {
+  const data = basketData();
+  data.items[1]._alternatives = [{ product_id: "preto", stock_quantity: 9, price_cents: 679 }];
+  let body;
+  const { api } = loadBasket(async (_, options) => { body = options.body; return { basket: data.basket, total_cents: 41679, items: data.items }; }, data);
+  await api.setOptionQuantities("feijao", [{ product_id: "preto", quantity: 1 }]);
+  const feijao = body.items.find((row) => row.position_id === "feijao");
+  assert.deepEqual(JSON.parse(JSON.stringify(feijao.options)), [{ product_id: "carioca", quantity: 4 }, { product_id: "preto", quantity: 1 }]);
+  assert.equal(feijao.quantity, 5);
+});
+
+test("tirar zera a posição e não passa do estoque ao aumentar", async () => {
+  const data = basketData();
+  data.items[3]._alternatives = [{ product_id: "doce", stock_quantity: 3, price_cents: 629 }];
+  let calls = 0;
+  let body;
+  const { api, toasts } = loadBasket(async (_, options) => { calls += 1; body = options.body; return { basket: data.basket, total_cents: 39113, items: data.items }; }, data);
+  assert.equal(await api.setOptionQuantities("acucar", [{ product_id: "doce", quantity: 4 }]), false);
+  assert.equal(calls, 0);
+  assert.equal(toasts.length, 1);
+  await api.setOptionQuantities("acucar", [{ product_id: "doce", quantity: 0 }]);
+  const acucar = body.items.find((row) => row.position_id === "acucar");
+  assert.equal(acucar.quantity, 0);
+  assert.equal(acucar.options.length, 0);
+});
+
+test("a composição original guarda todos os produtos de cada posição", async () => {
+  const { api } = loadBasket(async () => ({
+    basket: { id: "b1", display_price_cents: 41000, stock_quantity: 2 },
+    items: [{ position_id: "tempero", product_id: "sal", quantity: 2, price_cents: 329,
+      selected_options: [{ product_id: "sal", quantity: 1, price_cents: 329 }, { product_id: "jonas", quantity: 1, price_cents: 343 }] }]
+  }), { items: [] });
+  const detail = await api.basketForSize("grande");
+  assert.equal(detail.baseTotalCents, 41000);
+  assert.deepEqual(detail.baseComposition.tempero.options.map((row) => [row.product_id, row.quantity]), [["sal", 1], ["jonas", 1]]);
+});

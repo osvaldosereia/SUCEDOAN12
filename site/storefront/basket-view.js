@@ -1,0 +1,481 @@
+(() => {
+  "use strict";
+
+  // Página da cesta pensada para quem tem pouca familiaridade com sites:
+  // um cartão por produto, com foto, quantidade em unidades e botões escritos.
+  // O preço é sempre o calculado pelo servidor; aqui só mostramos o que mudou.
+
+  const AISLES = [
+    ["Arroz e feijão", /^(arroz|feij)/i],
+    ["Mercearia", /^(a[çc][úu]car|[óo]leo|trigo|farinha|macarr|molho|miojo|milho|sardinha|temper|sal\b|bolo|creme de leite|leite condensado)/i],
+    ["Café da manhã e lanche", /^(caf[ée]|leite|achocolat|cereal|bolach|biscoit|suco|ovo|p[ãa]o)/i],
+    ["Higiene", /^(sabonete|papel|creme dental|escova|shampoo|desodor|absorv)/i],
+    ["Limpeza", /^(lava|sab[ãa]o|amaciante|[áa]gua sanit|desinfet|detergente|palha|esponja|bucha|limpa|vassour|balde)/i]
+  ];
+  const OTHER_AISLE = "Outros produtos";
+
+  function aisleOf(label) {
+    const text = String(label || "").trim();
+    const found = AISLES.find(([, pattern]) => pattern.test(text));
+    return found ? found[0] : OTHER_AISLE;
+  }
+
+  function shortName(label) {
+    const first = String(label || "").split(/,|\.\.\.|…/)[0].replace(/\s+·\s+Padrão\s+\d+$/i, "").trim();
+    const lower = first.toLocaleLowerCase("pt-BR");
+    return lower && lower.length <= 28 ? lower : "";
+  }
+
+  function units(quantity) {
+    return Number(quantity) === 1 ? "unidade" : "unidades";
+  }
+
+  function toInt(value) {
+    return Math.max(0, Math.trunc(Number(value || 0)));
+  }
+
+  function alternativesOf(item) {
+    return Array.isArray(item && item._alternatives) ? item._alternatives : [];
+  }
+
+  function optionsOf(item) {
+    const alternatives = new Map(alternativesOf(item).map((option) => [String(option.product_id), option]));
+    const rows = (Array.isArray(item && item.selected_options) ? item.selected_options : [])
+      .filter((option) => option && option.product_id && toInt(option.quantity) > 0);
+    const source = rows.length ? rows : (item && item.product_id && toInt(item.quantity) > 0
+      ? [{ product_id: item.product_id, quantity: item.quantity, name: item.name, image_url: item.image_url, price_cents: item.price_cents, stock_quantity: item.stock_quantity }]
+      : []);
+    return source.map((option) => {
+      const id = String(option.product_id);
+      const alternative = alternatives.get(id) || {};
+      return {
+        product_id: id,
+        quantity: toInt(option.quantity),
+        name: option.name || alternative.name || item.name || "Produto",
+        image_url: option.image_url || alternative.image_url || item.image_url || "",
+        price_cents: Number(option.price_cents ?? alternative.price_cents ?? item.price_cents ?? 0),
+        stock_quantity: toInt(alternative.stock_quantity ?? option.stock_quantity ?? 0)
+      };
+    });
+  }
+
+  function baseOf(data, item) {
+    const composition = data && data.baseComposition;
+    return composition ? composition[String(item.position_id)] || null : null;
+  }
+
+  function baseOptions(base) {
+    return base && Array.isArray(base.options) ? base.options.filter((row) => row && row.product_id && toInt(row.quantity) > 0) : [];
+  }
+
+  // Compara a posição com a cesta como ela veio: o que saiu, o que entrou e o que mudou de quantidade.
+  function compare(base, options) {
+    const original = baseOptions(base);
+    const originalIds = new Set(original.map((row) => String(row.product_id)));
+    const currentIds = new Set(options.map((row) => row.product_id));
+    const missing = original.filter((row) => !currentIds.has(String(row.product_id)));
+    const added = options.filter((row) => !originalIds.has(row.product_id));
+    const kept = options.filter((row) => originalIds.has(row.product_id)).map((row) => ({
+      option: row,
+      before: toInt((original.find((entry) => String(entry.product_id) === row.product_id) || {}).quantity)
+    }));
+    return { original, missing, added, kept, swapped: missing.length > 0 && added.length > 0 };
+  }
+
+  const sumCents = (rows) => rows.reduce((sum, row) => sum + toInt(row.quantity) * Number(row.price_cents || 0), 0);
+  const names = (rows) => rows.map((row) => row.name).join(" e ");
+
+  // Lista o que o cliente mudou em relação à cesta como ela veio.
+  // Cada valor usa o preço unitário do produto; a soma é conferida com o total do servidor.
+  function changesFor(data) {
+    const lines = [];
+    if (!data || !Array.isArray(data.items) || !data.baseComposition) return lines;
+    data.items.forEach((item) => {
+      const { missing, added, kept, swapped } = compare(baseOf(data, item), optionsOf(item));
+      if (swapped) {
+        lines.push({ text: "Trocou " + names(missing) + " por " + names(added), cents: sumCents(added) - sumCents(missing) });
+      } else {
+        missing.forEach((row) => lines.push({ text: "Tirou " + row.name, cents: -sumCents([row]) }));
+        added.forEach((row) => lines.push({ text: "Adicionou " + row.quantity + " " + row.name, cents: sumCents([row]) }));
+      }
+      kept.forEach(({ option, before }) => {
+        if (option.quantity !== before) lines.push({ text: option.name + ": de " + before + " para " + option.quantity, cents: (option.quantity - before) * option.price_cents });
+      });
+    });
+    if (lines.length && Number.isFinite(Number(data.baseTotalCents)) && Number.isFinite(Number(data.totalCents))) {
+      const expected = lines.reduce((sum, line) => sum + line.cents, 0);
+      const difference = Number(data.totalCents) - Number(data.baseTotalCents) - expected;
+      if (difference !== 0) lines.push({ text: "Outros ajustes da cesta", cents: difference });
+    }
+    return lines;
+  }
+
+  function unitCount(data) {
+    return (data && Array.isArray(data.items) ? data.items : [])
+      .reduce((sum, item) => sum + optionsOf(item).reduce((total, option) => total + option.quantity, 0), 0);
+  }
+
+  function create({ state, $, esc, money, toast, basket, basketImage }) {
+    const signed = (cents) => (cents < 0 ? "− " : "+ ") + money(Math.abs(cents));
+    const dialog = { type: "", positionId: "", productId: "", opener: null };
+
+    function activeData() {
+      return state.baskets.get(state.activeKey);
+    }
+
+    function itemOf(data, positionId) {
+      return data && data.items.find((row) => String(row.position_id) === String(positionId));
+    }
+
+    function photo(src, alt) {
+      return '<div class="bv-photo"><img src="' + esc(src || "../img/logoantonia5.png") + '" alt="' + esc(alt || "") +
+        '" loading="lazy" decoding="async" width="160" height="160"></div>';
+    }
+
+    function canChooseOthers(item) {
+      return Math.max(Number(item.alternative_count || 0), alternativesOf(item).length) > 1;
+    }
+
+    function optionsLabel(item) {
+      const name = shortName(item.label);
+      return name ? "Outras marcas de " + name : "Outras marcas";
+    }
+
+    function cardMarkup(data, item, option, state_) {
+      const pos = esc(item.position_id);
+      const id = esc(option.product_id);
+      const busy = data.changing ? " disabled" : "";
+      let cls = "bv-card";
+      let tag = "";
+      const kept = state_.kept.find((entry) => entry.option.product_id === option.product_id);
+      if (kept && option.quantity !== kept.before) {
+        cls += " is-changed";
+        tag = '<span class="bv-tag bv-tag-changed">' + (option.quantity > kept.before ? "▲ Você aumentou" : "▼ Você diminuiu") + " (era " + kept.before + ")</span>";
+      } else if (!kept && state_.swapped) {
+        cls += " is-swapped";
+        tag = '<span class="bv-tag bv-tag-swapped">⇄ Você trocou</span>';
+      } else if (!kept) {
+        cls += " is-added";
+        tag = '<span class="bv-tag bv-tag-added">＋ Você adicionou</span>';
+      }
+      const atStock = option.stock_quantity > 0 && option.quantity >= option.stock_quantity;
+      const name = esc(option.name);
+      return '<article class="' + cls + '" data-product-row="' + pos + '" data-bv-card="' + id + '">' +
+        '<div class="bv-head">' + photo(option.image_url, "") +
+        '<div class="bv-text"><h4 class="bv-name">' + name + '</h4><p class="bv-price">' + money(option.price_cents) + " cada</p>" + tag + "</div></div>" +
+        '<div class="bv-controls"><div class="bv-stepper">' +
+        '<button type="button" data-bv-action="dec" data-bv-pos="' + pos + '" data-bv-product="' + id + '" aria-label="Diminuir ' + name + '"' + busy + '>−</button>' +
+        '<span class="bv-qty" aria-live="polite">' + option.quantity + "<small>" + units(option.quantity) + "</small></span>" +
+        '<button type="button" data-bv-action="inc" data-bv-pos="' + pos + '" data-bv-product="' + id + '" aria-label="Aumentar ' + name + '"' + (busy || (atStock ? " disabled" : "")) + ">+</button>" +
+        '</div><button type="button" class="bv-remove" data-bv-action="remove" data-bv-pos="' + pos + '" data-bv-product="' + id + '" aria-label="Tirar ' + name + ' da cesta"' + busy + ">✕ Tirar</button></div>" +
+        (canChooseOthers(item)
+          ? '<button type="button" class="bv-options" data-bv-action="options" data-bv-pos="' + pos + '" data-bv-product="' + id + '"' + busy + ">" + esc(optionsLabel(item)) + "</button>"
+          : "") +
+        "</article>";
+    }
+
+    function removedMarkup(data, item, base, optional) {
+      // base: produto como veio na cesta (ou o produto padrão, quando a posição é opcional).
+      const pos = esc(item.position_id);
+      const busy = data.changing ? " disabled" : "";
+      return '<article class="bv-card ' + (optional ? "is-optional" : "is-removed") + '" data-product-row="' + pos + '" data-bv-card="' + esc(base.product_id) + '">' +
+        '<div class="bv-head">' + photo(base.image_url, "") +
+        '<div class="bv-text"><h4 class="bv-name">' + esc(base.name) + '</h4><p class="bv-price">' +
+        (optional ? money(Number(base.price_cents || 0)) + " cada · não vem nesta cesta" : "Você tirou este produto") + "</p></div></div>" +
+        '<button type="button" class="bv-restore" data-bv-action="' + (optional ? "add-optional" : "restore") + '" data-bv-pos="' + pos + '" data-bv-product="' + esc(base.product_id) + '"' + busy + ">" +
+        (optional ? "＋ Colocar na cesta" : "↩ Colocar de volta na cesta") + "</button>" +
+        (optional && canChooseOthers(item)
+          ? '<button type="button" class="bv-options" data-bv-action="options" data-bv-pos="' + pos + '" data-bv-product=""' + busy + ">" + esc(optionsLabel(item)) + "</button>"
+          : "") +
+        "</article>";
+    }
+
+    function positionMarkup(data, item) {
+      const base = baseOf(data, item);
+      const options = optionsOf(item);
+      const state_ = compare(base, options);
+      const cards = options.map((option) => cardMarkup(data, item, option, state_));
+      if (!state_.swapped) state_.missing.forEach((row) => cards.push(removedMarkup(data, item, row, false)));
+      return cards.join("");
+    }
+
+    function isOptional(data, item) {
+      const base = baseOf(data, item);
+      return Boolean(base && !baseOptions(base).length && !optionsOf(item).length && base.fallback && base.fallback.product_id);
+    }
+
+    function productListMarkup(data) {
+      const groups = new Map();
+      const optional = data.items.filter((item) => isOptional(data, item));
+      data.items.filter((item) => !isOptional(data, item)).forEach((item) => {
+        const aisle = aisleOf(item.label);
+        if (!groups.has(aisle)) groups.set(aisle, []);
+        groups.get(aisle).push(item);
+      });
+      const order = AISLES.map(([name]) => name).concat(OTHER_AISLE);
+      const sections = order.filter((name) => groups.has(name)).map((name) => {
+        const cards = groups.get(name).map((item) => positionMarkup(data, item)).join("");
+        return cards ? '<section class="bv-aisle" aria-label="' + esc(name) + '"><h3 class="bv-aisle-title">' + esc(name) + '</h3><div class="bv-cards">' + cards + "</div></section>" : "";
+      }).join("") + (optional.length
+        ? '<section class="bv-aisle bv-extra" aria-label="Quer colocar mais alguma coisa?"><h3 class="bv-aisle-title">Quer colocar mais alguma coisa?</h3>' +
+          '<p class="bv-extra-note">Estes produtos não vêm nesta cesta. Se quiser, é só colocar.</p><div class="bv-cards">' +
+          optional.map((item) => removedMarkup(data, item, baseOf(data, item).fallback, true)).join("") + "</div></section>"
+        : "");
+      const count = unitCount(data);
+      return '<div class="bv-intro"><p class="bv-count"><strong>' + count + " " + (count === 1 ? "produto" : "produtos") + "</strong> nesta cesta</p>" +
+        '<div class="bv-tip"><p><strong>Estes são os produtos da sua cesta.</strong> Se quiser, em cada produto você pode:</p>' +
+        "<ul><li><b>− e +</b> levar mais ou menos</li><li><b>Outras marcas</b> trocar, ou levar outra junto</li><li><b>✕ Tirar</b> tirar da cesta</li></ul>" +
+        '<p>Se não quiser mudar nada, é só tocar no botão vermelho <span class="bv-only-stacked">lá embaixo</span><span class="bv-only-side">ao lado</span>.</p></div></div>' +
+        '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>";
+    }
+
+    function changesMarkup(lines) {
+      return lines.map((line) => '<div class="bv-change"><span>' + esc(line.text) + '</span><b class="' + (line.cents < 0 ? "is-less" : "is-more") + '">' + signed(line.cents) + "</b></div>").join("");
+    }
+
+    function updateFooter(data) {
+      const link = $("bv-changes-link");
+      const label = $("detail-total-label");
+      const side = $("bv-side");
+      const lines = data && data.detailLoaded && !data.error ? changesFor(data) : [];
+      if (link) {
+        link.hidden = !lines.length;
+        link.textContent = "Ver o que mudei (" + lines.length + ")";
+      }
+      if (label) label.classList.toggle("bv-label-replaced", lines.length > 0);
+      if (side) {
+        if (!data || !data.detailLoaded || data.error) {
+          side.innerHTML = "";
+        } else {
+          const count = unitCount(data);
+          const image = typeof basketImage === "function" && state.activeKey ? basketImage(state.activeKey) : "";
+          side.innerHTML = '<div class="bv-side-head">' + (image ? '<img src="' + esc(image) + '" alt="" width="72" height="72">' : "") +
+            "<div><strong>" + esc(/^cesta\b/i.test(String(data.basket && data.basket.name || "")) ? data.basket.name : "Cesta " + (data.basket && data.basket.name || "")) + "</strong><span>" + count + " " + (count === 1 ? "produto" : "produtos") + "</span></div></div>" +
+            '<div class="bv-side-changes"><h4>O que você mudou</h4>' +
+            (lines.length ? changesMarkup(lines) : "<p>Nenhuma mudança. A cesta vem como está.</p>") + "</div>";
+          side.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => { img.hidden = true; }, { once: true }));
+        }
+      }
+    }
+
+    function stockAvailable(option) {
+      return toInt(option && option.stock_quantity) > 0 && option.is_active !== false;
+    }
+
+    function optionsDialog(data, item) {
+      const current = optionsOf(item);
+      const from = current.find((option) => option.product_id === String(dialog.productId)) || null;
+      const selectedIds = new Set(current.map((option) => option.product_id));
+      const name = shortName(item.label);
+      const title = name ? "Outras marcas de " + name : "Outras marcas";
+      let body = "";
+      current.forEach((option) => {
+        body += '<div class="bv-opt is-current">' + photo(option.image_url, "") + '<div class="bv-text"><h4 class="bv-name">' + esc(option.name) +
+          '</h4><p class="bv-in">✓ Na sua cesta: ' + option.quantity + "</p></div></div>";
+      });
+      const loading = !item._optionsLoaded && !item._optionsError;
+      const others = alternativesOf(item).filter((option) => !selectedIds.has(String(option.product_id)) && stockAvailable(option));
+      body += '<p class="bv-opt-label">' + esc(title) + ":</p>";
+      if (loading) body += '<p class="bv-status" role="status">Carregando as outras marcas…</p>';
+      else if (item._optionsError) body += '<p class="bv-status" role="alert">Não foi possível carregar as outras marcas.</p><button type="button" class="bv-secondary" data-bv-action="retry-options" data-bv-pos="' + esc(item.position_id) + '">Tentar novamente</button>';
+      else if (!others.length) body += '<p class="bv-status">No momento não há outras marcas disponíveis.</p>';
+      const busy = data.changing ? " disabled" : "";
+      others.forEach((option) => {
+        const id = esc(option.product_id);
+        const canSwap = Boolean(from) && toInt(option.stock_quantity) >= from.quantity;
+        body += '<div class="bv-opt">' + '<div class="bv-opt-row">' + photo(option.image_url, "") +
+          '<div class="bv-text"><h4 class="bv-name">' + esc(option.name || "Produto") + '</h4><p class="bv-price"><b>' + money(Number(option.price_cents || 0)) + "</b> cada</p></div></div>" +
+          '<div class="bv-two">' +
+          (from ? '<button type="button" class="bv-swap" data-bv-action="swap" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + (canSwap ? busy : " disabled") + ">Trocar por este</button>" : "") +
+          '<button type="button" class="bv-also" data-bv-action="also" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + busy + ">＋ " + (from ? "Levar também" : "Colocar na cesta") + "</button></div></div>";
+      });
+      const sub = from
+        ? "<p><b>Trocar por este</b>: tira o que está na cesta e coloca este.</p><p><b>Levar também</b>: fica com os dois.</p>"
+        : "<p>Escolha o produto que você quer colocar na cesta.</p>";
+      return { title, sub, body, foot: '<button type="button" class="bv-secondary" data-bv-close>Voltar para a cesta</button>' };
+    }
+
+    function removeDialog(data, item) {
+      const option = optionsOf(item).find((row) => row.product_id === String(dialog.productId));
+      if (!option) return null;
+      const name = shortName(item.label);
+      const busy = data.changing ? " disabled" : "";
+      return {
+        title: name ? "Tirar " + name + " da cesta?" : "Tirar este produto da cesta?",
+        sub: "",
+        body: '<div class="bv-opt is-plain">' + photo(option.image_url, "") + '<div class="bv-text"><h4 class="bv-name">' + esc(option.name) + '</h4><p class="bv-price">' +
+          option.quantity + " " + units(option.quantity) + '</p></div></div><p class="bv-money">Sua cesta fica <b>' + money(option.quantity * option.price_cents) +
+          " mais barata.</b><br>Você pode colocar de volta depois.</p>",
+        foot: '<button type="button" class="bv-primary" data-bv-action="remove-confirm" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + esc(option.product_id) + '"' + busy + ">Sim, tirar da cesta</button>" +
+          '<button type="button" class="bv-secondary" data-bv-close>Não, deixar na cesta</button>'
+      };
+    }
+
+    function summaryDialog(data) {
+      const lines = changesFor(data);
+      if (!lines.length) return null;
+      return {
+        title: "O que você mudou",
+        sub: "",
+        body: '<div class="bv-summary">' + changesMarkup(lines) +
+          '<div class="bv-change bv-total"><span>Total da cesta</span><b>' + money(Number(data.totalCents || 0)) + "</b></div></div>",
+        foot: '<button type="button" class="bv-secondary" data-bv-close>Voltar para a cesta</button>'
+      };
+    }
+
+    function ensureDialogNode() {
+      let node = document.getElementById("bv-dialog");
+      if (node) return node;
+      node = document.createElement("div");
+      node.id = "bv-dialog";
+      node.className = "bv-dialog";
+      node.hidden = true;
+      node.innerHTML = '<div class="bv-backdrop" data-bv-close></div><div class="bv-panel" role="dialog" aria-modal="true" aria-labelledby="bv-dialog-title"></div>';
+      document.body.appendChild(node);
+      return node;
+    }
+
+    function renderDialog() {
+      const node = document.getElementById("bv-dialog");
+      if (!node || node.hidden) return;
+      const data = activeData();
+      const item = itemOf(data, dialog.positionId);
+      let content = null;
+      if (data && dialog.type === "summary") content = summaryDialog(data);
+      else if (data && item && dialog.type === "options") content = optionsDialog(data, item);
+      else if (data && item && dialog.type === "remove") content = removeDialog(data, item);
+      if (!content) {
+        closeDialog();
+        return;
+      }
+      const panel = node.querySelector(".bv-panel");
+      const previous = panel.querySelector(".bv-panel-body");
+      const scrollTop = previous ? previous.scrollTop : 0;
+      panel.innerHTML = '<div class="bv-panel-head"><h2 id="bv-dialog-title">' + esc(content.title) + "</h2>" +
+        (content.sub ? '<div class="bv-panel-sub">' + content.sub + "</div>" : "") +
+        '<button type="button" class="bv-close" data-bv-close aria-label="Fechar">✕</button></div>' +
+        '<div class="bv-panel-body">' + content.body + "</div>" +
+        '<div class="bv-panel-foot">' + content.foot + "</div>";
+      panel.querySelector(".bv-panel-body").scrollTop = scrollTop;
+      panel.querySelectorAll("img").forEach((image) => image.addEventListener("error", () => { image.src = "../img/logoantonia5.png"; }, { once: true }));
+    }
+
+    function openDialog(type, positionId, productId, opener) {
+      const node = ensureDialogNode();
+      Object.assign(dialog, { type, positionId: String(positionId || ""), productId: String(productId || ""), opener: opener || null });
+      node.hidden = false;
+      document.body.classList.add("bv-dialog-open");
+      renderDialog();
+      const panel = node.querySelector(".bv-panel");
+      const first = panel && (panel.querySelector(".bv-panel-foot .bv-primary") || panel.querySelector(".bv-close"));
+      if (first) first.focus({ preventScroll: true });
+    }
+
+    function closeDialog() {
+      const node = document.getElementById("bv-dialog");
+      if (!node || node.hidden) return;
+      node.hidden = true;
+      document.body.classList.remove("bv-dialog-open");
+      const opener = dialog.opener;
+      Object.assign(dialog, { type: "", positionId: "", productId: "", opener: null });
+      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    }
+
+    async function openOptions(positionId, productId, opener) {
+      openDialog("options", positionId, productId, opener);
+      await basket.ensureAllOptions(positionId);
+      if (dialog.type === "options" && dialog.positionId === String(positionId)) renderDialog();
+    }
+
+    function setQuantities(positionId, updates, message) {
+      return basket.setOptionQuantities(positionId, updates, message);
+    }
+
+    async function handle(action, button) {
+      const data = activeData();
+      if (!data || !data.detailLoaded) return;
+      const positionId = button.dataset.bvPos || "";
+      const productId = button.dataset.bvProduct || "";
+      const item = itemOf(data, positionId);
+      if (action === "summary") { openDialog("summary", "", "", button); return; }
+      if (action === "retry-options") {
+        if (item) { item._optionsError = false; renderDialog(); await basket.ensureAllOptions(positionId); renderDialog(); }
+        return;
+      }
+      if (!item || data.changing) return;
+      const options = optionsOf(item);
+      const option = options.find((row) => row.product_id === String(productId));
+      const base = baseOf(data, item);
+      if (action === "options") { await openOptions(positionId, productId, button); return; }
+      if (action === "remove") { openDialog("remove", positionId, productId, button); return; }
+      if (action === "dec") {
+        if (!option) return;
+        if (option.quantity <= 1) { openDialog("remove", positionId, productId, button); return; }
+        await setQuantities(positionId, [{ product_id: option.product_id, quantity: option.quantity - 1 }]);
+        return;
+      }
+      if (action === "inc") {
+        if (!option) return;
+        await setQuantities(positionId, [{ product_id: option.product_id, quantity: option.quantity + 1 }]);
+        return;
+      }
+      if (action === "remove-confirm") {
+        if (!option) { closeDialog(); return; }
+        closeDialog();
+        if (await setQuantities(positionId, [{ product_id: option.product_id, quantity: 0 }])) {
+          toast("Produto tirado da cesta. Você pode colocar de volta quando quiser.");
+        }
+        return;
+      }
+      if (action === "restore" || action === "add-optional") {
+        const row = action === "restore"
+          ? baseOptions(base).find((entry) => String(entry.product_id) === String(productId))
+          : base && base.fallback;
+        if (!row || !row.product_id) return;
+        const quantity = action === "restore" ? Math.max(1, toInt(row.quantity)) : 1;
+        await setQuantities(positionId, [{ product_id: row.product_id, quantity, choice: row }]);
+        return;
+      }
+      if (action === "swap" || action === "also") {
+        const choice = alternativesOf(item).find((row) => String(row.product_id) === String(productId));
+        if (!choice) return;
+        const existing = options.find((row) => row.product_id === String(productId));
+        const from = options.find((row) => row.product_id === String(dialog.productId));
+        let updates;
+        if (action === "swap" && from) {
+          updates = [{ product_id: from.product_id, quantity: 0 }, { product_id: choice.product_id, quantity: (existing ? existing.quantity : 0) + from.quantity, choice }];
+        } else {
+          updates = [{ product_id: choice.product_id, quantity: (existing ? existing.quantity : 0) + 1, choice }];
+        }
+        closeDialog();
+        if (await setQuantities(positionId, updates, "Essa troca não está disponível agora. A escolha anterior foi mantida.")) {
+          toast(action === "swap" ? "Pronto, produto trocado." : "Colocamos na cesta. Use + para levar mais.");
+        }
+      }
+    }
+
+    document.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest("[data-bv-close]")) { closeDialog(); return; }
+      const button = target.closest("[data-bv-action]");
+      if (!button || button.disabled) return;
+      event.preventDefault();
+      void handle(button.dataset.bvAction, button);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeDialog();
+    });
+
+    return {
+      productListMarkup,
+      updateFooter,
+      refreshDialog: renderDialog,
+      closeDialog,
+      changesFor,
+      unitCount
+    };
+  }
+
+  window.DonaStorefrontBasketView = { create, changesFor, unitCount, aisleOf, shortName };
+})();
