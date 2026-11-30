@@ -1,0 +1,31 @@
+/* Produtos Extras do site: andares e seções. */
+.extra-shelves-admin { margin-bottom: 34px; }
+.xs-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.xs-heading p { max-width: 720px; }
+.xs-top-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.xs-floors { display: grid; gap: 14px; }
+.xs-floor { padding: 14px; border: 1px solid #e6d9c8; border-radius: 14px; background: #fff; }
+.xs-floor.is-inactive, .xs-shelf.is-inactive { opacity: .65; }
+.xs-floor-head, .xs-shelf-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 10px; }
+.xs-title { display: grid; gap: 4px; color: #62564b; font-size: .74rem; font-weight: 800; }
+.xs-title input, .xs-rule select, .xs-words input { width: 100%; min-height: 40px; padding: 7px 10px; border: 1px solid #ddcbbb; border-radius: 9px; background: #fff; color: var(--ink, #302923); font: inherit; font-size: .9rem; }
+.xs-floor-head .xs-title input { font-size: 1.05rem; font-weight: 800; }
+.xs-count { padding: 4px 10px; border-radius: 999px; background: #eef4ea; color: #2a6334; font-size: .78rem; font-weight: 800; white-space: nowrap; }
+.xs-count.is-empty { background: #fff1ea; color: #8b3028; }
+.xs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.xs-active { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 700; color: #4a3a2f; }
+.xs-toggle { margin-top: 10px; padding: 6px 0; border: 0; background: none; color: #7e3029; font: inherit; font-size: .86rem; font-weight: 800; cursor: pointer; }
+.xs-shelves { display: grid; gap: 10px; margin-top: 8px; }
+.xs-shelf { padding: 12px; border: 1px solid #efe5d8; border-radius: 12px; background: #fbf8f3; }
+.xs-rule { display: grid; gap: 8px; margin-top: 10px; }
+.xs-rule > label { display: grid; gap: 4px; color: #62564b; font-size: .74rem; font-weight: 800; }
+.xs-subgroups { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.xs-subgroups label { display: inline-flex; align-items: center; gap: 5px; font-size: .84rem; color: #3d332c; }
+.xs-subgroups small { color: #8a7e73; }
+.xs-hint { margin: 0; font-size: .76rem; }
+.xs-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.xs-words label { display: grid; gap: 4px; color: #62564b; font-size: .74rem; font-weight: 800; }
+.xs-old-heading { margin-top: 10px; padding-top: 18px; border-top: 1px dashed #d9c6ad; }
+@media (max-width: 760px) {
+  .xs-floor-head, .xs-shelf-head, .xs-words { grid-template-columns: minmax(0, 1fr); }
+}
