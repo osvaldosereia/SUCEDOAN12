@@ -477,9 +477,39 @@ body.basket-detail-open .toast {
 /* Produtos Extras (aprovado em 30/11/2026): só produtos de fora da cesta, em andares
    (Higiene, Bebê, Despensa...) com seções (Shampoo, Fraldas...). Cada andar mostra um
    carrossel; os botões de seção trocam os produtos dele ali mesmo. */
-.bv-extras { margin-top: 26px; }
-.bv-extras .bv-shelf { background: #f3ece2; }
-.bv-extras .bv-shelf-offers { background: #fdf3d8; }
+/* Separação bem visível entre a cesta e os Produtos Extras (pedido do dono). */
+.bv-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin: 22px 0 0;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: #2a6334;
+  color: #fff;
+}
+.bv-end strong { font-size: 1.25rem; line-height: 1.2; }
+.bv-end span { font-size: 1.05rem; font-weight: 700; }
+.bv-extras {
+  margin: 34px -6px 0;
+  padding: 18px 12px 14px;
+  border-top: 6px solid #3d6f99;
+  border-radius: 22px;
+  background: #e8f0f6;
+}
+.bv-extras-head { margin: 0 4px 14px; }
+.bv-extras-title { margin: 0; color: #1d3f5c; font-size: 1.5rem; line-height: 1.2; }
+.bv-extras-note { margin: 4px 0 0; color: #2d4e69; font-size: 1.05rem; font-weight: 700; }
+.bv-extras .bv-shelf { background: #fff; box-shadow: 0 1px 6px rgba(29, 63, 92, .1); }
+.bv-extras .bv-shelf .bv-leve-card { box-shadow: 0 0 0 1px #dfe7ee; }
+.bv-extras .bv-shelf .bv-leve-card.is-in-basket { box-shadow: 0 0 0 2px #2a6334; }
+.bv-extras .bv-shelf-offers { background: #fff7df; }
+.bv-extras .bv-leve-add { background: #1d5a85; }
+.bv-extras .bv-leve-arrow { border-color: #7fa3c2; color: #1d3f5c; }
+.bv-extras .bv-leve-arrow:disabled { border-color: #c9d8e5; background: #f1f5f9; color: #9fb3c4; }
+.bv-extras .bv-leve-more { color: #1d3f5c; }
 .bv-extras .bv-shelf .bv-leve-title { color: var(--brand-dark, #5d211d); font-size: 1.2rem; }
 .bv-shelf-tabs {
   display: flex;
