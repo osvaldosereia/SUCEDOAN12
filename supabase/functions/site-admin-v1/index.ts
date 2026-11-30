@@ -5682,6 +5682,132 @@ async function builderCategoriesAdminSave(input: any) {
   return { categories:saved.data||[] };
 }
 
+// Produtos Extras novos (andares e seções da página da cesta). Cada seção é uma regra:
+// subcategoria e sub-subcategoria do produto, mais palavras que o nome precisa ter ou não ter.
+const EXTRA_SHELF_KEY = /^[a-z0-9-]{2,60}$/;
+
+function extraShelfSlug(text: string, taken: Set<string>) {
+  const base = String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "secao";
+  let key = base.length >= 2 ? base : base + "-1";
+  for (let index = 2; taken.has(key); index += 1) key = base.slice(0, 36) + "-" + index;
+  taken.add(key);
+  return key;
+}
+
+function extraShelfList(value: unknown) {
+  const raw = Array.isArray(value) ? value : String(value || "").split(/[,;\n]/);
+  return [...new Set(raw.map((item) => clean(item, 80)).filter(Boolean))].slice(0, 30);
+}
+
+function extraShelfPattern(value: unknown) {
+  const text = clean(value, 200);
+  if (!text) return { value: null };
+  try { new RegExp(text, "i"); } catch (_) { return { error: true }; }
+  return { value: text };
+}
+
+async function extraShelvesAdminList() {
+  const [floors, shelves, layout, products] = await Promise.all([
+    db.from("site_extra_floors").select("key,title,sort_order,is_active").order("sort_order"),
+    db.from("site_extra_shelves").select("key,floor_key,title,sort_order,is_active,groups,subgroups,name_pattern,name_exclude").order("sort_order"),
+    db.rpc("site_extra_shelves_v1"),
+    db.from("products").select("customer_subcategory,subcategory,category,customer_subsubcategory,subsubcategory").eq("is_active", true).gt("stock", 0).limit(5000),
+  ]);
+  for (const result of [floors, shelves, products]) if (result.error) throw result.error;
+  const counts: Record<string, number> = {};
+  if (!layout.error) {
+    for (const floor of layout.data?.floors || []) for (const shelf of floor.shelves || []) counts[String(shelf.key)] = (shelf.product_ids || []).length;
+  }
+  const pairs = new Map<string, { group: string; subgroup: string; count: number }>();
+  for (const row of products.data || []) {
+    const group = String(row.customer_subcategory || row.subcategory || row.category || "").trim();
+    const subgroup = String(row.customer_subsubcategory || row.subsubcategory || "").trim();
+    if (!group) continue;
+    const key = group + "\u0000" + subgroup;
+    const entry = pairs.get(key) || { group, subgroup, count: 0 };
+    entry.count += 1;
+    pairs.set(key, entry);
+  }
+  return {
+    floors: floors.data || [],
+    shelves: (shelves.data || []).map((shelf: any) => ({ ...shelf, product_count: counts[String(shelf.key)] || 0 })),
+    categories: [...pairs.values()].sort((a, b) => a.group.localeCompare(b.group, "pt-BR") || a.subgroup.localeCompare(b.subgroup, "pt-BR")),
+    layout_ok: !layout.error,
+  };
+}
+
+async function extraShelvesAdminSave(input: any) {
+  const floorsInput = Array.isArray(input.floors) ? input.floors.slice(0, 40) : null;
+  const shelvesInput = Array.isArray(input.shelves) ? input.shelves.slice(0, 200) : null;
+  if (!floorsInput || !shelvesInput) return { error: "extra_shelves_invalid", status: 400, message: "Envie os andares e as seções." };
+  const before = await Promise.all([
+    db.from("site_extra_floors").select("*"),
+    db.from("site_extra_shelves").select("*"),
+  ]);
+  for (const result of before) if (result.error) throw result.error;
+  const taken = new Set<string>();
+  const floorKeyMap = new Map<string, string>();
+  const floors = [] as any[];
+  for (const [index, floor] of floorsInput.entries()) {
+    const title = clean(floor?.title, 60);
+    if (title.length < 2) return { error: "extra_floor_title_required", status: 400, message: "Dê um nome a cada andar." };
+    const given = String(floor?.key || "");
+    const key = EXTRA_SHELF_KEY.test(given) && !taken.has(given) ? (taken.add(given), given) : extraShelfSlug(title, taken);
+    floorKeyMap.set(String(floor?.client_key || given || key), key);
+    floors.push({ key, title, sort_order: (index + 1) * 10, is_active: floor?.is_active !== false, updated_at: new Date().toISOString() });
+  }
+  const shelfTaken = new Set<string>();
+  const shelves = [] as any[];
+  for (const [index, shelf] of shelvesInput.entries()) {
+    const title = clean(shelf?.title, 60);
+    if (title.length < 2) return { error: "extra_shelf_title_required", status: 400, message: "Dê um nome a cada seção." };
+    const floorKey = floorKeyMap.get(String(shelf?.floor_key || ""));
+    if (!floorKey) return { error: "extra_shelf_floor_invalid", status: 400, message: "A seção “" + title + "” está num andar que não existe mais." };
+    const groups = extraShelfList(shelf?.groups);
+    if (!groups.length) return { error: "extra_shelf_groups_required", status: 400, message: "Escolha a subcategoria da seção “" + title + "”." };
+    const pattern = extraShelfPattern(shelf?.name_pattern);
+    const exclude = extraShelfPattern(shelf?.name_exclude);
+    if (pattern.error || exclude.error) return { error: "extra_shelf_pattern_invalid", status: 400, message: "As palavras da seção “" + title + "” têm um caractere inválido." };
+    const given = String(shelf?.key || "");
+    const key = EXTRA_SHELF_KEY.test(given) && !shelfTaken.has(given) ? (shelfTaken.add(given), given) : extraShelfSlug(title, shelfTaken);
+    shelves.push({
+      key, floor_key: floorKey, title, sort_order: (index + 1) * 10, is_active: shelf?.is_active !== false,
+      groups, subgroups: extraShelfList(shelf?.subgroups), name_pattern: pattern.value, name_exclude: exclude.value,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  const restore = async () => {
+    await db.from("site_extra_shelves").delete().neq("key", "");
+    await db.from("site_extra_floors").delete().neq("key", "");
+    if ((before[0].data || []).length) await db.from("site_extra_floors").insert(before[0].data);
+    if ((before[1].data || []).length) await db.from("site_extra_shelves").insert(before[1].data);
+  };
+  const keepFloors = floors.map((floor) => floor.key);
+  const keepShelves = shelves.map((shelf) => shelf.key);
+  const steps = [
+    () => db.from("site_extra_floors").upsert(floors, { onConflict: "key" }),
+    () => db.from("site_extra_shelves").upsert(shelves, { onConflict: "key" }),
+    () => keepShelves.length
+      ? db.from("site_extra_shelves").delete().not("key", "in", "(" + keepShelves.join(",") + ")")
+      : db.from("site_extra_shelves").delete().neq("key", ""),
+    () => keepFloors.length
+      ? db.from("site_extra_floors").delete().not("key", "in", "(" + keepFloors.join(",") + ")")
+      : db.from("site_extra_floors").delete().neq("key", ""),
+  ];
+  for (const step of steps) {
+    const result = await step();
+    if (result.error) { await restore(); throw result.error; }
+  }
+  // Confere se a vitrine ainda monta (uma palavra inválida para o banco derrubaria a vitrine).
+  const check = await db.rpc("site_extra_shelves_v1");
+  if (check.error) {
+    await restore();
+    return { error: "extra_shelves_check_failed", status: 400, message: "Uma das palavras usadas nas seções não é aceita. Nada foi alterado." };
+  }
+  return { saved: true, ...(await extraShelvesAdminList()) };
+}
+
 async function extraSectionsList() {
   const result = await db.from("basket_extra_themes")
     .select("id,name,sort_order,search_terms,sales_categories,is_active,created_at,updated_at")
@@ -5925,6 +6051,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "basket_grid_include") result = await basketGridInclude(input);
     else if (req.method === "POST" && action === "basket_grid_create") result = await basketGridCreate(input);
     else if (req.method === "POST" && action === "extra_sections_list") result = await extraSectionsList();
+    else if (req.method === "POST" && action === "extra_shelves_admin_list") result = await extraShelvesAdminList();
+    else if (req.method === "POST" && action === "extra_shelves_admin_save") result = await extraShelvesAdminSave(input);
     else if (req.method === "POST" && action === "builder_categories_admin_list") result = await builderCategoriesAdminList();
     else if (req.method === "POST" && action === "builder_categories_admin_save") result = await builderCategoriesAdminSave(input);
     else if (req.method === "POST" && action === "extra_section_save") result = await extraSectionSave(input);
