@@ -957,9 +957,19 @@
     if (!state.pickerProducts.length && !state.pickerLoading) loadPickerProducts(true);
   }
 
+  // Em telas menores o painel de produtos abre como gaveta, por cima da grade,
+  // para a tabela de quantidades usar a largura toda.
+  function setPickerOpen(open) {
+    const picker = $("basket-product-picker");
+    if (!picker) return;
+    picker.classList.toggle("is-open", open);
+    document.body.classList.toggle("basket-picker-open", open);
+  }
+
   function openPicker(key) {
     const type = findType(key);
     if (!type) return;
+    setPickerOpen(true);
     state.expandedTypeKeys.add(String(key));
     state.pickerTypeKey = String(key);
     renderGrid();
@@ -1818,6 +1828,7 @@
       const target = event.target.closest("button");
       if (!target) return;
       if (target.id === "retry-baskets") { loadBaskets(); return; }
+      if (target.id === "close-basket-picker") { setPickerOpen(false); return; }
       if (target.id === "add-basket-type") { addType(); return; }
       if (target.id === "sort-basket-options") { sortAllOptions(); return; }
       if (target.id === "add-basket-template") { openCreateBasketDialog(); return; }
@@ -1999,6 +2010,9 @@
       if (placeholder?.classList.contains("basket-product-photo-placeholder")) placeholder.hidden = false;
     }, true);
 
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && $("basket-product-picker")?.classList.contains("is-open") && !document.querySelector("dialog[open]")) setPickerOpen(false);
+    });
     document.addEventListener("dona-admin-ready", startAlerts);
     if ($("admin-app") && !$("admin-app").hidden) startAlerts();
   }
