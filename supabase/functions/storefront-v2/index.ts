@@ -450,6 +450,43 @@ async function basketAisles(basketId:string,compositionNumber:number){
   })).filter((aisle:any)=>aisle.position_ids.length);
   return {ok:true,aisles,position_roles:positionRoles,leve};
 }
+// Produtos Extras da página da cesta: andares e seções só com produtos de fora da cesta.
+// A escolha dos produtos é do banco (site_extra_shelves_v1); aqui entram preço e estoque de venda.
+let extraShelvesCache:{at:number,data:any}|null=null;
+async function extraShelves(){
+  if(extraShelvesCache&&Date.now()-extraShelvesCache.at<60_000)return extraShelvesCache.data;
+  const layout=await db.rpc("site_extra_shelves_v1");
+  if(layout.error)throw layout.error;
+  const raw=layout.data||{};
+  const floorsRaw=Array.isArray(raw.floors)?raw.floors:[];
+  const offerIds=(Array.isArray(raw.offers)?raw.offers:[]).map((id:any)=>String(id));
+  const ids=[...new Set(offerIds.concat(floorsRaw.flatMap((floor:any)=>(floor.shelves||[]).flatMap((shelf:any)=>(shelf.product_ids||[]).map((id:any)=>String(id))))))];
+  const products=await moldProductsMap(ids);
+  const stock=new Map<string,number>();
+  for(let index=0;index<ids.length;index+=150){
+    const part=await orderableProductStockMap(ids.slice(index,index+150));
+    part.forEach((value,key)=>stock.set(key,value));
+  }
+  const cards:Record<string,any>={};
+  const available=(id:string)=>{
+    if(cards[id])return true;
+    const product=products.get(id);
+    if(!product||product.is_active!==true)return false;
+    const card=pub(product,stock.get(id)||0);
+    if(card.stock_quantity<=0||!card.price_available)return false;
+    cards[id]=card;
+    return true;
+  };
+  const floors=floorsRaw.map((floor:any)=>({
+    key:String(floor.key),title:String(floor.title||""),
+    shelves:(floor.shelves||[]).map((shelf:any)=>({key:String(shelf.key),title:String(shelf.title||""),product_ids:(shelf.product_ids||[]).map((id:any)=>String(id)).filter(available)}))
+      .filter((shelf:any)=>shelf.product_ids.length)
+  })).filter((floor:any)=>floor.shelves.length);
+  const offers=offerIds.filter(available).filter((id:string)=>cards[id]?.is_offer===true);
+  const data={ok:true,offers,floors,products:cards};
+  extraShelvesCache={at:Date.now(),data};
+  return data;
+}
 async function moldQuote(payload:any){
   const id=uid(payload?.basket_id),n=Math.trunc(Number(payload?.composition_number||1)),allowUnavailablePreview=payload?.allow_unavailable_preview===true;
   if(!id)return {error:"invalid_basket",status:400};
@@ -1625,6 +1662,10 @@ Deno.serve(async(req:Request)=>{
     if(req.method==="GET"&&action==="basket_aisles"){
       const r=await basketAisles(u.searchParams.get("basket_id")||"",Math.trunc(Number(u.searchParams.get("composition_number")||0)));
       return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"public, max-age=60"});
+    }
+    if(req.method==="GET"&&action==="extra_shelves"){
+      const r=await extraShelves();
+      return json(req,r,200,{"Cache-Control":"public, max-age=120"});
     }
     if(req.method==="GET"&&action==="basket_extra_products"){const r=await basketExtraProducts(u.searchParams.get("theme_id")||"",u.searchParams.get("offset")||0,u.searchParams.get("limit")||15);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
     if(req.method==="GET"&&action==="resolve_identity_code"){const r=await resolveCode(req,u.searchParams.get("code"));return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,{ok:true,...r},200,{"Cache-Control":"no-store"})}

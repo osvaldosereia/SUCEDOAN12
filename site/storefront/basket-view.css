@@ -473,3 +473,63 @@ body.basket-detail-open .toast {
 @media (min-width: 640px) {
   .bv-leve-track { --leve-gap: 14px; grid-auto-columns: calc((100% - 2 * var(--leve-gap)) / 3); }
 }
+
+/* Produtos Extras (aprovado em 30/11/2026): só produtos de fora da cesta, em andares
+   (Higiene, Bebê, Despensa...) com seções (Shampoo, Fraldas...). Cada andar mostra um
+   carrossel; os botões de seção trocam os produtos dele ali mesmo. */
+.bv-extras { margin-top: 26px; }
+.bv-extras .bv-shelf { background: #f3ece2; }
+.bv-extras .bv-shelf-offers { background: #fdf3d8; }
+.bv-extras .bv-shelf .bv-leve-title { color: var(--brand-dark, #5d211d); font-size: 1.2rem; }
+.bv-shelf-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.bv-shelf-tabs button {
+  min-height: 44px;
+  padding: 5px 12px;
+  border: 2px solid #d9c6ad;
+  border-radius: 999px;
+  background: #fff;
+  color: #4a3a2f;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.bv-shelf-tabs button[aria-pressed="true"] {
+  border-color: var(--brand, #7e3029);
+  background: var(--brand, #7e3029);
+  color: #fff;
+}
+.bv-shelf-tabs button:focus-visible { outline: 3px solid #1d5a85; outline-offset: 2px; }
+.bv-leve-card.is-in-basket { box-shadow: 0 0 0 2px #2a6334, 0 1px 6px rgba(60, 30, 10, .08); }
+.bv-extra-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3rem;
+  overflow: hidden;
+  border: 2px solid #2a6334;
+  border-radius: 14px;
+  background: #fff;
+}
+.bv-extra-stepper button {
+  flex: 1 1 0;
+  min-width: 44px;
+  max-width: 3.4rem;
+  height: 3rem;
+  border: 0;
+  background: #eaf3e8;
+  color: #1f4d29;
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bv-extra-stepper button:disabled { background: #f1efeb; color: #9a918a; cursor: not-allowed; }
+.bv-extra-stepper span { flex: 1; color: #1f4d29; font-size: 1.15rem; font-weight: 800; text-align: center; }
+.extras-search-only { margin-top: 18px; }
