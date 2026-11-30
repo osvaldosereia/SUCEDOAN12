@@ -221,3 +221,73 @@ body .experiment-page #home-extra-checkout { min-height: 48px; font-size: 1.05re
   }
 }
 body .experiment-page .product-carousel:not([data-option-carousel]) .product-option-stepper { width: auto; max-width: max-content; }
+
+/* Cartões verticais (aprovado em 30/11/2026): foto grande em cima, nome, preço e − e +.
+   Duas colunas no celular, grade no computador. Vale para Monte sua Cesta, Ofertas e
+   Produtos Extras (a página da cesta continua com o cartão horizontal). */
+html body .experiment-page .product-carousel:not([data-option-carousel]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  padding: 10px !important;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice > img {
+  order: -1;
+  flex: none;
+  width: 100% !important;
+  height: 8.5rem !important;
+  grid-row: auto !important;
+  padding: 6px;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice > .product-choice-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-choice-copy strong {
+  font-size: 1rem;
+  line-height: 1.25;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-choice-meta {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  margin-top: auto;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-option-stepper {
+  width: 100% !important;
+  max-width: none !important;
+  justify-content: space-between;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-option-quantity { flex: 1; }
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-choice-offer {
+  top: 14px;
+  left: 14px;
+}
+@media (min-width: 640px) {
+  html body .experiment-page .product-carousel:not([data-option-carousel]) {
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)) !important;
+    gap: 14px !important;
+  }
+}
+
+/* Celular: a barra de categorias não fica mais presa no topo cobrindo os produtos. */
+@media (max-width: 820px) {
+  html body .experiment-page #home-extra-category-tabs.home-extra-category-tabs { position: static; top: auto; }
+}
+/* O − e + se ajusta à largura da coluna, sem botão menor que 44 px. */
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-option-stepper .option-quantity-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 44px;
+  max-width: 3.2rem;
+}
+html body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice.product-choice .product-option-quantity {
+  min-width: 1.6rem;
+}

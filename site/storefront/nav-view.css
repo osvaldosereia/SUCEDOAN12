@@ -68,3 +68,17 @@
   body .experiment-sidebar .experiment-whatsapp span,
   body .experiment-sidebar .experiment-whatsapp small { font-size: .9rem; }
 }
+
+/* Nunca quebrar palavra no meio ("WhatsAp/p") nos celulares estreitos. */
+@media (max-width: 820px) {
+  body .mobile-app-nav .mobile-app-nav-link,
+  body .mobile-app-nav .mobile-app-nav-link span:not(.mobile-app-nav-count) {
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+  }
+}
+@media (max-width: 359px) {
+  body .mobile-app-nav { padding-inline: 4px; }
+  body .mobile-app-nav .mobile-app-nav-link { padding-inline: 0; }
+}
