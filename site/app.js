@@ -428,7 +428,7 @@
   }
 
   function imageForBasket(card, keyName) {
-    return "assets/cestas/cesta-" + keyName + ".jpg";
+    return "assets/cestas/cesta-" + keyName + ".webp";
   }
 
   function prepareCatalogCards(cards) {
