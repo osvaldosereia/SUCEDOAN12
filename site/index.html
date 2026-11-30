@@ -41,23 +41,22 @@
   <link rel="stylesheet" href="mobile-responsive.css?v=13">
   <link rel="stylesheet" href="customer-address.css?v=2">
   <link rel="stylesheet" href="storefront/my-orders.css?v=2">
-  <link rel="stylesheet" href="storefront/basket-view.css?v=3">
-  <link rel="stylesheet" href="storefront/home-view.css?v=1">
+  <link rel="stylesheet" href="storefront/basket-view.css?v=4">
+  <link rel="stylesheet" href="storefront/home-view.css?v=2">
   <link rel="stylesheet" href="storefront/products-view.css?v=2">
   <link rel="stylesheet" href="storefront/nav-view.css?v=2">
   <link rel="stylesheet" href="storefront/design-tokens.css?v=1">
-  <link rel="stylesheet" href="storefront/checkout-view.css?v=1">
+  <link rel="stylesheet" href="storefront/checkout-view.css?v=2">
   <link rel="stylesheet" href="storefront/order-edit.css?v=1">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/experimento-extras.js?v=25" defer></script>
   <script src="storefront/basket.js?v=23" defer></script>
-  <script src="storefront/basket-view.js?v=3" defer></script>
+  <script src="storefront/basket-view.js?v=4" defer></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
   <script src="storefront/checkout.js?v=46" defer></script>
-  <script src="storefront/checkout-view.js?v=1" defer></script>
-  <script src="app.js?v=71" defer></script>
+  <script src="app.js?v=72" defer></script>
   <script src="experimento.js?v=11" defer></script>
   <script src="mobile-navigation.js?v=5" defer></script>
 </head>
@@ -266,11 +265,10 @@
       <div class="basket-purchase-info" aria-label="Informações de pagamento, entrega e pedidos em quantidade">
         <div class="basket-purchase-info-payment">
           <strong>Formas de pagamento</strong>
-          <p>Dinheiro, Pix, débito e crédito (parcelado em até 3x sem juros).</p>
-          <p>Cartões alimentação: Alelo, Sodexo, Pluxee, Caju, Flash e iFood. Também aceitamos cartões Atacadão e Assaí.</p>
+          <p>Dinheiro, Pix, débito e crédito em até 3x sem juros.</p>
+          <p>Vale-alimentação: Alelo, Sodexo, Pluxee, Caju, Flash, iFood, Atacadão e Assaí.</p>
         </div>
         <div class="basket-purchase-info-bottom">
-          <p class="basket-purchase-info-delivery"><strong>Entrega grátis</strong><span>A partir de R$ 75.</span></p>
           <div class="basket-purchase-info-contact">
             <p><strong>Pedidos acima de 10 cestas</strong><span>Fale conosco para combinar seu pedido.</span></p>
             <a class="button button-primary basket-purchase-info-whatsapp" href="https://wa.me/5565998150975?text=Ol%C3%A1%2C%20quero%20fazer%20um%20pedido%20com%20mais%20de%2010%20cestas." target="_blank" rel="noopener noreferrer">Falar pelo WhatsApp</a>
@@ -284,15 +282,14 @@
           <span aria-hidden="true">←</span><span>Voltar à página inicial</span>
         </button>
         <div class="basket-detail-heading">
-          <p class="eyebrow">Prévia da cesta</p>
           <h2 id="detail-title">Produtos da cesta</h2>
-          <p class="helper" id="detail-cart-status" role="status">Prévia da cesta: ela ainda não está no carrinho.</p>
+          <p class="helper" id="detail-cart-status" role="status" hidden></p>
         </div>
       </header>
       <div id="detail-content" class="basket-detail-content"></div>
       <footer class="basket-detail-actions">
         <div id="bv-side" class="bv-side"></div>
-        <div class="total-line"><span id="detail-total-label">Total ao adicionar esta cesta</span><button id="bv-changes-link" class="bv-changes-link" type="button" data-bv-action="summary" hidden>Ver o que mudei</button><strong id="detail-total" aria-live="polite">—</strong></div>
+        <div class="total-line"><span id="detail-total-label">Total</span><button id="bv-changes-link" class="bv-changes-link" type="button" data-bv-action="summary" hidden>Ver o que mudei</button><strong id="detail-total" aria-live="polite">—</strong></div>
         <button id="order-button" class="button button-primary button-wide" type="button">Adicionar cesta ao pedido</button>
         <p class="bv-side-note">Entrega grátis · Pix, cartão em até 3x e vale-alimentação</p>
       </footer>

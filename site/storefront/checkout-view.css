@@ -2,8 +2,6 @@
 #order-sheet .sheet-header .eyebrow,
 #order-sheet #customer-phone-hint,
 #order-sheet #order-note { display: none; }
-#order-sheet .order-review-items[hidden] { display: none !important; }
-#order-sheet .order-review-toggle { min-height: 48px; margin: 8px 0 4px; font-size: 1rem; }
 #order-sheet .order-review-kind { font-size: 1rem; color: var(--ink, #302923); font-weight: 700; }
 #order-sheet .order-review-total { font-size: 1.05rem; }
 #order-sheet .order-review-total strong { font-size: 1.3rem; }
@@ -43,5 +41,3 @@
 #order-sheet .payment-options input[type="radio"] { width: 22px; height: 22px; min-height: 0; accent-color: var(--brand, #7e3029); }
 #order-sheet .payment-options label span { font-size: 1.05rem; }
 #order-sheet .sheet-actions .button { min-height: 52px; font-size: 1.05rem; }
-/* "Limpar carrinho" só aparece com a lista aberta, para evitar toque sem querer. */
-#order-sheet #order-review-items[hidden] ~ #clear-order-cart { display: none !important; }

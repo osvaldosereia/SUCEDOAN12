@@ -145,3 +145,7 @@
   #basket-grid.basket-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
   .home-steps { max-width: 760px; }
 }
+
+/* Textos que repetem o que já está na tela. */
+#inicio.welcome .eyebrow,
+#catalog .section-heading .status { display: none; }
