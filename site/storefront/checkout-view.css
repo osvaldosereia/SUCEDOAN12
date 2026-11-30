@@ -1,0 +1,47 @@
+/* Tela de encomendar: letra de no mínimo 14 px, botões de 44 px e menos texto. */
+#order-sheet .sheet-header .eyebrow,
+#order-sheet #customer-phone-hint,
+#order-sheet #order-note { display: none; }
+#order-sheet .order-review-items[hidden] { display: none !important; }
+#order-sheet .order-review-toggle { min-height: 48px; margin: 8px 0 4px; font-size: 1rem; }
+#order-sheet .order-review-kind { font-size: 1rem; color: var(--ink, #302923); font-weight: 700; }
+#order-sheet .order-review-total { font-size: 1.05rem; }
+#order-sheet .order-review-total strong { font-size: 1.3rem; }
+#order-sheet .field-label,
+#order-sheet legend,
+#order-sheet .registration-field,
+#order-sheet .registration-field label,
+#order-sheet h3 { font-size: 1rem; }
+#order-sheet .helper,
+#order-sheet .registration-hint,
+#order-sheet .registration-document-note,
+#order-sheet .checkout-blocker-message,
+#order-sheet .order-submit-message,
+#order-sheet small { font-size: .95rem; line-height: 1.4; }
+#order-sheet input,
+#order-sheet select,
+#order-sheet textarea { min-height: 48px; font-size: 1rem; }
+#order-sheet .icon-button { width: 48px; height: 48px; min-width: 48px; font-size: 1.4rem; }
+#order-sheet .order-review-quantity button { width: 44px; height: 44px; min-width: 44px; font-size: 1.3rem; }
+#order-sheet .order-review-quantity output { min-width: 2rem; font-size: 1.05rem; text-align: center; }
+#order-sheet .order-review-item-copy strong { font-size: 1rem; }
+/* Formas de pagamento como opções grandes de tocar. */
+#order-sheet .payment-options { display: grid; gap: 8px; }
+#order-sheet .payment-options label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 2px solid var(--line, #eee6db);
+  border-radius: 12px;
+  background: #fff;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+#order-sheet .payment-options label:has(input:checked) { border-color: var(--brand, #7e3029); background: #fbf3ef; }
+#order-sheet .payment-options input[type="radio"] { width: 22px; height: 22px; min-height: 0; accent-color: var(--brand, #7e3029); }
+#order-sheet .payment-options label span { font-size: 1.05rem; }
+#order-sheet .sheet-actions .button { min-height: 52px; font-size: 1.05rem; }
+/* "Limpar carrinho" só aparece com a lista aberta, para evitar toque sem querer. */
+#order-sheet #order-review-items[hidden] ~ #clear-order-cart { display: none !important; }
