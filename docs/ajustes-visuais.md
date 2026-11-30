@@ -12,7 +12,8 @@ Simplificar: menos é mais. Tirar textos desnecessários (as pessoas não leem).
 - [x] **b) Monte sua Cesta** sem carrosséis. Produtos em lista (celular) ou grade (computador), no padrão dos cartões da cesta, com nome, preço e − e + legíveis. No celular, cada botão de categoria mostra só aquela lista: a página caiu de cerca de 10.600 px para cerca de 1.900 px. O resumo fixo ficou curto ("1 produto · R$ 1,89 · Faltam R$ 73,11 para o pedido mínimo · Finalizar pedido"). Corrigido também um defeito anterior: no celular, o resumo ficava 185 px para fora da tela. Feito em 30/11/2026.
 - [x] **c) Produtos extras na cesta e Ofertas** sem carrosséis, no mesmo padrão (é o mesmo componente). Os produtos do Monte sua Cesta revisados dentro da cesta também seguem o padrão. Textos cortados: legenda e descrição das Ofertas e a nota "Seu pedido será registrado…". Feito em 30/11/2026.
 - [x] **d) Menus.** No celular, o menu de baixo passou de 8 a 10 px em maiúsculas para 14 px em escrita normal ("Cestas", "Monte sua cesta", "Sacola", "WhatsApp"). A Sacola não fica mais preenchida de vinho o tempo todo, e o número de itens aparece num selo. No computador, o menu lateral ficou mais largo (176 px), com letra de 15 px, e "Ofertas" só fica em destaque quando está aberta. Feito em 30/11/2026.
-- [ ] **e) Padrão visual único:** fonte legível no site todo, 6 tamanhos (14, 16, 18, 22, 28 e 36), 3 pesos, paleta fixa (vinho, vinho escuro, creme, branco, verde e mostarda para oferta), 3 raios (12, 20 e redondo), 1 a 2 sombras e 1 cor de borda. Títulos pequenos em maiúsculas viram texto normal.
+- [x] **e) Padrão visual único, parte 1.** Fonte Atkinson Hyperlegible, feita para baixa visão, hospedada no site (licença SIL OFL, em `site/assets/fonts`). Como ela só tem normal e negrito, os 7 pesos de antes viram 2 na tela. Títulos pequenos em maiúsculas espaçadas ("CESTAS DONA ANTÔNIA", "PRÉVIA DA CESTA") viraram texto normal. Cantos padronizados em 12 px (botões e campos), 20 px (cartões) e redondo (selos), com uma sombra só para cartões. Os valores ficam em `site/storefront/design-tokens.css`. Feito em 30/11/2026.
+- [ ] **e2) Padrão visual, parte 2:** aplicar a escala de 6 tamanhos (14, 16, 18, 22, 28 e 36) e a paleta fixa às regras antigas (`styles.css`, `experimento.css`, `visual-theme.css` e `mobile-responsive.css`), reduzindo os tons de creme e cinza quase iguais.
 - [ ] **f) Sacola e checkout** no mesmo padrão, mais simples.
 - [ ] **g) Cortar textos desnecessários** em todas as páginas, como "Prévia da cesta: ela ainda não está no carrinho", rótulos repetidos e avisos longos.
 
@@ -40,4 +41,5 @@ Simplificar: menos é mais. Tirar textos desnecessários (as pessoas não leem).
 | --- | --- | --- |
 | 30/11/2026 | a) "Trocar ou adicionar" e janelas mais curtas | [#1535](https://github.com/osvaldosereia/SUCEDOAN12/pull/1535) |
 | 30/11/2026 | b) e c) Monte sua Cesta, Ofertas e Produtos Extras sem carrossel | [#1536](https://github.com/osvaldosereia/SUCEDOAN12/pull/1536) |
-| 30/11/2026 | d) Menus legíveis e um só destaque | (este pull request) |
+| 30/11/2026 | d) Menus legíveis e um só destaque | [#1537](https://github.com/osvaldosereia/SUCEDOAN12/pull/1537) |
+| 30/11/2026 | e) Fonte legível, sem maiúsculas forçadas, cantos e sombras padronizados | (este pull request) |

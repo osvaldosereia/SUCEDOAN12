@@ -1,0 +1,89 @@
+/* Padrão visual único do site público. Carregado por último.
+   Fonte Atkinson Hyperlegible (feita para baixa visão, licença SIL OFL, hospedada no site):
+   só dois pesos (normal e negrito), o que já reduz os 7 pesos de antes para 2.
+   Cantos: 12 px em botões e campos, 20 px em cartões, redondo em selos. */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2");
+}
+
+:root {
+  --da-font: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --da-wine: #7e3029;
+  --da-wine-dark: #5d211d;
+  --da-cream: #faf6ef;
+  --da-white: #fff;
+  --da-green: #2a6334;
+  --da-mustard: #f2c35b;
+  --da-ink: #302923;
+  --da-muted: #5f544b;
+  --da-line: #eee6db;
+  --da-radius-control: 12px;
+  --da-radius-card: 20px;
+  --da-shadow-card: 0 2px 10px rgba(60, 30, 10, .08);
+}
+
+/* Fonte única em todo o site, inclusive botões, campos e janelas. */
+html body,
+body button,
+body input,
+body select,
+body textarea {
+  font-family: var(--da-font);
+}
+
+/* Títulos pequenos em maiúsculas espaçadas viram texto normal. */
+body .eyebrow,
+body .mobile-navigation-kicker,
+body .variation-panel-label {
+  font-size: .9rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Cantos e sombras padronizados nos componentes da vitrine. */
+body .experiment-page .button,
+body .experiment-page input,
+body .experiment-page select,
+body .experiment-page textarea,
+body .bv-remove, body .bv-options, body .bv-restore, body .bv-swap, body .bv-also, body .bv-primary, body .bv-secondary,
+body .bv-stepper,
+body .experiment-page .product-carousel:not([data-option-carousel]) .product-option-stepper,
+body .experiment-page .home-extra-category-tab,
+body #basket-grid .card-button {
+  border-radius: var(--da-radius-control);
+}
+body .bv-card,
+body .bv-opt,
+body .bv-summary,
+body #basket-grid .basket-card,
+body .home-steps li,
+body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice,
+body .experiment-page .home-extra-review .home-extra-review-item {
+  border-radius: var(--da-radius-card);
+}
+body .bv-card:not(.is-removed),
+body .bv-opt,
+body #basket-grid .basket-card,
+body .experiment-page .product-carousel:not([data-option-carousel]) > .product-choice,
+body .experiment-page .home-extra-review .home-extra-review-item {
+  box-shadow: var(--da-shadow-card);
+}
+body .bv-tag,
+body .experiment-page .product-carousel:not([data-option-carousel]) .product-choice-selected-label:not([hidden]) {
+  border-radius: 999px;
+}
+body .experiment-checkout-button { border-radius: var(--da-radius-control); }
+body #catalog .basket-purchase-info { border-radius: var(--da-radius-card); }
