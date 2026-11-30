@@ -182,6 +182,10 @@
   function showApp() {
     $("admin-login").hidden = true;
     $("admin-app").hidden = false;
+    // Avisa os módulos (ex.: alerta das Cestas no menu) que o painel está liberado.
+    try {
+      if (typeof CustomEvent === "function" && typeof document.dispatchEvent === "function") document.dispatchEvent(new CustomEvent("dona-admin-ready"));
+    } catch (_) { /* sem ouvintes: nada a fazer */ }
   }
 
   async function restoreUserSession() {

@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { basketSellableStock, todayInCuiaba } from "../supabase/functions/_shared/basket-sellable-stock-v1.mjs";
+import * as basketGridMerge from "../supabase/functions/_shared/basket-grid-merge-v1.mjs";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const source = stripTypeScriptTypes(
@@ -39,7 +40,7 @@ function fixture(tables, rpcResults) {
   };
   runInNewContext(source, {
     Deno: { env: { get: (key) => key === "DONA_ADMIN_CODE" ? testCode : "fixture" }, serve(fn) { handler = fn; } },
-    createClient: () => db, URL, Request, Response, basketSellableStock, todayInCuiaba, console: { error() {} },
+    createClient: () => db, URL, Request, Response, basketSellableStock, todayInCuiaba, ...basketGridMerge, console: { error() {} },
   });
   return {
     calls,
