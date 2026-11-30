@@ -219,7 +219,7 @@
         return cards ? '<section class="bv-aisle" aria-label="' + esc(name) + '"><h3 class="bv-aisle-title">' + esc(name) + '</h3><div class="bv-cards">' + cards + "</div></section>" : "";
       }).join("") + (optional.length
         ? '<section class="bv-aisle bv-extra" aria-label="Quer colocar mais alguma coisa?"><h3 class="bv-aisle-title">Quer colocar mais alguma coisa?</h3>' +
-          '<p class="bv-extra-note">Estes produtos não vêm nesta cesta. Se quiser, é só colocar.</p><div class="bv-cards">' +
+          '<div class="bv-cards">' +
           optional.map((item) => removedMarkup(data, item, baseOf(data, item).fallback, true)).join("") + "</div></section>"
         : "");
       const count = unitCount(data);
@@ -278,6 +278,7 @@
       else if (item._optionsError) body += '<p class="bv-status" role="alert">Não foi possível carregar as outras marcas.</p><button type="button" class="bv-secondary" data-bv-action="retry-options" data-bv-pos="' + esc(item.position_id) + '">Tentar novamente</button>';
       else if (!others.length) body += '<p class="bv-status">No momento não há outras marcas disponíveis.</p>';
       const busy = data.changing ? " disabled" : "";
+      if (others.length) body += '<div class="bv-opt-grid">';
       others.forEach((option) => {
         const id = esc(option.product_id);
         const canSwap = Boolean(from) && toInt(option.stock_quantity) >= from.quantity;
@@ -287,6 +288,7 @@
           (from ? '<button type="button" class="bv-swap" data-bv-action="swap" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + (canSwap ? busy : " disabled") + ">Trocar por este</button>" : "") +
           '<button type="button" class="bv-also" data-bv-action="also" data-bv-pos="' + esc(item.position_id) + '" data-bv-product="' + id + '"' + busy + ">＋ " + (from ? "Levar também" : "Colocar na cesta") + "</button></div></div>";
       });
+      if (others.length) body += "</div>";
       return { title, sub: "", body, foot: '<button type="button" class="bv-secondary" data-bv-close>Voltar para a cesta</button>' };
     }
 

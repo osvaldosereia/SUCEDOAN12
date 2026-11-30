@@ -335,3 +335,33 @@ body.basket-detail-open .toast {
   .bv-card .bv-qty small { display: none; }
   .bv-card .bv-qty { font-size: 1.15rem; }
 }
+
+/* "Prévia da cesta" sai: o título já diz qual é a cesta. O aviso só aparece quando há algo a dizer. */
+#detail-sheet .basket-detail-heading .eyebrow { display: none; }
+#detail-sheet #detail-cart-status[hidden] { display: none; }
+
+/* Cartões da cesta verticais em todas as larguras: foto quadrada em cima e botões
+   empilhados. Celular com 2 colunas, telas maiores com 3 (pedido do dono em 30/11/2026). */
+.bv-card .bv-head { flex-direction: column; align-items: stretch; gap: 8px; }
+.bv-card .bv-photo { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.bv-card .bv-text { width: 100%; }
+.bv-card .bv-controls { flex-direction: column; align-items: stretch; gap: 8px; margin-top: auto; }
+.bv-card .bv-stepper { width: 100%; justify-content: space-between; }
+.bv-card .bv-stepper button { flex: 1 1 0; width: auto; min-width: 44px; max-width: 3.4rem; }
+.bv-card .bv-qty { flex: 1; min-width: 1.6rem; }
+.bv-card .bv-remove { width: 100%; margin-left: 0; }
+@media (min-width: 640px) {
+  .bv-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+}
+
+/* Janela "Trocar ou adicionar": opções em cartões verticais, 2 colunas. */
+.bv-opt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.bv-opt-grid .bv-opt { display: flex; flex-direction: column; margin: 0; }
+.bv-opt-grid .bv-opt-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.bv-opt-grid .bv-photo { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.bv-opt-grid .bv-name { font-size: 1rem; }
+.bv-opt-grid .bv-two { flex-direction: column; margin-top: auto; padding-top: 10px; }
+.bv-opt-grid .bv-two button { flex: none; width: 100%; padding: 0 6px; line-height: 1.15; }
+/* Entre o − e o + fica só o número, em todas as larguras (a palavra cortava em colunas estreitas). */
+.bv-card .bv-qty small { display: none; }
+.bv-card .bv-qty { font-size: 1.15rem; }

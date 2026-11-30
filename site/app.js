@@ -618,9 +618,10 @@
     if (status) status.textContent = currentBasketInCart
       ? "Esta cesta já está no carrinho."
       : differentBasketInCart
-        ? "Prévia da cesta. Seu carrinho continua com " + plain(cartData.basket?.name || cartData.summary?.name || "outra cesta") + "."
-        : "Prévia da cesta: ela ainda não está no carrinho.";
-    if (totalLabel) totalLabel.textContent = currentBasketInCart ? "Total do pedido" : "Total ao adicionar esta cesta";
+        ? "Seu carrinho está com a cesta " + plain(cartData.basket?.name || cartData.summary?.name || "outra cesta") + "."
+        : "";
+    if (status) status.hidden = !status.textContent;
+    if (totalLabel) totalLabel.textContent = currentBasketInCart ? "Total do pedido" : "Total";
     if (orderButton) orderButton.textContent = currentBasketInCart
       ? "Continuar para checkout"
       : differentBasketInCart
