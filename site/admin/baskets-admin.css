@@ -1772,3 +1772,18 @@
   .basket-product-picker.is-open .basket-picker-close { display: inline-grid; flex: 0 0 auto; }
   .basket-product-picker.is-open .basket-picker-results { max-height: none; grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Corredor da sessão e papel de cada produto no site (Troca de marca / Leve também / Não mostrar). */
+.basket-session-aisle-field select,
+.basket-grid-role-cell select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #ddcbbb; border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-size: .86rem; }
+.basket-grid-role-cell { min-width: 9.5rem; }
+.basket-grid-role-cell select { min-height: 36px; padding: 5px 8px; font-size: .8rem; }
+.basket-qty-table .basket-grid-option.is-role-leve .basket-grid-role-cell select { border-color: #d8b24f; background: #fdf3d8; color: #5b4206; font-weight: 800; }
+.basket-qty-table .basket-grid-option.is-role-oculto td { opacity: .6; }
+.basket-qty-table .basket-grid-option.is-role-oculto .basket-grid-role-cell,
+.basket-qty-table .basket-grid-option.is-role-oculto .basket-grid-role-cell select { opacity: 1; }
+.basket-qty-table .basket-grid-option.is-role-oculto .basket-grid-role-cell select { background: #eee8e1; color: #5e5147; font-weight: 800; }
+.basket-session-title-row:has(.basket-session-aisle-field) { grid-template-columns: minmax(0, 1fr) minmax(11rem, 16rem) auto; }
+@media (max-width: 760px) {
+  .basket-session-title-row:has(.basket-session-aisle-field) { grid-template-columns: minmax(0, 1fr); }
+}

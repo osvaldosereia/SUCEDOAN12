@@ -1245,7 +1245,7 @@ async function basketGridList() {
     }
   };
   const [typesResult, optionRows, quantitiesResult, optionQuantityPages] = await Promise.all([
-    db.from("site_basket_product_types").select("id,title,session_id,slot_order,sort_order").order("sort_order", { ascending: true }).order("title", { ascending: true }),
+    db.from("site_basket_product_types").select("id,title,session_id,slot_order,sort_order,aisle_key").order("sort_order", { ascending: true }).order("title", { ascending: true }),
     readAllPages((from, to) => db.from("site_basket_product_type_options")
       .select("product_type_id,product_id,sort_order,metadata")
       .order("product_type_id", { ascending: true })
@@ -1305,6 +1305,7 @@ async function basketGridList() {
       session_id: String(row.session_id || row.id),
       slot_order: Number(row.slot_order || 1),
       sort_order: Number(row.sort_order || 0),
+      aisle_key: row.aisle_key ? String(row.aisle_key) : null,
       options: optionsByType.get(String(row.id)) || [],
       quantities: quantitiesByType.get(String(row.id)) || {},
     };
@@ -1337,7 +1338,16 @@ async function basketGridList() {
       price_version: basketGridPriceVersion(defaultPriceCents),
     };
   });
-  return { baskets: basketsWithPrices, types, basket_drafts_enabled: true };
+  // Corredores do site. Se a leitura falhar, a grade abre sem o campo de corredor
+  // (e o Admin não envia corredores, então nada salvo é apagado).
+  let aisles: Array<{ key: string; title: string }> | undefined;
+  try {
+    const aislesResult = await db.from("site_basket_aisles").select("key,title,sort_order").order("sort_order", { ascending: true });
+    if (!aislesResult.error) aisles = (aislesResult.data || []).map((row: any) => ({ key: String(row.key), title: String(row.title || "") }));
+  } catch (_) {
+    aisles = undefined;
+  }
+  return { baskets: basketsWithPrices, types, ...(aisles ? { aisles } : {}), basket_drafts_enabled: true };
 }
 
 
@@ -1374,6 +1384,8 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
   }
 
   const normalized = [] as Array<Record<string, any>>;
+  const gridAisles = (grid as any).aisles as Array<{ key: string }> | undefined;
+  const aisleKeys = new Set((gridAisles || []).map((aisle: any) => String(aisle.key)));
   const typeIds = new Set<string>();
   const sessionIds = new Set<string>();
   for (const type of inputTypes) {
@@ -1407,6 +1419,8 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
       delete metadata.base_quantity;
       delete metadata.quantities;
       delete metadata.basket_quantities;
+      // Papel do produto no site: "troca" (padrão), "leve" (Leve também) ou "oculto".
+      if (metadata.site_role !== "troca" && metadata.site_role !== "leve" && metadata.site_role !== "oculto") delete metadata.site_role;
       optionInputs.push({ product_id: productId, metadata });
     }
     if (!optionInputs.length) return { status: 400, error: "basket_grid_session_products_required", message: "Cada sessão precisa ter ao menos um produto cadastrado." };
@@ -1460,7 +1474,11 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
       }
       quantities[basketId] = quantity;
     }
-    normalized.push({ id: typeId, session_id: sessionId, slot_order: 1, title, options, quantities });
+    // Corredor da sessão no site. Sem o campo (Admin antigo, histórico), o corredor salvo não muda.
+    const aisleKey = !gridAisles || !type || !Object.hasOwn(type, "aisle_key") || type.aisle_key === undefined
+      ? undefined
+      : (type.aisle_key && aisleKeys.has(String(type.aisle_key)) ? String(type.aisle_key) : null);
+    normalized.push({ id: typeId, session_id: sessionId, slot_order: 1, title, aisle_key: aisleKey, options, quantities });
   }
 
   const basketPricesInput = input.basket_prices && typeof input.basket_prices === "object" && !Array.isArray(input.basket_prices)
@@ -1509,6 +1527,17 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
     p_operator: operator,
   });
   if (saved.error) throw saved.error;
+
+  const typeIdsByAisle = new Map<string, string[]>();
+  for (const type of normalized) {
+    if (type.aisle_key === undefined) continue;
+    const aisleKey = type.aisle_key || "";
+    typeIdsByAisle.set(aisleKey, [...(typeIdsByAisle.get(aisleKey) || []), String(type.id)]);
+  }
+  for (const [aisleKey, ids] of typeIdsByAisle) {
+    const aisleSaved = await db.from("site_basket_product_types").update({ aisle_key: aisleKey || null }).in("id", ids);
+    if (aisleSaved.error) throw aisleSaved.error;
+  }
 
   for (const basket of draftBaskets) {
     const positions = normalized.map((type, positionIndex) => ({
@@ -1579,6 +1608,7 @@ function basketGridSnapshot(types: any[], basketPrices: Record<string, number>, 
       id: String(type.id),
       session_id: String(type.session_id || type.id),
       title: String(type.title || ""),
+      ...(type.aisle_key === undefined ? {} : { aisle_key: type.aisle_key || null }),
       options: (type.options || []).map((option: any) => ({
         product_id: String(option.product_id),
         metadata: option.metadata || {},

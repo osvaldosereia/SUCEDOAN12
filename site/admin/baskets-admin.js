@@ -299,13 +299,38 @@
       : "Custo não informado";
   }
 
+  // Papel do produto no site: "troca" (outra marca do mesmo produto, padrão),
+  // "leve" (aparece em "Leve também" no fim do corredor) ou "oculto" (não aparece).
+  const SITE_ROLES = [["troca", "Troca de marca"], ["leve", "Leve também"], ["oculto", "Não mostrar"]];
+
+  function optionRole(option) {
+    const role = String(option?.metadata?.site_role || "");
+    return role === "leve" || role === "oculto" ? role : "troca";
+  }
+
+  function setOptionRole(option, role) {
+    const metadata = { ...(option.metadata || {}) };
+    metadata.site_role = role === "leve" || role === "oculto" ? role : "troca";
+    option.metadata = metadata;
+  }
+
+  function aisleSelectMarkup(type, key) {
+    if (!Array.isArray(state.aisles)) return "";
+    const current = String(type.aisle_key || "");
+    const options = '<option value=""' + (current ? "" : " selected") + '>Escolha o corredor</option>' +
+      state.aisles.map((aisle) => '<option value="' + esc(aisle.key) + '"' + (aisle.key === current ? " selected" : "") + '>' + esc(aisle.title) + '</option>').join("");
+    return '<label class="basket-session-title-field basket-session-aisle-field"><span>Corredor no site</span><select data-type-aisle="' + esc(key) + '">' + options + '</select></label>';
+  }
+
   // Assinatura do conteúdo de uma sessão (título, ordem dos produtos e quantidades).
   // Serve para marcar a sessão como "alterada" e para conferir só o que mudou ao salvar.
   function typeSignature(type) {
     return JSON.stringify([
       String(type.title || "").trim(),
+      String(type.aisle_key || ""),
       (type.options || []).map((option) => [
         String(option.product_id),
+        optionRole(option),
         Object.entries(option.quantities || {})
           .map(([basketId, quantity]) => [String(basketId).toLowerCase(), Number(quantity || 0)])
           .filter(([, quantity]) => quantity !== 0)
@@ -343,11 +368,14 @@
       const name = product.name || "Produto";
       const brand = [product.brand, product.sku && ("SKU " + product.sku)].filter(Boolean).join(" · ");
       const included = optionIsIncluded(option);
+      const role = optionRole(option);
+      const roleCell = '<td class="basket-grid-role-cell"><select data-option-role="' + esc(key) + '" data-product-id="' + esc(productId) + '" aria-label="Como ' + esc(name) + ' aparece no site">' +
+        SITE_ROLES.map(([value, label]) => '<option value="' + value + '"' + (value === role ? " selected" : "") + '>' + label + '</option>').join("") + '</select></td>';
       const quantityCells = baskets.map((basket) => {
         const value = quantityValue(option.quantities?.[basket.id] ?? 0);
         return '<td class="basket-grid-qty"><input type="number" min="0" max="999" step="1" inputmode="numeric" value="' + esc(value) + '" data-option-quantity="' + esc(key) + '" data-type-key="' + esc(key) + '" data-product-id="' + esc(productId) + '" data-basket-id="' + esc(basket.id) + '" aria-label="Quantidade de ' + esc(name) + ' na cesta ' + esc(basket.name) + '"></td>';
       }).join("");
-      return '<tr class="basket-grid-option' + (included ? " is-included" : "") + '" data-option-id="' + esc(productId) + '" data-type-key="' + esc(key) + '">' +
+      return '<tr class="basket-grid-option' + (included ? " is-included" : "") + ' is-role-' + role + '" data-option-id="' + esc(productId) + '" data-type-key="' + esc(key) + '">' +
         '<td class="basket-grid-order-cell"><span class="basket-option-drag-grip" draggable="true" title="Arraste para mudar a ordem" aria-hidden="true">⠿</span>' +
           '<button class="basket-option-rank" type="button" data-rank-option="' + esc(productId) + '" data-type-key="' + esc(key) + '" title="Mover para outra posição" aria-label="Posição ' + (index + 1) + ' de ' + options.length + '. Mover ' + esc(name) + ' para outra posição">' + (index + 1) + '</button>' +
           '<span class="basket-option-move-buttons">' +
@@ -358,21 +386,21 @@
           '<div class="basket-grid-option-copy"><strong>' + esc(name) + '</strong><span>' + esc(brand || "Marca e SKU não informados") + '</span>' +
           '<small><b>' + money(price) + '</b> / un. · ' + esc(stock) + esc(physical) + ' · ' + esc(costText(product)) + '</small>' +
           '<small class="basket-option-status ' + status.className + '">' + status.text + '</small></div></div></td>' +
-        quantityCells +
+        roleCell + quantityCells +
         '<td class="basket-grid-actions-cell"><button class="text-button product-edit-mini" type="button" data-edit-product="' + esc(productId) + '">Editar</button>' +
           '<button class="text-button danger-text" type="button" data-remove-option="true" data-type-key="' + esc(key) + '" data-product-id="' + esc(productId) + '" aria-label="Remover ' + esc(name) + ' da sessão">Remover</button></td>' +
         '</tr>';
     }).join("");
-    const head = '<thead><tr><th class="basket-grid-order-cell" scope="col">#</th><th class="basket-grid-product-cell" scope="col">Produto</th>' +
+    const head = '<thead><tr><th class="basket-grid-order-cell" scope="col">#</th><th class="basket-grid-product-cell" scope="col">Produto</th><th class="basket-grid-role-cell" scope="col" title="Troca de marca: aparece em Trocar. Leve também: aparece no fim do corredor. Não mostrar: fica fora do site.">No site</th>' +
       baskets.map((basket) => '<th class="basket-grid-qty" scope="col" title="' + esc(basket.name) + '"><span>' + esc(basket.name) + '</span>' + (basket.is_active === false ? '<small>rascunho</small>' : "") + '</th>').join("") +
       '<th class="basket-grid-actions-cell" scope="col"><span class="visually-hidden">Ações</span></th></tr></thead>';
-    const foot = '<tfoot><tr><th class="basket-grid-total-label" colspan="2" scope="row">Unidades da sessão em cada cesta</th>' +
+    const foot = '<tfoot><tr><th class="basket-grid-total-label" colspan="3" scope="row">Unidades da sessão em cada cesta</th>' +
       baskets.map((basket) => '<td class="basket-grid-qty" data-session-total="' + esc(key) + '" data-basket-id="' + esc(basket.id) + '">' + sessionQuantityTotal(type, basket.id) + '</td>').join("") +
       '<td></td></tr></tfoot>';
     const table = rows
       ? '<div class="basket-qty-table-wrap"><table class="basket-qty-table" aria-label="Produtos da sessão ' + esc(type.title || "sem título") + '">' + head + '<tbody>' + rows + '</tbody>' + foot + '</table></div>'
       : '<p class="admin-muted basket-grid-empty-options">Nenhum produto nesta sessão. Use “Adicionar produtos” e busque no painel ao lado. Uma sessão precisa de pelo menos um produto para ser salva.</p>';
-    return '<div class="basket-grid-products-heading"><p>Digite quantas unidades de cada produto vão em cada cesta. Zero deixa o produto só como opção de troca no site.</p>' +
+    return '<div class="basket-grid-products-heading"><p>Digite quantas unidades de cada produto vão em cada cesta. Zero deixa o produto só como opção no site; a coluna “No site” diz se ele aparece em Trocar, em “Leve também” ou não aparece.</p>' +
       '<div class="basket-grid-products-actions"><button class="button button-outline basket-grid-add-option" type="button" data-add-variation="' + esc(key) + '">Adicionar produtos</button>' +
       '<button class="button button-outline basket-grid-sort-options" type="button" data-sort-options="' + esc(key) + '">Ordenar A–Z</button></div></div>' + table;
   }
@@ -669,16 +697,20 @@
       const warning = unavailable.productCount
         ? (unavailable.productCount + (unavailable.productCount === 1 ? " produto da composição indisponível" : " produtos da composição indisponíveis") + " em " + unavailable.basketCount + (unavailable.basketCount === 1 ? " cesta." : " cestas."))
         : "";
+      const leveCount = (type.options || []).filter((option) => optionRole(option) === "leve").length;
+      const hiddenCount = (type.options || []).filter((option) => optionRole(option) === "oculto").length;
+      const aisleWarning = Array.isArray(state.aisles) && !type.aisle_key
+        ? '<p class="basket-session-warning" role="status">⚠ Sem corredor: no site esta sessão aparece em “Outros produtos”.</p>' : "";
       const emptyWarning = optionCount ? "" : '<p class="basket-session-warning is-empty" role="status">Sessão sem produtos: adicione pelo menos um ou exclua a sessão.</p>';
       const titleField = '<label class="basket-session-title-field"><span>Título da sessão no site</span><input type="text" maxlength="180" placeholder="Ex.: Arroz" value="' + esc(group.title) + '" data-type-title="' + esc(key) + '"></label>';
       const orderButtons = '<div class="basket-grid-order"><button class="text-button" type="button" data-move-type="-1" data-type-key="' + esc(key) + '" aria-label="Subir sessão ' + esc(group.title || "sem título") + '"' + (groupIndex === 0 ? " disabled" : "") + '>↑</button><button class="text-button" type="button" data-move-type="1" data-type-key="' + esc(key) + '" aria-label="Descer sessão ' + esc(group.title || "sem título") + '"' + (groupIndex === groups.length - 1 ? " disabled" : "") + '>↓</button></div>';
-      const toggle = '<button class="basket-type-toggle" type="button" data-toggle-type="' + esc(key) + '" aria-expanded="' + (expanded ? "true" : "false") + '" aria-controls="basket-type-details-' + esc(key) + '"><span class="basket-type-chevron" aria-hidden="true">' + (expanded ? "−" : "+") + '</span><span class="basket-type-summary-copy"><strong>' + (expanded ? "Fechar produtos" : "Abrir produtos") + '</strong><small>' + optionCount + (optionCount === 1 ? " produto" : " produtos") + ' · ' + includedCount + ' na composição</small></span></button>';
+      const toggle = '<button class="basket-type-toggle" type="button" data-toggle-type="' + esc(key) + '" aria-expanded="' + (expanded ? "true" : "false") + '" aria-controls="basket-type-details-' + esc(key) + '"><span class="basket-type-chevron" aria-hidden="true">' + (expanded ? "−" : "+") + '</span><span class="basket-type-summary-copy"><strong>' + (expanded ? "Fechar produtos" : "Abrir produtos") + '</strong><small>' + optionCount + (optionCount === 1 ? " produto" : " produtos") + ' · ' + includedCount + ' na composição' + (leveCount ? ' · ' + leveCount + ' em Leve também' : '') + (hiddenCount ? ' · ' + hiddenCount + ' não mostrados' : '') + '</small></span></button>';
       const deleteButton = '<button class="text-button danger-text" type="button" data-delete-type="' + esc(key) + '" aria-label="Excluir sessão ' + esc(group.title || "sem título") + '">Excluir sessão</button>';
       const changedBadge = changed ? '<span class="basket-session-changed" data-session-changed="' + esc(key) + '">' + (type.id ? "Alterada" : "Nova") + '</span>' : '<span class="basket-session-changed" data-session-changed="' + esc(key) + '" hidden>Alterada</span>';
       const details = expanded
         ? '<div class="basket-type-details basket-session-details" id="basket-type-details-' + esc(key) + '"><div class="basket-grid-variations">' + renderOptions(type, key) + '</div></div>'
         : '<div class="basket-type-details basket-session-details" id="basket-type-details-' + esc(key) + '" hidden></div>';
-      return '<section class="basket-session-group' + (changed ? " is-changed" : "") + '" id="basket-type-' + esc(key) + '" data-session-group="' + esc(group.sessionId) + '"><div class="basket-session-heading"><div class="basket-session-title-row">' + titleField + '<div class="basket-session-actions">' + changedBadge + orderButtons + deleteButton + '</div></div>' + (warning ? '<p class="basket-session-warning" role="status">⚠ ' + esc(warning) + '</p>' : '') + emptyWarning + toggle + '</div>' + details + '</section>';
+      return '<section class="basket-session-group' + (changed ? " is-changed" : "") + '" id="basket-type-' + esc(key) + '" data-session-group="' + esc(group.sessionId) + '"><div class="basket-session-heading"><div class="basket-session-title-row">' + titleField + aisleSelectMarkup(type, key) + '<div class="basket-session-actions">' + changedBadge + orderButtons + deleteButton + '</div></div>' + (warning ? '<p class="basket-session-warning" role="status">⚠ ' + esc(warning) + '</p>' : '') + aisleWarning + emptyWarning + toggle + '</div>' + details + '</section>';
     }).join("");
     const productTotal = types.reduce((sum, type) => sum + (type.options || []).length, 0);
     host.innerHTML = '<div class="basket-type-list-heading"><div><strong>Composição por sessão</strong><span>' + groups.length + (groups.length === 1 ? " sessão" : " sessões") + ' · ' + productTotal + ' produtos</span></div>' +
@@ -767,6 +799,7 @@
       ...basket,
       default_price_value: priceInputValue(basket.default_price_cents),
     }));
+    state.aisles = Array.isArray(data.aisles) ? data.aisles : null;
     state.types = (data.types || []).map((type, index) => ({
       ...type,
       _key: type.id || ("loaded-" + index),
@@ -1422,6 +1455,7 @@
         session_id: sessionKey(type, index),
         slot_order: 1,
         title,
+        ...(Array.isArray(state.aisles) ? { aisle_key: type.aisle_key || null } : {}),
         quantities,
         options,
       });
@@ -1621,6 +1655,7 @@
           session_id: row.session_id || row.id,
           slot_order: 1,
           title: row.title,
+          aisle_key: row.aisle_key !== undefined ? row.aisle_key : (current ? current.aisle_key : null),
           sort_order: index,
           options,
           quantities: {},
@@ -1936,6 +1971,31 @@
         recalculateTypeQuantities(type);
         event.target.closest(".basket-grid-option")?.classList.toggle("is-included", optionIsIncluded(option));
         updateBasketProductSums();
+      }
+      updateSessionTotals(type, key);
+      markDirty();
+    });
+
+    $("admin-baskets").addEventListener("change", (event) => {
+      const aisleKey = event.target.dataset.typeAisle;
+      const roleKey = event.target.dataset.optionRole;
+      const key = aisleKey || roleKey;
+      if (!key) return;
+      const type = findType(key);
+      if (!type) return;
+      if (aisleKey) {
+        type.aisle_key = event.target.value || null;
+        markDirty();
+        renderGrid();
+        return;
+      }
+      const option = (type.options || []).find((row) => String(row.product_id) === String(event.target.dataset.productId || ""));
+      if (!option) return;
+      setOptionRole(option, event.target.value);
+      const row = event.target.closest(".basket-grid-option");
+      if (row) {
+        row.classList.remove("is-role-troca", "is-role-leve", "is-role-oculto");
+        row.classList.add("is-role-" + optionRole(option));
       }
       updateSessionTotals(type, key);
       markDirty();

@@ -366,9 +366,9 @@ body.basket-detail-open .toast {
 .bv-card .bv-qty small { display: none; }
 .bv-card .bv-qty { font-size: 1.15rem; }
 
-/* "Leve também" de cada corredor (aprovado em 30/11/2026): uma linha aberta
-   (2 produtos no celular, 3 no computador), ofertas primeiro, e "Ver mais N produtos"
-   abrindo mais produtos ali mesmo, para baixo. */
+/* "Leve também" de cada corredor: carrossel com 2 produtos visíveis no celular e 3 no
+   computador, ofertas primeiro. Embaixo, setas grandes dos dois lados e, entre elas,
+   "Veja mais N produtos" (pedido do dono em 30/11/2026). */
 .bv-leve {
   margin-top: 12px;
   padding: 12px;
@@ -381,11 +381,20 @@ body.basket-detail-open .toast {
   font-size: 1.15rem;
   line-height: 1.2;
 }
-.bv-leve-grid {
+.bv-leve-track {
+  --leve-gap: 10px;
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - var(--leve-gap)) / 2);
+  gap: var(--leve-gap);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
+.bv-leve-track::-webkit-scrollbar { display: none; }
 .bv-leve-card {
   position: relative;
   display: flex;
@@ -396,6 +405,7 @@ body.basket-detail-open .toast {
   border-radius: 14px;
   background: #fff;
   box-shadow: 0 1px 6px rgba(60, 30, 10, .08);
+  scroll-snap-align: start;
 }
 .bv-leve-card .bv-photo { width: 100%; height: auto; aspect-ratio: 1 / 1; }
 .bv-leve-card .bv-name { font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
@@ -412,32 +422,54 @@ body.basket-detail-open .toast {
   font-size: .875rem;
   font-weight: 800;
 }
-.bv-leve-add,
-.bv-leve-more {
+.bv-leve-add {
   width: 100%;
   min-height: 3rem;
+  padding: 6px 8px;
+  border: 0;
   border-radius: 14px;
+  background: #2a6334;
+  color: #fff;
   font: inherit;
   font-size: 1rem;
   font-weight: 800;
   line-height: 1.2;
   cursor: pointer;
 }
-.bv-leve-add {
-  padding: 6px 8px;
-  border: 0;
-  background: #2a6334;
-  color: #fff;
-}
-.bv-leve-more {
+.bv-leve-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-top: 10px;
-  padding: 0 1rem;
+}
+.bv-leve-arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0;
   border: 2px solid #c9a24a;
+  border-radius: 50%;
   background: #fff;
   color: #5b4206;
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
 }
-.bv-leve button:disabled { cursor: not-allowed; opacity: .6; }
+.bv-leve-arrow:disabled { border-color: #e6d7b0; background: #f8efd8; color: #b6a27a; cursor: default; }
+.bv-leve-more {
+  flex: 1;
+  color: #5b4206;
+  font-size: 1rem;
+  font-weight: 800;
+  text-align: center;
+}
+.bv-leve button:not(.bv-leve-arrow):disabled { cursor: not-allowed; opacity: .6; }
 .bv-leve button:focus-visible { outline: 3px solid #1d5a85; outline-offset: 2px; }
 @media (min-width: 640px) {
-  .bv-leve-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .bv-leve-track { --leve-gap: 14px; grid-auto-columns: calc((100% - 2 * var(--leve-gap)) / 3); }
 }
