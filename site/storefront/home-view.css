@@ -1,0 +1,147 @@
+/* Página inicial: uma cesta por linha no celular, foto grande, letra grande
+   e botão que diz o que faz. No computador, grade de 2 ou 3 colunas. */
+
+#inicio.welcome h1 { margin-bottom: 10px; }
+
+.home-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.home-perks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #e8f2e6;
+  color: #1f4d29;
+  font-size: .95rem;
+  font-weight: 750;
+}
+.home-perks li::before { content: "✓"; font-weight: 900; }
+
+.home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  border: 1px solid #eee6db;
+  border-radius: 14px;
+  background: #fff;
+  color: #3d332c;
+  font-size: .95rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+}
+.home-steps b {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--brand, #7e3029);
+  color: #fff;
+  font-size: 1rem;
+}
+
+/* Cartões das cestas */
+#basket-grid.basket-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+#basket-grid .basket-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #eee6db;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(58, 40, 22, .08);
+}
+#basket-grid .basket-photo {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #f4eee6;
+}
+#basket-grid .basket-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+#basket-grid .basket-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+#basket-grid .basket-title {
+  min-height: 0;
+  margin: 0;
+  color: var(--ink, #302923);
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+#basket-grid .basket-price {
+  margin: 0;
+  color: var(--brand-dark, #5d211d);
+  font-size: 1.45rem;
+  font-weight: 850;
+  white-space: nowrap;
+}
+#basket-grid .basket-price-pending { font-size: 1rem; font-weight: 650; color: #5f544b; }
+#basket-grid .basket-count {
+  min-height: 1.4em;
+  margin: 0 0 6px;
+  color: #5f544b;
+  font-size: 1rem;
+}
+#basket-grid .card-button {
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
+  min-height: 52px;
+  margin-top: auto;
+  border-radius: 14px;
+  font-size: 1.05rem;
+}
+
+/* Informações de pagamento abaixo das cestas: mesma leitura confortável. */
+#catalog .basket-purchase-info { font-size: 1rem; line-height: 1.5; }
+#catalog .basket-purchase-info p,
+#catalog .basket-purchase-info span { font-size: .95rem; }
+#catalog .basket-purchase-info strong { font-size: 1rem; }
+#catalog .section-heading .status { font-size: .9rem; }
+#inicio.welcome .eyebrow { font-size: .875rem; }
+
+@media (min-width: 640px) {
+  #basket-grid.basket-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1100px) {
+  #basket-grid.basket-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .home-steps { max-width: 760px; }
+}

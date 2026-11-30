@@ -10,20 +10,6 @@
 .bv-intro { display: grid; gap: 10px; margin: 0 0 6px; }
 .bv-count { margin: 0; color: var(--muted, #756d63); font-size: 1rem; }
 .bv-count strong { color: var(--ink, #302923); }
-.bv-tip {
-  padding: 12px 14px;
-  border: 1.5px solid #b9d7b4;
-  border-radius: 16px;
-  background: #e8f2e6;
-  color: #1f3d24;
-  font-size: 1rem;
-  line-height: 1.45;
-}
-.bv-tip p { margin: 0; }
-.bv-tip ul { margin: 6px 0; padding: 0; list-style: none; }
-.bv-tip li { margin: 2px 0; }
-.bv-tip b, .bv-tip strong { color: #2a6334; }
-.bv-only-side { display: none; }
 
 .bv-list.is-busy { opacity: .75; }
 .bv-aisle { margin-top: 6px; }
@@ -316,8 +302,6 @@ body.basket-detail-open .toast {
   .bv-side-changes p { margin: 0; color: #5f544b; font-size: .95rem; }
   .bv-side-changes .bv-change { padding: 5px 0; border: 0; font-size: .95rem; }
   .bv-side-note { display: block; margin: 0; color: #5f544b; font-size: .9rem; text-align: center; }
-  .bv-only-stacked { display: none; }
-  .bv-only-side { display: inline; }
 }
 
 /* Cabeçalho da cesta legível e com alvo de toque confortável. */
