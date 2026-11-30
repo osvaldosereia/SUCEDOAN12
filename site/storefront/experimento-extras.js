@@ -890,11 +890,12 @@
       const count = $("home-extra-summary-count");
       const total = $("home-extra-summary-total");
       const hint = $("home-extra-summary-hint");
-      if (count) count.textContent = quantity + (quantity === 1 ? " produto escolhido" : " produtos escolhidos");
-      if (total) total.textContent = "Subtotal dos produtos: " + money(subtotal);
-      if (hint) hint.textContent = subtotal < 7500
-        ? "Pedido personalizado. Mínimo de R$ 75,00; faltam " + money(7500 - subtotal) + ". Cesta pronta não incluída."
-        : "Pedido personalizado com estes produtos. Cesta pronta não incluída.";
+      if (count) count.textContent = quantity + (quantity === 1 ? " produto" : " produtos");
+      if (total) total.textContent = money(subtotal);
+      if (hint) {
+        hint.textContent = subtotal < 7500 ? "Faltam " + money(7500 - subtotal) + " para o pedido mínimo." : "";
+        hint.hidden = subtotal >= 7500;
+      }
     }
 
     function updateHomeExtraCard(productId) {
