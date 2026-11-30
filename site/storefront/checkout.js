@@ -491,9 +491,12 @@
       $("order-review-kind").textContent = !data
         ? ""
         : data.customOrder === true
-          ? "Pedido personalizado: inclui somente os produtos escolhidos em “Monte sua Cesta”; não inclui uma cesta pronta."
-          : String(data.basket && data.basket.name || data.summary && data.summary.name || "Cesta pronta") +
-            (selectedExtraEntries(data).length ? " e produtos extras selecionados." : ".");
+          ? "Produtos escolhidos no Monte sua Cesta"
+          : (() => {
+            const name = String(data.basket && data.basket.name || data.summary && data.summary.name || "").trim();
+            const title = !name ? "Cesta pronta" : /^cesta\b/i.test(name) ? name : "Cesta " + name;
+            return title + (selectedExtraEntries(data).length ? " e produtos extras" : "");
+          })();
       $("order-review-empty").textContent = entries.length ? "" : "Seu carrinho está vazio. Escolha uma cesta ou adicione produtos para continuar.";
       $("order-review-empty").hidden = entries.length > 0;
       const total = data ? orderReviewTotalCents(data) : 0;

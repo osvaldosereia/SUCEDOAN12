@@ -15,7 +15,7 @@ Simplificar: menos é mais. Tirar textos desnecessários (as pessoas não leem).
 - [x] **e) Padrão visual único, parte 1.** Fonte Atkinson Hyperlegible, feita para baixa visão, hospedada no site (licença SIL OFL, em `site/assets/fonts`). Como ela só tem normal e negrito, os 7 pesos de antes viram 2 na tela. Títulos pequenos em maiúsculas espaçadas ("CESTAS DONA ANTÔNIA", "PRÉVIA DA CESTA") viraram texto normal. Cantos padronizados em 12 px (botões e campos), 20 px (cartões) e redondo (selos), com uma sombra só para cartões. Os valores ficam em `site/storefront/design-tokens.css`. Feito em 30/11/2026.
 - [ ] **e2) Padrão visual, parte 2:** aplicar a escala de 6 tamanhos (14, 16, 18, 22, 28 e 36) e a paleta fixa às regras antigas (`styles.css`, `experimento.css`, `visual-theme.css` e `mobile-responsive.css`), reduzindo os tons de creme e cinza quase iguais.
 - [x] **c2) Cartões verticais (pedido do dono em 30/11/2026).** No Monte sua Cesta, nas Ofertas e nos Produtos Extras, os cartões passaram a ter a foto grande em cima, em 2 colunas no celular e em grade no computador. A página da cesta continua com o cartão horizontal, porque cada produto tem três ações. O − e + se ajusta à coluna sem ficar menor que 44 px. Também corrigidos: a barra de categorias do Monte, que ficava presa no topo cobrindo os produtos, e "WhatsApp" quebrando no meio da palavra no menu do celular de 320 px.
-- [ ] **f) Sacola e checkout** no mesmo padrão, mais simples.
+- [x] **f) Sacola e checkout.** Só apresentação e textos; o envio do pedido não mudou. A lista que repetia todos os produtos da cesta ficou recolhida em "Ver os 51 produtos", e a pessoa já vê o campo de telefone sem rolar. As palavras na tela caíram de 378 para 58. "Grande." virou "Cesta Grande", e o texto do pedido do Monte ficou curto. Saíram "Só mais um passo", a dica do DDD e o parágrafo "Ao confirmar…". "Limpar carrinho" só aparece com a lista aberta. Letra de no mínimo 14 px, botões de 44 px e formas de pagamento como opções grandes. Feito em 30/11/2026.
 - [ ] **g) Cortar textos desnecessários** em todas as páginas, como "Prévia da cesta: ela ainda não está no carrinho", rótulos repetidos e avisos longos.
 
 ## Regras de cada rodada
@@ -44,4 +44,5 @@ Simplificar: menos é mais. Tirar textos desnecessários (as pessoas não leem).
 | 30/11/2026 | b) e c) Monte sua Cesta, Ofertas e Produtos Extras sem carrossel | [#1536](https://github.com/osvaldosereia/SUCEDOAN12/pull/1536) |
 | 30/11/2026 | d) Menus legíveis e um só destaque | [#1537](https://github.com/osvaldosereia/SUCEDOAN12/pull/1537) |
 | 30/11/2026 | e) Fonte legível, sem maiúsculas forçadas, cantos e sombras padronizados | [#1538](https://github.com/osvaldosereia/SUCEDOAN12/pull/1538) |
-| 30/11/2026 | c2) Cartões verticais em 2 colunas no celular | (este pull request) |
+| 30/11/2026 | c2) Cartões verticais em 2 colunas no celular | [#1539](https://github.com/osvaldosereia/SUCEDOAN12/pull/1539) |
+| 30/11/2026 | f) Tela de encomendar mais simples | (este pull request) |
