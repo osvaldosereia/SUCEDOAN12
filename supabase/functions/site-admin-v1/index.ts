@@ -2396,7 +2396,7 @@ async function orderById(value: unknown): Promise<any> {
   const id = uuid(value);
   if (!id) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
   const result = await db.from("orders")
-    .select("id,order_number,status,total,created_at,updated_at,phone_e164,customer_snapshot,source,payment_method")
+    .select("id,order_number,status,total,created_at,updated_at,phone_e164,delivery_address,checkout_snapshot,customer_snapshot,source,payment_method")
     .eq("id", id)
     .maybeSingle();
   if (result.error) throw result.error;

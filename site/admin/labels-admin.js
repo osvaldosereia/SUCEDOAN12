@@ -48,7 +48,7 @@
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PX_W, PX_H);
     ctx.fillStyle = "#000"; ctx.textBaseline = "top";
-    const margin = 36, inner = PX_W - margin * 2;
+    const margin = 76, inner = PX_W - margin * 2;
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PX_W - 28, PX_H - 28);
 
     ctx.font = `700 40px ${FONT}`; ctx.fillText("PEDIDO", margin, 44);
@@ -60,8 +60,11 @@
     // volume em faixa preta
     const bandY = 84 + size + 48;
     ctx.fillRect(margin, bandY, inner, 150);
-    ctx.fillStyle = "#fff"; ctx.font = `900 110px ${FONT}`; ctx.textAlign = "center";
-    ctx.fillText(`VOLUME ${volume}/${total}`, PX_W / 2, bandY + 18);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    const volumeText = `VOLUME ${volume}/${total}`;
+    let volumeSize = 110;
+    do { ctx.font = `900 ${volumeSize}px ${FONT}`; volumeSize -= 4; } while (ctx.measureText(volumeText).width > inner - 40 && volumeSize > 40);
+    ctx.fillText(volumeText, PX_W / 2, bandY + 18 + (110 - volumeSize) / 4);
     ctx.textAlign = "left"; ctx.fillStyle = "#000";
 
     let y = bandY + 150 + 36;
