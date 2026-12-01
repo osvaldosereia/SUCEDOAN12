@@ -4,6 +4,7 @@ import { sendTextViaMeta, sendMediaViaMeta, MetaTransportError } from "../_share
 import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMediaContent, uploadMetaMedia, fetchMetaMediaInfo, fetchMetaMediaResponse, MetaMediaError } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { ANA_DRY_RUN_INSTRUCTIONS, ANA_DRY_RUN_SCHEMA, buildAnaDryRunInput, normalizeAnaDryRunResult, isSimpleAnaGreeting } from "../_shared/ana-policy-v1.mjs";
+import { ANA_SWITCHES, isSwitchKey, effectiveSwitchMode } from "../_shared/ana-switches-v1.mjs";
 import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage } from "../_shared/ana-admin-config-v1.mjs";
 import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
 import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
@@ -5096,6 +5097,29 @@ async function whatsappAnaPauseChannel(input: any) {
   };
 }
 
+async function anaSwitchesList() {
+  const rows = await db.from("whatsapp_ana_switches_v1").select("feature,mode,updated_at");
+  if (rows.error) throw rows.error;
+  const byKey = new Map((rows.data || []).map((row: any) => [row.feature, row]));
+  return {
+    switches: ANA_SWITCHES.map((item) => {
+      const row: any = byKey.get(item.key);
+      const envMode = effectiveSwitchMode(undefined, Deno.env.get(item.key));
+      return { key: item.key, label: item.label, help: item.help, mode: effectiveSwitchMode(row?.mode, Deno.env.get(item.key)),
+        from_admin: Boolean(row), env_mode: envMode, updated_at: row?.updated_at || null };
+    }),
+  };
+}
+
+async function anaSwitchSet(input: any) {
+  const key = String(input?.feature || "");
+  const mode = String(input?.mode || "");
+  if (!isSwitchKey(key) || !["on", "off"].includes(mode)) return { error: "invalid_switch", status: 400 };
+  const saved = await db.from("whatsapp_ana_switches_v1").upsert({ feature: key, mode, updated_at: new Date().toISOString() });
+  if (saved.error) throw saved.error;
+  return await anaSwitchesList();
+}
+
 async function whatsappAnaAdminStatus() {
   const anaDeliverySampleLimit = 200;
   const [result, runtimeResult, anaDeliveryResult, anaJobsResult] = await Promise.all([
@@ -6035,6 +6059,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "whatsapp_ana_admin_rollback") result = await whatsappAnaAdminRollback(input);
     else if (req.method === "POST" && action === "whatsapp_ana_pause_channel") result = await whatsappAnaPauseChannel(input);
     else if (req.method === "POST" && action === "whatsapp_ana_admin_status") result = await whatsappAnaAdminStatus();
+    else if (req.method === "POST" && action === "whatsapp_ana_switches") result = await anaSwitchesList();
+    else if (req.method === "POST" && action === "whatsapp_ana_switch_set") result = await anaSwitchSet(input);
     else if (req.method === "POST" && action === "customer_search_name") result = await customerSearchName(input);
     else if (req.method === "POST" && action === "customer_addresses_list") result = await customerAddressesList(input);
     else if (req.method === "POST" && action === "customer_address_manage") result = await customerAddressManage(input);

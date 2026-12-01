@@ -83,7 +83,7 @@ test("no pedido pelo chat a foto vai antes da lista de produtos, e falha na foto
 
 test("worker e banco: só com ANA_PHOTOS, foto com travas do atendimento e acesso restrito", () => {
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
-  assert.match(worker, /ANA_PHOTOS'\)\|\|'off'/);
+  assert.match(worker, /featureMode\(db,'ANA_PHOTOS'\)/);
   assert.match(worker, /photoRequest\(inboundText\)/);
   assert.match(worker, /return await handleOrderReply\(db,job,basket\?`ana:o:b:\$\{basket\.key\}`:'ana:o:start',meta,model,!ordersOn\)/);
   assert.match(worker, /ana_photo_ask_which/);
