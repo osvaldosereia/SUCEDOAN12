@@ -131,3 +131,9 @@ test("o corredor e o papel do produto no site mudam a versão da sessão", () =>
   assert.equal(merged.types[0].aisle_key, "doces");
   assert.equal(merged.types[0].options[1].metadata.site_role, "leve");
 });
+
+test("o papel \"ambos\" (troca e Leve também) muda a versão da sessão", () => {
+  const base = { id: "t", title: "Café", options: [{ product_id: "p1", metadata: {}, quantities: { b: 1 } }, { product_id: "p2", metadata: { site_role: "leve" }, quantities: {} }] };
+  const ambos = { ...base, options: [base.options[0], { ...base.options[1], metadata: { site_role: "ambos" } }] };
+  assert.notEqual(basketGridTypeVersion(ambos), basketGridTypeVersion(base));
+});

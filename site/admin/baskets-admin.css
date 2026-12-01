@@ -1787,3 +1787,5 @@
 @media (max-width: 760px) {
   .basket-session-title-row:has(.basket-session-aisle-field) { grid-template-columns: minmax(0, 1fr); }
 }
+
+.basket-qty-table .basket-grid-option.is-role-ambos .basket-grid-role-cell select { border-color: #8fb4c9; background: linear-gradient(90deg, #fdf3d8 50%, #e8f0f6 50%); color: #3d3320; font-weight: 800; }

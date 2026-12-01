@@ -300,17 +300,17 @@
   }
 
   // Papel do produto no site: "troca" (outra marca do mesmo produto, padrão),
-  // "leve" (aparece em "Leve também" no fim do corredor) ou "oculto" (não aparece).
-  const SITE_ROLES = [["troca", "Troca de marca"], ["leve", "Leve também"], ["oculto", "Não mostrar"]];
+  // "leve" (aparece em "Leve também"), "ambos" (aparece nas duas) ou "oculto" (não aparece).
+  const SITE_ROLES = [["troca", "Troca de marca"], ["leve", "Leve também"], ["ambos", "Troca e Leve também"], ["oculto", "Não mostrar"]];
 
   function optionRole(option) {
     const role = String(option?.metadata?.site_role || "");
-    return role === "leve" || role === "oculto" ? role : "troca";
+    return role === "leve" || role === "ambos" || role === "oculto" ? role : "troca";
   }
 
   function setOptionRole(option, role) {
     const metadata = { ...(option.metadata || {}) };
-    metadata.site_role = role === "leve" || role === "oculto" ? role : "troca";
+    metadata.site_role = role === "leve" || role === "ambos" || role === "oculto" ? role : "troca";
     option.metadata = metadata;
   }
 
@@ -697,7 +697,7 @@
       const warning = unavailable.productCount
         ? (unavailable.productCount + (unavailable.productCount === 1 ? " produto da composição indisponível" : " produtos da composição indisponíveis") + " em " + unavailable.basketCount + (unavailable.basketCount === 1 ? " cesta." : " cestas."))
         : "";
-      const leveCount = (type.options || []).filter((option) => optionRole(option) === "leve").length;
+      const leveCount = (type.options || []).filter((option) => ["leve", "ambos"].includes(optionRole(option))).length;
       const hiddenCount = (type.options || []).filter((option) => optionRole(option) === "oculto").length;
       const aisleWarning = Array.isArray(state.aisles) && !type.aisle_key
         ? '<p class="basket-session-warning" role="status">⚠ Sem corredor: no site esta sessão aparece em “Outros produtos”.</p>' : "";
@@ -1994,7 +1994,7 @@
       setOptionRole(option, event.target.value);
       const row = event.target.closest(".basket-grid-option");
       if (row) {
-        row.classList.remove("is-role-troca", "is-role-leve", "is-role-oculto");
+        row.classList.remove("is-role-troca", "is-role-leve", "is-role-ambos", "is-role-oculto");
         row.classList.add("is-role-" + optionRole(option));
       }
       updateSessionTotals(type, key);
