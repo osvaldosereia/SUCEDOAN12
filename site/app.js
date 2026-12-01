@@ -772,7 +772,8 @@
   const extras = window.DonaStorefrontExtras.create({ state, $, esc, money, request, toast, productChoiceMarkup, productCarouselMarkup, productCarouselClassName });
   window.DonaStorefrontPublicNavigation = Object.freeze({
     ensureHomeCategory: (key) => extras.ensureHomeCategory(key),
-    loadPublicOffers: extras.loadPublicOffers
+    loadPublicOffers: extras.loadPublicOffers,
+    syncBuilderNav: extras.syncBuilderNav
   });
   extras.initPublicOffers();
   basket = window.DonaStorefrontBasket.create({

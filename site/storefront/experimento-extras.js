@@ -8,6 +8,11 @@
   const OFFER_INITIAL_PAGE_SIZE = 3;
   const OFFER_MORE_PAGE_SIZE = 12;
   const HOME_EXTRA_PREFETCH_MARGIN = "140px 0px";
+  // Ao escolher uma categoria no menu, a lista inteira vem de uma vez (para montar as
+  // subcategorias com contagem) e a tela mostra os produtos de 24 em 24.
+  const HOME_EXTRA_WHOLE_PAGE_SIZE = 100;
+  const HOME_EXTRA_SHOWN_STEP = 24;
+  const OTHER_SUBCATEGORY = "Outros";
 
   const EXTRA_CATEGORIES = [
     { key: "mais_vendidos", label: "Mais vendidos", special: true },
@@ -623,6 +628,112 @@
       }
     }
 
+    function registerFetchedProducts(fetched) {
+      fetched.forEach((product) => {
+        const id = String(product.id || "");
+        if (!id) return;
+        state.homeExtraProducts.set(id, product);
+        const active = state.baskets.get(state.activeKey);
+        const existing = active && active.extraSelections instanceof Map ? active.extraSelections.get(id) : null;
+        if (existing && !state.homeExtraSelections.has(id)) {
+          if (!(active.homeExtraProductIds instanceof Set)) active.homeExtraProductIds = new Set();
+          active.homeExtraProductIds.add(id);
+          setHomeExtraQuantity(product, Number(existing.quantity || 0), active);
+        } else {
+          updateHomeExtraCard(id);
+        }
+      });
+    }
+
+    function subcategoryOf(product) {
+      return String(product && product.subcategory || "").trim() || OTHER_SUBCATEGORY;
+    }
+
+    // Traz a categoria inteira em páginas grandes; depois disso o filtro por subcategoria é local.
+    function loadWholeCategory(category) {
+      if (!category) return Promise.resolve(false);
+      if (category.fullLoaded) return Promise.resolve(true);
+      if (category.wholePromise) return category.wholePromise;
+      category.loading = true;
+      category.error = false;
+      renderHomeExtras();
+      const load = async () => {
+        try {
+          const all = [];
+          let offset = 0;
+          for (let page = 0; page < 20; page += 1) {
+            const result = await request("products", { params: { category: category.key, limit: HOME_EXTRA_WHOLE_PAGE_SIZE, offset } });
+            const rows = Array.isArray(result.products) ? result.products : [];
+            rows.forEach((product) => all.push(product));
+            if (result.next_offset == null || !rows.length) break;
+            offset = Number(result.next_offset);
+          }
+          category.products = all;
+          category.loaded = true;
+          category.hasMore = false;
+          category.fullLoaded = true;
+          category.visible = HOME_EXTRA_SHOWN_STEP;
+          registerFetchedProducts(all);
+        } catch (_) {
+          category.error = true;
+        } finally {
+          category.loading = false;
+          category.wholePromise = null;
+          renderHomeExtras();
+        }
+        return category.fullLoaded === true;
+      };
+      const pending = homeExtraLoadQueue.then(load, load);
+      category.wholePromise = pending;
+      homeExtraLoadQueue = pending.catch(() => {});
+      return pending;
+    }
+
+    function visibleProductsOf(category) {
+      if (!category.fullLoaded) return category.products;
+      const wanted = category.subFilter;
+      return wanted ? category.products.filter((product) => subcategoryOf(product) === wanted) : category.products;
+    }
+
+    function activeCategoryKey() {
+      const hash = String(window.location.hash || "").replace(/^#/, "");
+      return hash.indexOf("categoria/") === 0 ? decodeURIComponent(hash.slice("categoria/".length)) : "";
+    }
+
+    // Faixa de subcategorias da categoria aberta (Higiene e beleza → Shampoo, Desodorantes…).
+    function renderBuilderSubnav() {
+      const host = $("home-extra-subcategory-tabs");
+      if (!host) return;
+      const key = activeCategoryKey();
+      const category = key ? homeCategoriesFor().find((entry) => entry.key === key) : null;
+      if (!category) { host.hidden = true; host.innerHTML = ""; return; }
+      host.hidden = false;
+      if (category.error) { host.innerHTML = '<span class="home-extra-subcategory-status" role="status">Não foi possível carregar as seções.</span>'; return; }
+      if (!category.fullLoaded) { host.innerHTML = '<span class="home-extra-subcategory-status" role="status">Carregando seções…</span>'; return; }
+      const counts = new Map();
+      category.products.forEach((product) => counts.set(subcategoryOf(product), (counts.get(subcategoryOf(product)) || 0) + 1));
+      const subs = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
+      const chip = (label, count, value) => '<button type="button" class="home-extra-subcategory-tab' + ((category.subFilter || "") === value ? " is-active" : "") +
+        '" data-home-extra-sub="' + esc(value) + '" aria-pressed="' + String((category.subFilter || "") === value) + '">' + esc(label) +
+        ' <small>' + count + '</small></button>';
+      host.innerHTML = '<span class="home-extra-subcategory-label">' + esc(category.label) + ':</span>' +
+        chip("Todas", category.products.length, "") + subs.map(([name, count]) => chip(name, count, name)).join("");
+      const activeChip = host.querySelector(".is-active");
+      if (activeChip && typeof activeChip.scrollIntoView === "function" && host.scrollWidth > host.clientWidth) {
+        host.scrollLeft = Math.max(0, activeChip.offsetLeft - 40);
+      }
+    }
+
+    function chooseSubcategory(value) {
+      const category = homeCategoriesFor().find((entry) => entry.key === activeCategoryKey());
+      if (!category || !category.fullLoaded) return;
+      category.subFilter = value || null;
+      category.visible = HOME_EXTRA_SHOWN_STEP;
+      renderHomeExtras();
+      const section = document.querySelector('[data-home-extra-section="' + category.key.replace(/["\\]/g, "") + '"]');
+      if (section && typeof section.scrollIntoView === "function") section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
     function freshHomeCategory(category) {
       return { key: category.key, label: category.label, products: [], loaded: false, loading: false, error: false, nextOffset: 0, hasMore: true };
     }
@@ -787,11 +898,14 @@
       const href = popular ? "#mais-vendidos" : "#categoria/" + encodeURIComponent(category.key);
       const navAttrs = popular ? ' data-experiment-nav="popular"' : ' data-experiment-nav="category" data-category-key="' + esc(category.key) + '"';
       const status = category.loading ? (category.products.length ? "Carregando mais produtos…" : "Carregando produtos…")
-        : category.error ? "Não foi possível carregar os produtos." : category.loaded && !category.products.length ? "Nenhum produto disponível nesta categoria." : "";
+        : category.error ? "Não foi possível carregar os produtos." : category.loaded && !visibleProductsOf(category).length ? "Nenhum produto disponível nesta categoria." : "";
       const placeholders = !category.loaded && !category.error
         ? Array.from({ length: HOME_EXTRA_INITIAL_PAGE_SIZE }, () => null)
         : [];
-      const carouselItems = category.products.length ? category.products : placeholders;
+      const filtered = visibleProductsOf(category);
+      const shownCount = category.fullLoaded ? Math.min(filtered.length, category.visible || HOME_EXTRA_SHOWN_STEP) : filtered.length;
+      const shown = category.fullLoaded ? filtered.slice(0, shownCount) : filtered;
+      const carouselItems = shown.length ? shown : placeholders;
       const carouselHint = carouselItems.length > 1 ? ". Deslize horizontalmente para ver os produtos." : "";
       const productsMarkup = productCarouselMarkup(carouselItems, {
         className: "home-extra-product-carousel",
@@ -802,12 +916,15 @@
           ? homeExtraProductMarkup(product)
           : '<div class="home-extra-skeleton" aria-hidden="true"><span></span><i></i><small></small><em></em></div>'
       });
-      const loadMore = category.error
+      const wholeMore = category.fullLoaded && filtered.length > shownCount
+        ? '<button class="button button-outline home-extra-more" type="button" data-home-extra-showmore="' + esc(category.key) + '">Ver mais produtos (' + (filtered.length - shownCount) + ' restantes)</button>' : "";
+      const loadMore = category.fullLoaded ? wholeMore : category.error
         ? '<button class="button button-outline home-extra-more" type="button" data-home-extra-retry="' + esc(category.key) + '">Tentar novamente</button>'
         : category.loaded && category.hasMore
           ? '<button class="button button-outline home-extra-more" type="button" data-home-extra-more="' + esc(category.key) + '"' + (category.loading ? " disabled" : "") + '>' + (category.loading ? "Carregando produtos…" : category.products.length ? "Ver mais produtos" : "Carregar produtos") + '</button>' : "";
       return '<section class="home-extra-category" data-home-extra-section="' + esc(category.key) + '" aria-labelledby="' + esc(panelId) + '-title">' +
-        '<div class="home-extra-category-heading"><h3 id="' + esc(panelId) + '-title"><a class="home-extra-category-link" href="' + href + '"' + navAttrs + '>' + esc(category.label) + '</a></h3></div>' +
+        '<div class="home-extra-category-heading"><h3 id="' + esc(panelId) + '-title"><a class="home-extra-category-link" href="' + href + '"' + navAttrs + '>' + esc(category.label) + '</a>' +
+        (category.fullLoaded ? ' <small class="home-extra-category-count">' + filtered.length + (filtered.length === 1 ? " produto" : " produtos") + (category.subFilter ? " em " + esc(category.subFilter) : "") + '</small>' : '') + '</h3></div>' +
         productsMarkup +
         (status ? '<p class="home-extra-status" role="status">' + esc(status) + '</p>' : '') + loadMore + '</section>';
     }
@@ -869,6 +986,10 @@
         node.querySelectorAll("[data-home-extra-more]").forEach((button) => button.addEventListener("click", () => {
           const category = all.find((entry) => entry.key === button.dataset.homeExtraMore); if (category) loadHomeExtraCategory(category);
         }));
+        node.querySelectorAll("[data-home-extra-showmore]").forEach((button) => button.addEventListener("click", () => {
+          const category = all.find((entry) => entry.key === button.dataset.homeExtraShowmore);
+          if (category) { category.visible = (category.visible || HOME_EXTRA_SHOWN_STEP) + HOME_EXTRA_SHOWN_STEP; renderHomeExtras(); }
+        }));
         node.querySelectorAll("[data-home-extra-retry]").forEach((button) => button.addEventListener("click", () => {
           const category = all.find((entry) => entry.key === button.dataset.homeExtraRetry); if (category) loadHomeExtraCategory(category);
         }));
@@ -876,6 +997,7 @@
         restoreHomeFocus(node, focus);
       });
       renderBuilderTabs(categories);
+      renderBuilderSubnav();
       renderHomeExtraSummary();
       if (homeExtraObserver) document.querySelectorAll("#home-extra-popular [data-home-extra-section], #home-extra-categories [data-home-extra-section]").forEach((section) => {
         const category = all.find((entry) => entry.key === section.dataset.homeExtraSection);
@@ -1095,6 +1217,7 @@
       renderHomeExtras();
       const load = async () => {
         try {
+          if (category.fullLoaded) return;
           const result = await request("products", { params: {
             category: category.key, limit: category.loaded ? HOME_EXTRA_MORE_PAGE_SIZE : HOME_EXTRA_INITIAL_PAGE_SIZE, offset: category.nextOffset
           } });
@@ -1103,20 +1226,7 @@
           category.hasMore = result.next_offset != null;
           category.products = category.products.concat(fetched);
           category.loaded = true;
-          fetched.forEach((product) => {
-            const id = String(product.id || "");
-            if (!id) return;
-            state.homeExtraProducts.set(id, product);
-            const active = state.baskets.get(state.activeKey);
-            const existing = active && active.extraSelections instanceof Map ? active.extraSelections.get(id) : null;
-            if (existing && !state.homeExtraSelections.has(id)) {
-              if (!(active.homeExtraProductIds instanceof Set)) active.homeExtraProductIds = new Set();
-              active.homeExtraProductIds.add(id);
-              setHomeExtraQuantity(product, Number(existing.quantity || 0), active);
-            } else {
-              updateHomeExtraCard(id);
-            }
-          });
+          registerFetchedProducts(fetched);
         } catch (_) {
           category.error = true;
         } finally {
@@ -1152,8 +1262,11 @@
     function ensureHomeCategory(key) {
       const category = homeCategoriesFor().find((entry) => String(entry.key) === String(key));
       if (!category) return Promise.resolve(false);
-      if (category.loaded) return Promise.resolve(true);
-      return loadHomeExtraCategory(category).then(() => category.loaded && !category.error);
+      if (category.key === "mais_vendidos") {
+        if (category.loaded) return Promise.resolve(true);
+        return loadHomeExtraCategory(category).then(() => category.loaded && !category.error);
+      }
+      return loadWholeCategory(category).then(() => category.fullLoaded === true);
     }
 
     function initHomeExtras() {
@@ -1161,6 +1274,10 @@
       if (!host) return;
       bindProductSearch(); initPublicOffers();
       if (state.homeExtraStarted) return;
+      document.addEventListener("click", (event) => {
+        const chip = event.target instanceof Element ? event.target.closest("[data-home-extra-sub]") : null;
+        if (chip) chooseSubcategory(chip.dataset.homeExtraSub || "");
+      });
       state.homeExtraStarted = true;
       if (typeof window.IntersectionObserver === "function") {
         homeExtraObserver = new IntersectionObserver((entries) => entries.filter((entry) => entry.isIntersecting)
@@ -1253,6 +1370,8 @@
       initPublicOffers,
       loadPublicOffers,
       ensureHomeCategory,
+      syncBuilderNav: renderBuilderSubnav,
+      chooseSubcategory,
       clearHomeExtraSelections,
       syncHomeExtraSelection,
       homeSelectionReviewMarkup,

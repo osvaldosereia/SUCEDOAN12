@@ -1,0 +1,113 @@
+/* Navegação do Monte sua Cesta: categorias + subcategorias, fixas no topo ao rolar.
+   Vale no computador e no celular. */
+html body .experiment-page .builder-nav {
+  position: sticky;
+  top: 0;
+  z-index: 44;
+  order: 0;
+  display: grid;
+  gap: 0;
+  width: 100%;
+  margin: 0 0 12px;
+  background: rgba(250, 248, 244, .98);
+  border-bottom: 1px solid #e9ddd0;
+  box-shadow: 0 5px 12px rgba(48, 41, 35, .08);
+}
+
+/* Faixa de categorias: uma linha só; no celular desliza para o lado. */
+html body .experiment-page #home-extra-category-tabs.home-extra-category-tabs {
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 2px;
+  overflow-x: auto;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html body .experiment-page #home-extra-category-tabs::-webkit-scrollbar,
+html body .experiment-page .home-extra-subcategory-tabs::-webkit-scrollbar { display: none; }
+html body .experiment-page #home-extra-category-tabs .home-extra-category-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #e4d0bb;
+  border-radius: 13px;
+  background: #fffaf4;
+  color: var(--brand-dark, #5a2420);
+  font-size: 1rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+html body .experiment-page #home-extra-category-tabs .home-extra-category-tab:hover { background: #f6e9db; }
+html body .experiment-page #home-extra-category-tabs .home-extra-category-tab.is-active {
+  border-color: var(--brand, #7e3029);
+  background: var(--brand, #7e3029);
+  color: #fff;
+}
+
+/* Faixa de subcategorias (aparece quando uma categoria está aberta). */
+html body .experiment-page .home-extra-subcategory-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html body .experiment-page .home-extra-subcategory-tabs[hidden] { display: none; }
+.home-extra-subcategory-label,
+.home-extra-subcategory-status {
+  flex: 0 0 auto;
+  color: #766c61;
+  font-size: .9rem;
+}
+.home-extra-subcategory-tab {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #e4d0bb;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand-dark, #5a2420);
+  font: inherit;
+  font-size: .92rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-extra-subcategory-tab small { margin-left: 2px; opacity: .65; font-size: .8em; }
+.home-extra-subcategory-tab.is-active {
+  border-color: var(--brand, #7e3029);
+  background: var(--brand, #7e3029);
+  color: #fff;
+}
+.home-extra-subcategory-tab.is-active small { opacity: .85; }
+
+.home-extra-category-count { margin-left: 8px; color: #766c61; font-size: .85rem; font-weight: 400; }
+
+/* Ao rolar até a lista, ela não fica escondida atrás da faixa fixa. */
+[data-home-extra-section] { scroll-margin-top: 120px; }
+#home-extras { scroll-margin-top: 16px; }
+
+/* No celular a faixa fica logo abaixo do cabeçalho da loja. */
+@media (max-width: 820px) {
+  html body .experiment-page .builder-nav { top: calc(72px + env(safe-area-inset-top)); }
+  [data-home-extra-section] { scroll-margin-top: calc(72px + 120px + env(safe-area-inset-top)); }
+}
+
+/* Celular: faixas mais baixas para sobrar tela para os produtos. */
+@media (max-width: 820px) {
+  html body .experiment-page #home-extra-category-tabs.home-extra-category-tabs { gap: 6px; padding: 6px 2px; }
+  html body .experiment-page #home-extra-category-tabs .home-extra-category-tab { min-height: 38px; padding: 0 12px; font-size: .9rem; border-radius: 11px; }
+  html body .experiment-page .home-extra-subcategory-tabs { gap: 6px; padding-bottom: 8px; }
+  .home-extra-subcategory-label { display: none; }
+  .home-extra-subcategory-tab { min-height: 36px; padding: 0 12px; font-size: .85rem; }
+}
