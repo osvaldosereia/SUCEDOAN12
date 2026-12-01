@@ -138,6 +138,16 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const digits = String(phone || "").replace(/\D/g, "");
     return digits ? (digits.startsWith("55") ? digits : "55" + digits) : "";
   }
+  function phonePretty(phone) {
+    const d = phoneDigits(phone).replace(/^55/, "");
+    return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d;
+  }
+  // Aviso para a loja (0975) com o pedido não entregue: abre o WhatsApp do entregador com a mensagem pronta.
+  const STORE_PHONE = "5565998150975";
+  function storeNoticeHref(stop) {
+    const text = `Pedido nº ${orderNumber(stop)} NÃO foi entregue.\nCliente: ${orderName(stop)}\nTelefone: ${phonePretty(stopPhone(stop)) || "não informado"}${stop.failure_reason ? "\nMotivo: " + stop.failure_reason : ""}`;
+    return `https://wa.me/${STORE_PHONE}?text=${encodeURIComponent(text)}`;
+  }
   const mapStop = (stop) => ({ ...stop, address: orderOf(stop).delivery_address || stop.address_snapshot });
   const totalOf = (stop) => orderOf(stop).total ?? (Number(stop.total_cents || 0) / 100);
   function paymentBadge(stop) {
@@ -173,10 +183,11 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const notified = state.notifiedStops.has(stop.id);
     return `<article class="driver-card driver-focus" data-stop="${esc(stop.id)}">
       <div class="driver-focus-top"><span class="driver-seq">${esc(stop.sequence || "•")}</span><div><p class="driver-eyebrow">PRÓXIMA ENTREGA · PEDIDO ${esc(orderNumber(stop))}</p><h2>${esc(orderName(stop))}</h2></div></div>
+      ${phone ? `<a class="driver-phone-big" href="tel:+${esc(phone)}">📞 ${esc(phonePretty(stopPhone(stop)))}</a>` : ""}
+      ${paymentBadge(stop)}
       <p class="driver-address"><strong>${esc(lines.main)}</strong>${lines.sub ? `<span>${esc(lines.sub)}</span>` : ""}${lines.reference ? `<span class="driver-reference">Referência: ${esc(lines.reference)}</span>` : ""}</p>
       ${location}
       ${photo}
-      ${paymentBadge(stop)}
       <div class="driver-quick">
         ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Maps</a>` : ""}
         ${waze ? `<a class="driver-quick-btn" href="${esc(waze)}" target="_blank" rel="noopener"><b>🚗</b>Waze</a>` : ""}
@@ -205,8 +216,8 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   function renderStopRow(run, stop, index, list) {
     const lines = addressLines(stop);
     const status = stop.status;
-    const tag = status === "delivered" ? `<span class="driver-state is-done">Entregue</span>`
-      : status === "failed" ? `<span class="driver-state is-failed">Ocorrência</span>`
+    const tag = status === "delivered" ? `<span class="driver-state is-done">ENTREGUE</span>`
+      : status === "failed" ? `<span class="driver-state is-failed">NÃO ENTREGUE</span>`
         : status === "cancelled" ? `<span class="driver-state">Cancelada</span>` : "";
     const canSort = run.status === "planned" && !run.loading_started_at && !run.loaded_at && status === "planned";
     const sort = canSort
@@ -215,11 +226,12 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const pick = run.status === "dispatched" && status === "out_for_delivery"
       ? `<button class="driver-chip-button" type="button" data-focus="${esc(stop.id)}">Ir para esta</button>`
       : "";
-    const pay = orderOf(stop).delivery_paid_ahead === true ? "Pago" : "Cobrar " + money(totalOf(stop));
+    const pay = status === "delivered" ? "Recebido " + money(totalOf(stop)) : orderOf(stop).delivery_paid_ahead === true ? "Pago" : "Cobrar " + money(totalOf(stop));
+    const notice = status === "failed" ? `<a class="driver-chip-button" href="${esc(storeNoticeHref(stop))}" target="_blank" rel="noopener">Avisar a loja</a>` : "";
     return `<li class="driver-row is-${esc(status)}">
       <span class="driver-seq is-small">${esc(stop.sequence || index + 1)}</span>
       <div class="driver-row-copy"><strong>${esc(orderName(stop))}</strong><span>${esc(lines.main)}${lines.sub ? " · " + esc(lines.sub) : ""}</span><small>Pedido ${esc(orderNumber(stop))} · ${esc(pay)}${stop.failure_reason ? " · " + esc(stop.failure_reason) : ""}</small></div>
-      <div class="driver-row-side">${tag}${pick}${sort}</div>
+      <div class="driver-row-side">${tag}${pick}${notice}${sort}</div>
     </li>`;
   }
 
@@ -246,7 +258,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       ${head}
       ${focus ? renderFocus(run, focus) : ""}
       ${pendingList.length ? `<h3 class="driver-list-title">${run.status === "planned" ? "Ordem das paradas" : "Próximas paradas"} (${pendingList.length})</h3><ol class="driver-list">${pendingList.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol>` : ""}
-      ${closed.length ? `<details class="driver-closed"><summary>Concluídas (${closed.length})</summary><ol class="driver-list">${closed.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol></details>` : ""}
+      ${closed.length ? `<h3 class="driver-list-title">Finalizadas (${closed.length})</h3><ol class="driver-list driver-closed">${closed.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol>` : ""}
     </section>`;
   }
 

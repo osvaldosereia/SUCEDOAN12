@@ -127,3 +127,7 @@ button, input, select, textarea { font: inherit; }
 .driver-photo-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; }
 .driver-hint { color: var(--muted); font-weight: 400; font-size: 13px; }
 .driver-error { margin: 0; color: var(--bad); min-height: 1em; font-size: 14px; }
+
+.driver-phone-big { display: block; margin: 4px 0 10px; padding: 14px; border-radius: 12px; background: #eef6ee; color: var(--ink); font-size: 24px; font-weight: 800; text-align: center; text-decoration: none; }
+.driver-row.is-delivered { opacity: .85; }
+.driver-state { font-size: 13px; letter-spacing: .02em; }
