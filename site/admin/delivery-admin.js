@@ -1,4 +1,4 @@
-import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate, latestLocationEvidence, prepaidPaymentMethod } from "./delivery-domain.mjs?v=4";
+import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate, latestLocationEvidence, prepaidPaymentMethod } from "./delivery-domain.mjs?v=5";
 
 (() => {
   "use strict";
@@ -142,11 +142,55 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
       const region = (state.data?.catalog?.regions || []).find((item) => item.id === driver.home_region_id);
       return `<article class="delivery-driver-row ${driver.is_active ? "is-active" : "is-inactive"}">
         <div><strong>${esc(driver.name)}</strong><small>${esc(driver.phone_e164 || "WhatsApp opcional")}${region ? " · " + esc(region.name) : ""}</small><em>${driver.is_active ? "Ativo" : "Inativo"}</em></div>
-        <div class="delivery-driver-actions"><button type="button" class="button button-outline" data-edit-driver="${esc(driver.id)}">Editar</button></div>
+        <div class="delivery-driver-actions"><button type="button" class="button button-outline" data-edit-driver="${esc(driver.id)}">Editar</button><button type="button" class="button button-outline" data-driver-access="${esc(driver.id)}" ${driver.is_active && driver.phone_e164 ? "" : "disabled title='Cadastre o WhatsApp do entregador'"}>Link do app</button><button type="button" class="button button-outline" data-revoke-driver-access="${esc(driver.id)}">Encerrar acesso</button></div>
+        ${driverAccessMarkup(driver)}
       </article>`;
     }).join("");
   }
 
+
+  function driverAccessMarkup(driver) {
+    const link = state.accessLinks?.[driver.id];
+    if (!link) return "";
+    const digits = String(driver.phone_e164 || "").replace(/\D/g, "");
+    const message = `Olá, ${driver.name}! Este é o seu acesso ao app de entregas da Dona Antônia. Abra pelo celular que você usa na rota: ${link}`;
+    const whatsapp = digits ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(message) : "";
+    return `<div class="delivery-driver-access-link"><input type="text" readonly value="${esc(link)}" aria-label="Link do app do entregador"><button type="button" class="button button-outline" data-copy-driver-link="${esc(driver.id)}">Copiar</button>${whatsapp ? `<a class="button button-primary" href="${esc(whatsapp)}" target="_blank" rel="noopener">Enviar no WhatsApp</a>` : ""}<small>Válido por 30 dias neste celular. Um novo link encerra o anterior.</small></div>`;
+  }
+
+  async function issueDriverAccess(driverId) {
+    if (state.busy) return;
+    if (!window.confirm("Gerar um novo link do app para este entregador? O link anterior deixa de funcionar.")) return;
+    state.busy = true;
+    try {
+      const result = await api("issue_driver_access", "POST", { driver_id: driverId });
+      const link = new URL("/site/entregador/", window.location.origin);
+      link.hash = "token=" + result.token;
+      state.accessLinks = { ...(state.accessLinks || {}), [driverId]: link.toString() };
+      renderDrivers();
+      showMessage(`Link criado para ${result.driver_name}. Envie pelo WhatsApp do entregador.`);
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function revokeDriverAccess(driverId) {
+    if (state.busy) return;
+    if (!window.confirm("Encerrar o acesso deste entregador ao app? Ele vai precisar de um novo link.")) return;
+    state.busy = true;
+    try {
+      const result = await api("revoke_driver_access", "POST", { driver_id: driverId });
+      if (state.accessLinks) delete state.accessLinks[driverId];
+      renderDrivers();
+      showMessage(result.revoked_count ? "Acesso encerrado." : "Este entregador não tinha acesso ativo.");
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
 
   function latestEvidenceForStop(order) {
     return order ? evidenceFor(order) : null;
@@ -454,6 +498,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     const map = {
       admin_code_invalid: "a sessão do admin expirou; acesse novamente.",
       driver_name_required: "informe o nome do entregador.",
+      driver_phone_required: "cadastre o WhatsApp do entregador antes de gerar o link.",
       driver_phone_invalid: "confira o WhatsApp do entregador com DDD.",
       driver_not_active: "ative o entregador para atribuir entregas.",
       route_too_many_orders: "uma rota pode ter no máximo 30 pedidos. Monte outra rota para o restante.",
@@ -749,6 +794,13 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
         : "Nenhuma entrega pendente para " + driversName(state.activeDriverId) + ".";
     }
     if (button.dataset.editDriver) editDriver(button.dataset.editDriver);
+    if (button.dataset.driverAccess) await issueDriverAccess(button.dataset.driverAccess);
+    if (button.dataset.revokeDriverAccess) await revokeDriverAccess(button.dataset.revokeDriverAccess);
+    if (button.dataset.copyDriverLink) {
+      const link = state.accessLinks?.[button.dataset.copyDriverLink] || "";
+      try { await navigator.clipboard.writeText(link); showMessage("Link copiado."); }
+      catch (_) { button.closest(".delivery-driver-access-link")?.querySelector("input")?.select(); showMessage("Selecione e copie o link."); }
+    }
     if (button.dataset.viewDeliveryOrder) window.DonaOrdersAdmin?.openOrder(button.dataset.viewDeliveryOrder);
     if (button.dataset.sortStop) await reorderStops(button.dataset.runId, button.dataset.stopId, button.dataset.sortStop);
     if (button.dataset.openAddress) openAddressDialog(button.dataset.openAddress);

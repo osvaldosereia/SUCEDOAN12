@@ -2,17 +2,124 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#7e3029">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta http-equiv="refresh" content="0;url=/site/admin/?view=delivery">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Entregas · Dona Antônia</title>
-  <script>window.location.replace("/site/admin/?view=delivery");</script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="driver.css?v=1">
+  <script src="../config.js?v=3"></script>
+  <script type="module" src="driver.js?v=1"></script>
 </head>
-<body>
-  <main>
-    <h1>Entregas agora ficam no Admin</h1>
-    <p>Entre com o acesso da loja e abra a seção Entregas.</p>
-    <a href="/site/admin/?view=delivery">Abrir Entregas no Admin</a>
+<body class="driver-page">
+  <header class="driver-header">
+    <img class="driver-logo" src="/img/logoantonia5.png" alt="Dona Antônia" width="110" height="40">
+    <div class="driver-header-who"><small>Entregador</small><strong id="driver-name">—</strong></div>
+    <button id="driver-refresh" class="driver-icon-button" type="button" aria-label="Atualizar rota" hidden>↻</button>
+  </header>
+
+  <main class="driver-app">
+    <section id="driver-access" class="driver-card driver-access" hidden>
+      <p class="driver-eyebrow">ÁREA DO ENTREGADOR</p>
+      <h1 id="driver-access-title">Ative o acesso</h1>
+      <p id="driver-access-message">Abra o link que a loja enviou pelo WhatsApp.</p>
+      <button id="driver-retry" class="driver-button driver-button-primary" type="button" hidden>Tentar novamente</button>
+    </section>
+
+    <section id="driver-main" hidden>
+      <div class="driver-summary" aria-live="polite">
+        <div class="driver-summary-numbers">
+          <div><strong id="driver-sum-pending">0</strong><span>a entregar</span></div>
+          <div><strong id="driver-sum-done">0</strong><span>entregues</span></div>
+          <div><strong id="driver-sum-failed">0</strong><span>ocorrências</span></div>
+          <div><strong id="driver-sum-collect">R$ 0</strong><span>a receber</span></div>
+        </div>
+        <div class="driver-progress" role="progressbar" aria-label="Progresso da rota" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="driver-progress-bar"></span></div>
+        <p id="driver-status" class="driver-status">Carregando rota…</p>
+      </div>
+      <div id="driver-routes"></div>
+    </section>
   </main>
+
+  <p id="driver-toast" class="driver-toast" role="status" aria-live="polite"></p>
+
+  <dialog id="driver-deliver-dialog" class="driver-sheet">
+    <form id="driver-deliver-form" method="dialog">
+      <header class="driver-sheet-head"><div><p class="driver-eyebrow">CONFIRMAR ENTREGA</p><h2 id="driver-deliver-title">Pedido</h2></div><button class="driver-icon-button" type="button" data-close-dialog aria-label="Fechar">×</button></header>
+      <p id="driver-deliver-payment-note" class="driver-payment-note"></p>
+      <fieldset id="driver-payment-field" class="driver-chips">
+        <legend>Como o cliente pagou?</legend>
+        <label><input type="radio" name="driver-method" value="pix"><span>Pix</span></label>
+        <label><input type="radio" name="driver-method" value="cash"><span>Dinheiro</span></label>
+        <label><input type="radio" name="driver-method" value="credit_card"><span>Cartão/link</span></label>
+        <label><input type="radio" name="driver-method" value="food_card"><span>Cartão alimentação</span></label>
+        <label><input type="radio" name="driver-method" value="meal_card"><span>Cartão refeição</span></label>
+        <label><input type="radio" name="driver-method" value="other"><span>Outro</span></label>
+      </fieldset>
+      <label class="driver-field">Quem recebeu (opcional)<input id="driver-receiver-name" maxlength="80" autocomplete="off" placeholder="Ex.: a própria cliente, vizinha Maria"></label>
+      <div class="driver-field">Foto da entrega (opcional)
+        <label class="driver-camera"><input id="driver-proof-input" type="file" accept="image/*" capture="environment"><span>📷 Tirar foto</span></label>
+        <img id="driver-proof-preview" class="driver-photo-preview" alt="Prévia da foto da entrega" hidden>
+        <small id="driver-proof-status" class="driver-hint"></small>
+      </div>
+      <button id="driver-deliver-confirm" class="driver-button driver-button-success" type="submit">Confirmar entrega</button>
+      <p id="driver-deliver-error" class="driver-error" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+
+  <dialog id="driver-fail-dialog" class="driver-sheet">
+    <form id="driver-fail-form" method="dialog">
+      <header class="driver-sheet-head"><div><p class="driver-eyebrow">OCORRÊNCIA</p><h2 id="driver-fail-title">Não foi possível entregar</h2></div><button class="driver-icon-button" type="button" data-close-dialog aria-label="Fechar">×</button></header>
+      <fieldset class="driver-reasons">
+        <legend>O que aconteceu?</legend>
+        <label><input type="radio" name="driver-reason" value="customer_absent"><span>Cliente ausente</span></label>
+        <label><input type="radio" name="driver-reason" value="address_not_found"><span>Endereço não encontrado</span></label>
+        <label><input type="radio" name="driver-reason" value="reschedule"><span>Cliente pediu outro dia</span></label>
+        <label><input type="radio" name="driver-reason" value="payment_failed"><span>Sem pagamento</span></label>
+        <label><input type="radio" name="driver-reason" value="customer_refused"><span>Cliente recusou</span></label>
+        <label><input type="radio" name="driver-reason" value="vehicle_route"><span>Problema no veículo ou na rota</span></label>
+        <label><input type="radio" name="driver-reason" value="other"><span>Outro motivo</span></label>
+      </fieldset>
+      <label class="driver-field">Observação<textarea id="driver-fail-note" maxlength="300" rows="2" placeholder="Ex.: toquei 3 vezes, liguei e não atendeu"></textarea></label>
+      <div class="driver-field">Foto (opcional)
+        <label class="driver-camera"><input id="driver-fail-photo-input" type="file" accept="image/*" capture="environment"><span>📷 Tirar foto</span></label>
+        <img id="driver-fail-photo-preview" class="driver-photo-preview" alt="Prévia da foto da ocorrência" hidden>
+        <small id="driver-fail-photo-status" class="driver-hint"></small>
+      </div>
+      <button id="driver-fail-confirm" class="driver-button driver-button-danger" type="submit">Registrar ocorrência</button>
+      <p id="driver-fail-error" class="driver-error" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+
+  <dialog id="driver-address-dialog" class="driver-sheet">
+    <div>
+      <header class="driver-sheet-head"><div><p class="driver-eyebrow">LOCAL E FACHADA</p><h2 id="driver-address-title">Endereço</h2></div><button class="driver-icon-button" type="button" data-close-dialog aria-label="Fechar">×</button></header>
+      <p id="driver-address-current" class="driver-payment-note"></p>
+      <button id="driver-location-capture" class="driver-button driver-button-outline" type="button">📍 Capturar GPS aqui na frente</button>
+      <small id="driver-location-capture-status" class="driver-hint" role="status" aria-live="polite"></small>
+      <label class="driver-field">Salvar como
+        <select id="driver-location-mode">
+          <option value="primary">Localização principal do endereço</option>
+          <option value="alternate">Ponto alternativo (ex.: portão lateral)</option>
+        </select>
+      </label>
+      <label id="driver-location-label-field" class="driver-field" hidden>Nome do ponto<input id="driver-location-label" maxlength="80" placeholder="Ex.: Portão lateral"></label>
+      <button id="driver-location-save" class="driver-button driver-button-primary" type="button" disabled>Salvar localização</button>
+      <div id="driver-saved-location-section" class="driver-field" hidden>Usar um ponto já salvo
+        <select id="driver-saved-location-select"><option value="">Selecione</option></select>
+        <button id="driver-saved-location-use" class="driver-button driver-button-outline" type="button" disabled>Usar nesta entrega</button>
+      </div>
+      <p id="driver-location-error" class="driver-error" role="status" aria-live="polite"></p>
+      <hr>
+      <p class="driver-field-title">Foto da frente da casa</p>
+      <img id="driver-address-saved-photo" class="driver-photo-preview" alt="Foto da fachada já cadastrada" hidden>
+      <small id="driver-address-saved-photo-date" class="driver-hint"></small>
+      <label class="driver-camera"><input id="driver-address-photo-input" type="file" accept="image/*" capture="environment"><span>📷 Tirar foto da fachada</span></label>
+      <img id="driver-address-photo-preview" class="driver-photo-preview" alt="Prévia da nova foto da fachada" hidden>
+      <button id="driver-address-photo-save" class="driver-button driver-button-primary" type="button" hidden disabled>Salvar foto da fachada</button>
+      <small id="driver-address-photo-status" class="driver-hint" role="status" aria-live="polite"></small>
+    </div>
+  </dialog>
 </body>
 </html>

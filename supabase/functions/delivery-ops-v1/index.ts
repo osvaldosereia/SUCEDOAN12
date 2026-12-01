@@ -853,7 +853,7 @@ async function driverReorder(driver: JsonRecord, input: JsonRecord) {
 async function driverComplete(driver: JsonRecord, input: JsonRecord) {
   const stopId = uuid(input.stop_id);
   if (!stopId) throw new ApiFailure("invalid_stop");
-  const { stop, order } = await nextDriverStop(driver, stopId);
+  const { stop, order } = await activeDriverStop(driver, stopId);
   const paidAhead = order.delivery_paid_ahead === true;
   const method = paidAhead ? order.delivery_paid_ahead_method : clean(input.method, 30).toLowerCase();
   if (!paidAhead && !["pix", "cash", "credit_card", "food_card", "meal_card", "other"].includes(method)) {
@@ -867,16 +867,120 @@ async function driverComplete(driver: JsonRecord, input: JsonRecord) {
     p_idempotency_key: "driver-delivery-v1:" + stop.order_id,
   });
   if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  try {
+    await mergeStopProof(stopId, {
+      delivered_by: clean(driver.name, 80),
+      delivered_at: new Date().toISOString(),
+      receiver_name: clean(input.receiver_name, 80) || null,
+    });
+  } catch (error) {
+    console.error("delivery_proof_metadata", jsonError(error));
+  }
   return result.data || {};
 }
 
-async function nextDriverStop(driver: JsonRecord, stopId: string) {
+async function mergeStopProof(stopId: string, patch: JsonRecord) {
+  const current = await db.from("ops_delivery_stops").select("proof_metadata").eq("id", stopId).maybeSingle();
+  if (current.error) throw current.error;
+  const previous = asObject(current.data?.proof_metadata);
+  const next: JsonRecord = { ...previous, ...patch };
+  if (Array.isArray(patch.photos)) next.photos = [...(Array.isArray(previous.photos) ? previous.photos : []), ...patch.photos].slice(-5);
+  const saved = await db.from("ops_delivery_stops").update({ proof_metadata: next, updated_at: new Date().toISOString() }).eq("id", stopId);
+  if (saved.error) throw saved.error;
+  return next;
+}
+
+async function driverStartRun(driver: JsonRecord, input: JsonRecord) {
+  const runId = uuid(input.run_id);
+  if (!runId) throw new ApiFailure("invalid_run");
+  const route = await routeForDriver(driver.id);
+  const run = route.runs.find((row: any) => row.id === runId);
+  if (!run) throw new ApiFailure("driver_run_not_found", 404);
+  if (run.status === "dispatched") return { run_id: runId, status: "dispatched", already_dispatched: true };
+  const result = await db.rpc("smart_delivery_admin_dispatch_run_v1", {
+    p_run_id: runId,
+    p_operator_label: clean(driver.name, 80),
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  return result.data || {};
+}
+
+const DRIVER_FAILURE_REASONS: Record<string, string> = {
+  customer_absent: "Cliente ausente",
+  address_not_found: "Endereço não encontrado",
+  reschedule: "Cliente pediu outro dia",
+  payment_failed: "Sem pagamento",
+  customer_refused: "Cliente recusou",
+  vehicle_route: "Problema no veículo ou na rota",
+  other: "Outro motivo",
+};
+
+async function driverFail(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const reasonCode = clean(input.reason_code, 40);
+  const reasonLabel = DRIVER_FAILURE_REASONS[reasonCode];
+  if (!reasonLabel) throw new ApiFailure("failure_reason_required", 400);
+  const note = clean(input.note, 300) || null;
+  if (reasonCode === "other" && !note) throw new ApiFailure("failure_note_required", 400);
+  await activeDriverStop(driver, stopId);
+  const result = await db.rpc("smart_delivery_admin_fail_stop_v1", {
+    p_stop_id: stopId,
+    p_operator_label: clean(driver.name, 80),
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  const caseId = uuid(result.data?.case_id);
+  const label = note ? `${reasonLabel}: ${note}` : reasonLabel;
+  if (caseId) {
+    const updated = await db.from("order_delivery_return_cases")
+      .update({ reason_code: reasonCode, reason_label: reasonLabel, note })
+      .eq("id", caseId);
+    if (updated.error) console.error("delivery_failure_reason", jsonError(updated.error));
+  }
+  const stopUpdate = await db.from("ops_delivery_stops")
+    .update({ failure_reason: label.slice(0, 300), updated_at: new Date().toISOString() })
+    .eq("id", stopId);
+  if (stopUpdate.error) console.error("delivery_failure_reason_stop", jsonError(stopUpdate.error));
+  return { ...(result.data || {}), reason_code: reasonCode, reason_label: reasonLabel };
+}
+
+async function driverUploadProofPhoto(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const { stop } = await activeDriverStop(driver, stopId);
+  const photo = input.photo;
+  if (!photo || typeof photo.arrayBuffer !== "function") throw new ApiFailure("address_photo_required");
+  let photoInfo;
+  try { photoInfo = validateAddressPhoto(photo); }
+  catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const objectPath = `delivery-proofs/${stop.order_id}/${stopId}/${crypto.randomUUID()}.${photoInfo.extension}`;
+  const bytes = new Uint8Array(await photo.arrayBuffer());
+  const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, bytes, {
+    contentType: photoInfo.contentType,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (upload.error) throw new ApiFailure("address_photo_upload_failed", 502);
+  try {
+    await mergeStopProof(stopId, {
+      photos: [{ storage_path: objectPath, size_bytes: photoInfo.sizeBytes, captured_at: new Date().toISOString(), driver_id: driver.id }],
+    });
+  } catch (error) {
+    console.error("delivery_proof_photo_metadata", jsonError(error));
+    throw new ApiFailure("address_photo_save_failed", 500);
+  }
+  return { ok: true, photo: { storage_path: objectPath, size_bytes: photoInfo.sizeBytes } };
+}
+
+// The driver may serve the open stops of a dispatched route in any order:
+// customers are often absent or ask for a later visit, so the route order is
+// a suggestion and not a lock.
+async function activeDriverStop(driver: JsonRecord, stopId: string) {
   const route = await routeForDriver(driver.id);
   const run = route.runs.find((row: any) => row.status === "dispatched" && (row.stops || []).some((stop: any) => stop.id === stopId));
   if (!run) throw new ApiFailure("driver_stop_not_found", 404);
-  const ordered = [...(run.stops || [])].sort((a: any, b: any) => Number(a.sequence || 0) - Number(b.sequence || 0));
-  const stop = ordered.find((row: any) => row.status === "out_for_delivery");
-  if (!stop || stop.id !== stopId) throw new ApiFailure("stop_is_not_next", 409);
+  const stop = (run.stops || []).find((row: any) => row.id === stopId);
+  if (!stop || stop.status !== "out_for_delivery") throw new ApiFailure("stop_not_out_for_delivery", 409);
   const orders = await ordersByIds([stop.order_id]);
   const order: any = orders[0];
   if (!order) throw new ApiFailure("order_not_found", 404);
@@ -889,7 +993,7 @@ async function driverSaveLocation(driver: JsonRecord, input: JsonRecord) {
   let location;
   try { location = normalizeDriverLocationInput(input); }
   catch (error) { throw new ApiFailure(jsonError(error), 400); }
-  await nextDriverStop(driver, stopId);
+  await activeDriverStop(driver, stopId);
   const result = await db.rpc("smart_delivery_driver_save_location_v1", {
     p_stop_id: stopId,
     p_driver_id: driver.id,
@@ -907,7 +1011,7 @@ async function driverSelectSavedLocation(driver: JsonRecord, input: JsonRecord) 
   const stopId = uuid(input.stop_id);
   const evidenceId = uuid(input.location_evidence_id);
   if (!stopId || !evidenceId) throw new ApiFailure("invalid_saved_location");
-  await nextDriverStop(driver, stopId);
+  await activeDriverStop(driver, stopId);
   const result = await db.rpc("smart_delivery_driver_select_location_v1", {
     p_stop_id: stopId,
     p_driver_id: driver.id,
@@ -920,7 +1024,7 @@ async function driverSelectSavedLocation(driver: JsonRecord, input: JsonRecord) 
 async function driverUploadAddressPhoto(driver: JsonRecord, input: JsonRecord) {
   const stopId = uuid(input.stop_id);
   if (!stopId) throw new ApiFailure("invalid_stop");
-  const { stop, order } = await nextDriverStop(driver, stopId);
+  const { stop, order } = await activeDriverStop(driver, stopId);
   const photo = input.photo;
   if (!photo || typeof photo.arrayBuffer !== "function") throw new ApiFailure("address_photo_required");
   let photoInfo;
@@ -1035,9 +1139,8 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
   const route = await routeForDriver(driver.id);
   const run = route.runs.find((row: any) => (row.stops || []).some((stop: any) => stop.id === stopId));
   if (!run || run.status !== "dispatched") throw new ApiFailure("run_not_dispatched", 409);
-  const ordered = [...(run.stops || [])].sort((a: any, b: any) => Number(a.sequence || 0) - Number(b.sequence || 0));
-  const next = ordered.find((stop: any) => stop.status === "out_for_delivery");
-  if (!next || next.id !== stopId) throw new ApiFailure("stop_is_not_next", 409);
+  const next = (run.stops || []).find((stop: any) => stop.id === stopId);
+  if (!next || next.status !== "out_for_delivery") throw new ApiFailure("stop_not_out_for_delivery", 409);
   const order = (await ordersByIds([next.order_id]))[0];
   if (!order) throw new ApiFailure("order_not_found", 404);
   const whatsapp = await activeWhatsappAccount(order);
@@ -1168,7 +1271,7 @@ async function handle(req: Request) {
 
   const url = new URL(req.url);
   let input: JsonRecord = Object.fromEntries(url.searchParams.entries());
-  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo"].includes(clean(input.action, 48))) {
+  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo"].includes(clean(input.action, 48))) {
     try {
       const form = await req.formData();
       input = { ...input, stop_id: form.get("stop_id"), photo: form.get("photo") };
@@ -1179,7 +1282,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1191,6 +1294,9 @@ async function handle(req: Request) {
       if (action === "driver_save_location") return respond(req, { ok: true, ...(await driverSaveLocation(session.driver, input)) });
       if (action === "driver_select_saved_location") return respond(req, { ok: true, ...(await driverSelectSavedLocation(session.driver, input)) });
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
+      if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
+      if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_fail") return respond(req, { ok: true, ...(await driverFail(session.driver, input)) });
     }
 
     await requireAdmin(req);
@@ -1214,6 +1320,7 @@ async function handle(req: Request) {
     if (action === "admin_complete_stop") return respond(req, { ok: true, ...(await adminCompleteStop(input)) });
     if (action === "mark_prepaid") return respond(req, { ok: true, ...(await markPrepaid(input)) });
     if (action === "issue_driver_access") return respond(req, { ok: true, ...(await issueDriverAccess(input)) });
+    if (action === "revoke_driver_access") return respond(req, { ok: true, ...(await revokeDriverAccess(input)) });
     return respond(req, { ok: false, error: "action_not_allowed" }, 404);
   } catch (error) {
     const status = error instanceof ApiFailure ? error.status : 500;
