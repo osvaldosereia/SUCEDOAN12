@@ -1074,6 +1074,7 @@ async function adminCompleteStop(input: JsonRecord) {
     p_idempotency_key: "driver-delivery-v1:" + stop.order_id,
   });
   if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  alertStoreDeliveredInBackground(stopId, order, method);
   return result.data || {};
 }
 
@@ -1188,7 +1189,54 @@ async function driverComplete(driver: JsonRecord, input: JsonRecord) {
   } catch (error) {
     console.error("delivery_proof_metadata", jsonError(error));
   }
+  alertStoreDeliveredInBackground(stopId, order, method);
   return result.data || {};
+}
+
+// Aviso à loja (0975) a cada entrega concluída: modelo aprovado enviado SOMENTE pelo canal 1018.
+const STORE_ALERT_PHONE = "+5565998150975";
+const STORE_ALERT_ACCOUNT_SLUG = "dona-antonia-1018";
+const STORE_ALERT_TEMPLATE = "entregaconcluida1018v1";
+async function alertStoreDelivered(stopId: string, order: JsonRecord, method: string) {
+  try {
+    if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) return;
+    const claim = await db.from("delivery_store_alerts_v1").insert({ stop_id: stopId, order_id: uuid(order.id) || null }).select("stop_id").maybeSingle();
+    if (claim.error) {
+      if (String(claim.error.code || "") !== "23505") console.error("store_alert_claim", jsonError(claim.error));
+      return;
+    }
+    const accountResult = await db.from("whatsapp_accounts").select("id,phone_number_id,is_active").eq("slug", STORE_ALERT_ACCOUNT_SLUG).maybeSingle();
+    const account: any = accountResult.data;
+    const approved = account ? await db.from("whatsapp_templates_v1").select("status,category")
+      .eq("whatsapp_account_id", account.id).eq("name", STORE_ALERT_TEMPLATE).eq("language", TEMPLATE_LANGUAGE).maybeSingle() : null;
+    if (!account?.is_active || !/^\d{5,30}$/.test(String(account.phone_number_id || ""))
+      || String(approved?.data?.status || "").toUpperCase() !== "APPROVED" || String(approved?.data?.category || "").toUpperCase() !== "UTILITY") {
+      await db.from("delivery_store_alerts_v1").update({ status: "failed", last_error: "template_or_account_unavailable", updated_at: new Date().toISOString() }).eq("stop_id", stopId);
+      return;
+    }
+    const customer: any = order.customer_snapshot || {};
+    const variables = [
+      clean(order.order_number || order.public_code || order.id, 30),
+      clean(customer.display_name || customer.name || customer.full_name || "Cliente", 80),
+      formatMoney(order.total),
+      paymentLabel(method || order.payment_method, order.delivery_paid_ahead === true),
+    ];
+    const sent = await sendTemplateViaMeta({
+      accessToken: META_TOKEN, phoneNumberId: String(account.phone_number_id), toE164: STORE_ALERT_PHONE,
+      templateName: STORE_ALERT_TEMPLATE, languageCode: TEMPLATE_LANGUAGE,
+      components: [{ type: "body", parameters: variables.map((text) => ({ type: "text", text })) }],
+      graphVersion: META_VERSION, timeoutMs: 15000,
+    });
+    await db.from("delivery_store_alerts_v1").update({ status: "accepted", provider_message_id: clean((sent as any)?.providerMessageId, 120) || null, updated_at: new Date().toISOString() }).eq("stop_id", stopId);
+  } catch (error) {
+    console.error("store_alert_failed", jsonError(error));
+    try { await db.from("delivery_store_alerts_v1").update({ status: "failed", last_error: clean((error as any)?.code || (error as any)?.message, 120), updated_at: new Date().toISOString() }).eq("stop_id", stopId); } catch (_) {}
+  }
+}
+function alertStoreDeliveredInBackground(stopId: string, order: JsonRecord, method: string) {
+  const task = alertStoreDelivered(stopId, order, method);
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(task); else void task;
 }
 
 async function mergeStopProof(stopId: string, patch: JsonRecord) {
