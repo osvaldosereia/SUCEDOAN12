@@ -14,7 +14,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   const state = {
     token: "", driver: null, runs: [], busy: false, focusStopId: "",
     dialogStop: null, locationCapture: null, photos: {}, previews: {},
-    toastTimer: 0, notifiedStops: new Set(),
+    toastTimer: 0, notifiedStops: new Set(), rescheduled: {},
   };
 
   // ---------- acesso e chamadas ----------
@@ -98,7 +98,9 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       address_photo_decode_failed: "O celular não abriu essa imagem. Tire a foto direto pela câmera.",
       customer_address_mismatch: "O endereço não confere com o pedido. Fale com a loja.",
       route_locked: "A ordem não pode mais ser alterada depois que a rota saiu.",
-      payment_method_required: "Escolha como o cliente pagou.",
+      payment_method_required: "Escolha a forma de pagamento.",
+      payment_already_paid_ahead: "Este pedido já foi pago antes. Não precisa trocar.",
+      invalid_reschedule_days: "Escolha um dia entre 1 e 5.",
       next_stop_template_disabled: "O aviso automático está pausado. Avise o cliente pelo WhatsApp.",
       next_stop_template_not_approved: "O aviso automático ainda não foi aprovado. Avise o cliente pelo WhatsApp.",
       meta_transport_not_configured: "O aviso automático não está configurado. Avise o cliente pelo WhatsApp.",
@@ -138,6 +140,16 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const digits = String(phone || "").replace(/\D/g, "");
     return digits ? (digits.startsWith("55") ? digits : "55" + digits) : "";
   }
+  function phonePretty(phone) {
+    const d = phoneDigits(phone).replace(/^55/, "");
+    return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d;
+  }
+  // Aviso para a loja (0975) com o pedido não entregue: abre o WhatsApp do entregador com a mensagem pronta.
+  const STORE_PHONE = "5565998150975";
+  function storeNoticeHref(stop) {
+    const text = `Pedido nº ${orderNumber(stop)} NÃO foi entregue.\nCliente: ${orderName(stop)}\nTelefone: ${phonePretty(stopPhone(stop)) || "não informado"}${stop.failure_reason ? "\nMotivo: " + stop.failure_reason : ""}${state.rescheduled[stop.id] ? "\nNovo dia pedido: " + state.rescheduled[stop.id] : ""}`;
+    return `https://wa.me/${STORE_PHONE}?text=${encodeURIComponent(text)}`;
+  }
   const mapStop = (stop) => ({ ...stop, address: orderOf(stop).delivery_address || stop.address_snapshot });
   const totalOf = (stop) => orderOf(stop).total ?? (Number(stop.total_cents || 0) / 100);
   function paymentBadge(stop) {
@@ -173,10 +185,12 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const notified = state.notifiedStops.has(stop.id);
     return `<article class="driver-card driver-focus" data-stop="${esc(stop.id)}">
       <div class="driver-focus-top"><span class="driver-seq">${esc(stop.sequence || "•")}</span><div><p class="driver-eyebrow">PRÓXIMA ENTREGA · PEDIDO ${esc(orderNumber(stop))}</p><h2>${esc(orderName(stop))}</h2></div></div>
+      ${phone ? `<a class="driver-phone-big" href="tel:+${esc(phone)}">📞 ${esc(phonePretty(stopPhone(stop)))}</a>` : ""}
+      ${paymentBadge(stop)}
+      ${orderOf(stop).delivery_paid_ahead === true ? "" : `<button class="driver-link" type="button" data-open-pay="${esc(stop.id)}">💳 Trocar forma de pagamento</button>`}
       <p class="driver-address"><strong>${esc(lines.main)}</strong>${lines.sub ? `<span>${esc(lines.sub)}</span>` : ""}${lines.reference ? `<span class="driver-reference">Referência: ${esc(lines.reference)}</span>` : ""}</p>
       ${location}
       ${photo}
-      ${paymentBadge(stop)}
       <div class="driver-quick">
         ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Maps</a>` : ""}
         ${waze ? `<a class="driver-quick-btn" href="${esc(waze)}" target="_blank" rel="noopener"><b>🚗</b>Waze</a>` : ""}
@@ -205,8 +219,8 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   function renderStopRow(run, stop, index, list) {
     const lines = addressLines(stop);
     const status = stop.status;
-    const tag = status === "delivered" ? `<span class="driver-state is-done">Entregue</span>`
-      : status === "failed" ? `<span class="driver-state is-failed">Ocorrência</span>`
+    const tag = status === "delivered" ? `<span class="driver-state is-done">ENTREGUE</span>`
+      : status === "failed" ? `<span class="driver-state is-failed">NÃO ENTREGUE</span>`
         : status === "cancelled" ? `<span class="driver-state">Cancelada</span>` : "";
     const canSort = run.status === "planned" && !run.loading_started_at && !run.loaded_at && status === "planned";
     const sort = canSort
@@ -215,11 +229,12 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const pick = run.status === "dispatched" && status === "out_for_delivery"
       ? `<button class="driver-chip-button" type="button" data-focus="${esc(stop.id)}">Ir para esta</button>`
       : "";
-    const pay = orderOf(stop).delivery_paid_ahead === true ? "Pago" : "Cobrar " + money(totalOf(stop));
+    const pay = status === "delivered" ? "Recebido " + money(totalOf(stop)) : orderOf(stop).delivery_paid_ahead === true ? "Pago" : "Cobrar " + money(totalOf(stop));
+    const notice = status === "failed" ? `<a class="driver-chip-button" href="${esc(storeNoticeHref(stop))}" target="_blank" rel="noopener">Avisar a loja</a>` : "";
     return `<li class="driver-row is-${esc(status)}">
       <span class="driver-seq is-small">${esc(stop.sequence || index + 1)}</span>
       <div class="driver-row-copy"><strong>${esc(orderName(stop))}</strong><span>${esc(lines.main)}${lines.sub ? " · " + esc(lines.sub) : ""}</span><small>Pedido ${esc(orderNumber(stop))} · ${esc(pay)}${stop.failure_reason ? " · " + esc(stop.failure_reason) : ""}</small></div>
-      <div class="driver-row-side">${tag}${pick}${sort}</div>
+      <div class="driver-row-side">${tag}${pick}${notice}${sort}</div>
     </li>`;
   }
 
@@ -246,7 +261,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       ${head}
       ${focus ? renderFocus(run, focus) : ""}
       ${pendingList.length ? `<h3 class="driver-list-title">${run.status === "planned" ? "Ordem das paradas" : "Próximas paradas"} (${pendingList.length})</h3><ol class="driver-list">${pendingList.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol>` : ""}
-      ${closed.length ? `<details class="driver-closed"><summary>Concluídas (${closed.length})</summary><ol class="driver-list">${closed.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol></details>` : ""}
+      ${closed.length ? `<h3 class="driver-list-title">Finalizadas (${closed.length})</h3><ol class="driver-list driver-closed">${closed.map((stop, index, list) => renderStopRow(run, stop, index, list)).join("")}</ol>` : ""}
     </section>`;
   }
 
@@ -440,6 +455,61 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   }
 
   // ---------- ocorrência ----------
+  // Dia de entrega daqui a N dias úteis (sem domingo), no mesmo critério do servidor.
+  function deliveryDayLabel(days) {
+    const date = new Date();
+    let left = days;
+    while (left > 0) { date.setDate(date.getDate() + 1); if (date.getDay() !== 0) left -= 1; }
+    const name = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" }).format(date);
+    return (days === 1 ? "Próximo dia de entrega · " : `Daqui a ${days} dias de entrega · `) + name;
+  }
+
+  function openPay(stopId) {
+    const { stop } = findStop(stopId);
+    if (!stop) return;
+    state.dialogStop = stop;
+    $("driver-pay-title").textContent = "Pedido " + orderNumber(stop) + " · " + orderName(stop);
+    document.querySelectorAll('input[name="driver-pay-method"]').forEach((input) => { input.checked = input.value === orderOf(stop).payment_method; });
+    $("driver-pay-error").textContent = "";
+    $("driver-pay-dialog").showModal();
+  }
+
+  async function confirmPay(event) {
+    event.preventDefault();
+    const stop = state.dialogStop;
+    const method = document.querySelector('input[name="driver-pay-method"]:checked')?.value || "";
+    if (!stop || state.busy) return;
+    if (!method) return void ($("driver-pay-error").textContent = friendlyError("payment_method_required"));
+    state.busy = true;
+    $("driver-pay-confirm").disabled = true;
+    try {
+      await request("driver_set_payment", "POST", { stop_id: stop.id, method });
+      $("driver-pay-dialog").close();
+      await refresh();
+      toast("Forma de pagamento atualizada.");
+    } catch (error) {
+      $("driver-pay-error").textContent = friendlyError(error.message);
+    } finally {
+      state.busy = false;
+      $("driver-pay-confirm").disabled = false;
+    }
+  }
+
+  async function removeFacade() {
+    const stop = state.dialogStop;
+    if (!stop || state.busy || !window.confirm("Remover a foto da frente da casa?")) return;
+    const ok = await act(async () => {
+      await request("driver_remove_address_photo", "POST", { stop_id: stop.id });
+      await refresh();
+    });
+    if (ok) {
+      const fresh = findStop(stop.id).stop;
+      if (fresh) state.dialogStop = fresh;
+      syncAddress();
+      toast("Foto removida.");
+    }
+  }
+
   function openFail(stopId) {
     const { stop } = findStop(stopId);
     if (!stop || stop.status !== "out_for_delivery") return toast(friendlyError("stop_not_out_for_delivery"), true);
@@ -449,6 +519,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     $("driver-fail-note").value = "";
     clearPhoto("fail", $("driver-fail-photo-input"), $("driver-fail-photo-preview"), $("driver-fail-photo-status"));
     $("driver-fail-error").textContent = "";
+    $("driver-fail-reschedule").innerHTML = `<option value="0">Decidir depois com a loja</option>` + [1, 2, 3, 4, 5].map((days) => `<option value="${days}">${esc(deliveryDayLabel(days))}</option>`).join("");
     $("driver-fail-dialog").showModal();
   }
 
@@ -468,12 +539,14 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
         await upload("driver_upload_proof_photo", stop.id, state.photos.fail, "ocorrencia.jpg");
       }
       $("driver-fail-error").textContent = "Registrando ocorrência…";
-      await request("driver_fail", "POST", { stop_id: stop.id, reason_code: reason, note });
+      const rescheduleDays = Number($("driver-fail-reschedule").value || 0);
+      await request("driver_fail", "POST", { stop_id: stop.id, reason_code: reason, note, ...(rescheduleDays ? { reschedule_days: rescheduleDays } : {}) });
       $("driver-fail-dialog").close();
       state.dialogStop = null;
       state.focusStopId = "";
       await refresh();
-      toast("Ocorrência registrada. A loja vai reagendar com o cliente.");
+      if (rescheduleDays) state.rescheduled[stop.id] = deliveryDayLabel(rescheduleDays).split(" · ")[1];
+      toast(rescheduleDays ? "Registrado. Novo dia pedido: " + deliveryDayLabel(rescheduleDays).split(" · ")[1] + ". Toque em Avisar a loja." : "Ocorrência registrada. Toque em Avisar a loja.");
     } catch (error) {
       $("driver-fail-error").textContent = friendlyError(error.message);
     } finally {
@@ -521,6 +594,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     const savedPhoto = stop.address_photo;
     $("driver-address-saved-photo").hidden = !savedPhoto?.url;
     if (savedPhoto?.url) $("driver-address-saved-photo").src = savedPhoto.url;
+    $("driver-address-photo-remove").hidden = !savedPhoto?.url;
     $("driver-address-saved-photo-date").textContent = savedPhoto?.url ? "Foto atual" + (savedPhoto.captured_at ? " · " + shortDate(savedPhoto.captured_at) : "") : "";
   }
 
@@ -601,6 +675,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     if (button.dataset.openDeliver) openDeliver(button.dataset.openDeliver);
     if (button.dataset.openFail) openFail(button.dataset.openFail);
     if (button.dataset.openAddress) openAddress(button.dataset.openAddress);
+    if (button.dataset.openPay) openPay(button.dataset.openPay);
     if (button.dataset.focus) {
       state.focusStopId = button.dataset.focus;
       render();
@@ -617,6 +692,8 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     $("driver-address-photo-save").disabled = !blob;
   });
   $("driver-address-photo-save").addEventListener("click", saveFacade);
+  $("driver-address-photo-remove").addEventListener("click", removeFacade);
+  $("driver-pay-form").addEventListener("submit", confirmPay);
   $("driver-location-capture").addEventListener("click", captureLocation);
   $("driver-location-save").addEventListener("click", saveLocation);
   $("driver-location-mode").addEventListener("change", syncAddress);

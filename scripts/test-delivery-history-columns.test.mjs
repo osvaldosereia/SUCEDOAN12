@@ -7,6 +7,7 @@ const COLUMNS = new Set([
   "id", "order_id", "attempt_number", "reason_code", "reason_label", "note", "status",
   "recommended_disposition", "final_disposition", "failed_at", "failed_by", "returned_at",
   "returned_by", "closed_at", "resolution", "resolution_ref", "idempotency_key", "metadata",
+  "reschedule_date", "reschedule_requested_at", // migração 20261201210000
 ]);
 
 test("o histórico de entregas não entregues só pede colunas que existem na tabela", () => {
