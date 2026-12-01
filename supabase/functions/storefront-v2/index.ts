@@ -1221,7 +1221,12 @@ async function publicCustomerLookup(req:Request,raw:any){
   const found=result?.found===true&&Boolean(result?.customer);
   let known:any=null;
   if(found&&result?.ambiguous!==true&&result.customer?.id){
-    try{known=maskedCheckoutCustomer(await loadCustomerForCheckout(result.customer.id))}
+    try{
+      known=maskedCheckoutCustomer(await loadCustomerForCheckout(result.customer.id));
+      // Cadastro antigo sem CPF/CNPJ válido: o checkout pede o documento antes de seguir (nota fiscal).
+      const stored=await db.from("customers").select("cpf_cnpj").eq("id",result.customer.id).maybeSingle();
+      if(known&&!stored.error&&!validBrazilDocument(stored.data?.cpf_cnpj))known={...known,document_missing:true};
+    }
     catch(e){console.error("customer_lookup_profile",txt((e as any)?.message,160))}
   }
   return publicCustomerLookupResponse(found,result?.ambiguous===true,known);

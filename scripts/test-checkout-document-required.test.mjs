@@ -18,3 +18,11 @@ test("servidor: cadastro pelo checkout exige documento válido antes de criar o 
   assert.ok(guard < register.indexOf("customerIdByPhone(ph)"));
   assert.match(register, /validBrazilDocument\(documentDigits\)\)return \{error:"invalid_document"/);
 });
+
+test("cadastro antigo sem CPF: o servidor avisa e o checkout pede o documento antes de seguir", () => {
+  assert.match(server, /known=\{\.\.\.known,document_missing:true\}/);
+  assert.match(checkout, /customer\.document_missing === true/);
+  assert.match(checkout, /Seu cadastro está incompleto\. Falta o CPF ou CNPJ\./);
+  assert.match(checkout, /Precisamos do seu CPF ou CNPJ para emitir a nota fiscal\./);
+  assert.match(checkout, /documentMissingMode \? !\[11, 14\]/);
+});
