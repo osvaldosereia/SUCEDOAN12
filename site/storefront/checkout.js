@@ -148,6 +148,7 @@
       $("customer-document-verification").hidden = true;
       $("customer-document-last4").value = "";
       $("customer-document-verification-message").textContent = "";
+      setDocumentPanelMode(false);
       $("customer-document-field").hidden = true;
       $("customer-document").required = false;
       $("customer-document-note").hidden = true;
@@ -190,7 +191,7 @@
       $("customer-document-field").hidden = existingAddressMode;
       $("customer-document").required = !existingAddressMode;
       $("customer-document").value = "";
-      $("customer-document-note").textContent = "Usamos o CPF ou CNPJ só para identificar o cliente na nota fiscal e no cadastro.";
+      $("customer-document-note").textContent = "Necessário para a nota fiscal.";
       $("customer-document-note").hidden = existingAddressMode;
       $("customer-marketing-consent").hidden = existingAddressMode;
       $("customer-marketing-opt-in").checked = false;
@@ -806,6 +807,17 @@
         }
         if (result.found === true) {
           checkoutPhone = normalized.phone;
+          if (customer && customer.document_missing === true) {
+            setDocumentPanelMode(true);
+            $("customer-document-verification").hidden = false;
+            $("customer-document-last4").value = "";
+            $("customer-document-verification-message").textContent = "";
+            $("customer-registration").hidden = true;
+            $("customer-card").hidden = true;
+            $("lookup-message").textContent = "Seu cadastro está incompleto. Falta o CPF ou CNPJ.";
+            return;
+          }
+          setDocumentPanelMode(false);
           // Servidor novo: já devolve o cliente com o endereço parcialmente oculto, sem pedir CPF.
           if (customer && customer.requires_document_verification === false && Array.isArray(customer.addresses)) {
             $("customer-document-verification").hidden = true;
@@ -840,6 +852,18 @@
       }
     }
 
+    // Cadastro antigo sem CPF/CNPJ: o mesmo painel pede o documento completo, em poucas palavras.
+    let documentMissingMode = false;
+    function setDocumentPanelMode(missing) {
+      documentMissingMode = missing;
+      $("customer-document-verification-title").textContent = missing ? "Cadastro incompleto" : "Confirme seu cadastro";
+      const help = $("customer-document-verification").querySelector(".helper");
+      if (help) help.textContent = missing
+        ? "Precisamos do seu CPF ou CNPJ para emitir a nota fiscal."
+        : "Para proteger seus endereços, informe os 4 últimos números do CPF/CNPJ cadastrado.";
+      $("verify-customer-document").textContent = missing ? "Salvar e continuar" : "Confirmar cadastro";
+    }
+
     async function verifyCustomerDocument() {
       const requestId = lookupSequence;
       const phone = checkoutPhone;
@@ -849,14 +873,14 @@
         message.textContent = "Busque o cadastro pelo WhatsApp antes de confirmar o documento.";
         return;
       }
-      if (![4, 11, 14].includes(documentDigits.length)) {
-        message.textContent = "Informe os 4 últimos números ou o CPF/CNPJ completo.";
+      if (documentMissingMode ? ![11, 14].includes(documentDigits.length) : ![4, 11, 14].includes(documentDigits.length)) {
+        message.textContent = documentMissingMode ? "Informe o CPF ou CNPJ completo." : "Informe os 4 últimos números ou o CPF/CNPJ completo.";
         return;
       }
       const button = $("verify-customer-document");
       button.disabled = true;
       button.textContent = "Confirmando…";
-      message.textContent = "Validando o cadastro…";
+      message.textContent = documentMissingMode ? "Salvando…" : "Validando o cadastro…";
       try {
         const body = documentDigits.length === 4
           ? { phone, document_last4: documentDigits }
@@ -879,7 +903,8 @@
         if (requestId !== lookupSequence) return;
         const messages = {
           document_mismatch: "Os dados não conferem com o cadastro. Confira o CPF/CNPJ.",
-          document_missing: "Informe um CPF/CNPJ válido para confirmar o cadastro.",
+          document_missing: "CPF/CNPJ inválido. Confira os números.",
+          document_already_in_use: "Este CPF/CNPJ já está em outro cadastro. Fale com a loja.",
           customer_not_found: "Não foi possível localizar o cadastro com esses dados.",
           ambiguous_phone: "Mais de um cadastro usa este telefone. Informe o DDD e o número completo.",
           rate_limited: "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
@@ -890,7 +915,7 @@
       } finally {
         if (requestId === lookupSequence) {
           button.disabled = false;
-          button.textContent = "Confirmar cadastro";
+          button.textContent = documentMissingMode ? "Salvar e continuar" : "Confirmar cadastro";
         }
       }
     }
