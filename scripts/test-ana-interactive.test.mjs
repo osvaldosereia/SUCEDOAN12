@@ -99,3 +99,45 @@ test("banco: fila aceita só botão/lista com código ana: e o envio interativo 
   assert.match(sql, /revoke execute on function public\.ops2_ana_begin_live_interactive_send_v1\(uuid, jsonb\) from public, anon, authenticated/);
   assert.match(sql, /grant execute on function public\.ops2_ana_accept_live_interactive_outbound_v1\(uuid, text, timestamptz\) to service_role/);
 });
+
+// ---- Botão de link (cta_url) ----
+import { buildCtaUrlMessage, splitSiteLink } from '../supabase/functions/_shared/ana-interactive-v1.mjs';
+import assert2 from 'node:assert/strict';
+import test2 from 'node:test';
+
+test2('splitSiteLink separa o link personalizado do texto', () => {
+  const r = splitSiteLink('Olá Maria! 😊 Para ver o catálogo e fazer seu pedido, acesse: https://www.donaantonia.com.br/site/?catalog_code=1234\n');
+  assert2.equal(r.url, 'https://www.donaantonia.com.br/site/?catalog_code=1234');
+  assert2.equal(r.body, 'Olá Maria! 😊 Para ver o catálogo e fazer seu pedido, acesse:');
+});
+test2('splitSiteLink aceita www sem https e ponto final', () => {
+  const r = splitSiteLink('Para fazer seu pedido, acesse www.donaantonia.com.br. Qualquer dúvida me chame.');
+  assert2.equal(r.url, 'https://www.donaantonia.com.br/site/');
+  assert2.ok(!r.body.includes('donaantonia'));
+});
+test2('splitSiteLink ignora texto sem link, com 2 links ou link de outro site', () => {
+  assert2.equal(splitSiteLink('Olá, tudo bem?'), null);
+  assert2.equal(splitSiteLink('www.donaantonia.com.br e https://www.donaantonia.com.br/site/'), null);
+  assert2.equal(splitSiteLink('Acesse https://golpe.com/x para ver ofertas'), null);
+  assert2.equal(splitSiteLink('www.donaantonia.com.br'), null);
+});
+test2('buildCtaUrlMessage monta o botão e recusa outros endereços', () => {
+  const m = buildCtaUrlMessage({ body: 'Veja o catálogo:', url: 'https://www.donaantonia.com.br/site/?catalog_code=1234' });
+  assert2.deepEqual(m, { type: 'cta_url', body: { text: 'Veja o catálogo:' }, action: { name: 'cta_url', parameters: { display_text: 'Abrir catálogo', url: 'https://www.donaantonia.com.br/site/?catalog_code=1234' } } });
+  assert2.throws(() => buildCtaUrlMessage({ body: 'x', url: 'https://outro.com/' }));
+  assert2.throws(() => buildCtaUrlMessage({ body: 'x', buttonText: 'a'.repeat(21) === 'a'.repeat(21) ? '' : 'ok', url: 'https://www.donaantonia.com.br/' }));
+});
+test2('transporte envia cta_url e rejeita endereço de fora', async () => {
+  let sent;
+  const fetchImpl = async (_u, o) => { sent = JSON.parse(o.body); return new Response(JSON.stringify({ messages: [{ id: 'wamid.X' }] }), { status: 200 }); };
+  const ok = buildCtaUrlMessage({ body: 'Veja:', url: 'https://www.donaantonia.com.br/site/' });
+  await sendInteractiveViaMeta({ accessToken: 't', phoneNumberId: '123456789', toE164: '+5565984491018', interactive: ok, graphVersion: 'v23.0', fetchImpl });
+  assert2.equal(sent.interactive.type, 'cta_url');
+  await assert2.rejects(sendInteractiveViaMeta({ accessToken: 't', phoneNumberId: '123456789', toE164: '+5565984491018', interactive: { ...ok, action: { name: 'cta_url', parameters: { display_text: 'Abrir', url: 'https://outro.com/' } } }, graphVersion: 'v23.0', fetchImpl }));
+});
+
+test2('worker: texto com link do site vira botão, com texto como reserva', () => {
+  const worker = readFileSync('supabase/functions/whatsapp-ana-worker-v1/index.ts', 'utf8');
+  assert2.match(worker, /splitSiteLink\(result\.response_text\)/);
+  assert2.match(worker, /link_button_send_uncertain/);
+});

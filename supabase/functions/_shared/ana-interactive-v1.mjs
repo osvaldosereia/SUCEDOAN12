@@ -43,6 +43,29 @@ export function buildListMessage({ body, buttonLabel = 'Ver opções', sectionTi
   return { type: 'list', body: { text }, action: { button: label, sections: [{ title: clean(sectionTitle, 24) || 'Opções', rows: safeRows }] } };
 }
 
+// Botão que abre um link (ex.: o catálogo personalizado). Só o endereço do próprio site é aceito.
+const SITE_URL = /^https:\/\/www\.donaantonia\.com\.br\/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]{0,300}$/;
+export function buildCtaUrlMessage({ body, buttonText = 'Abrir catálogo', url } = {}) {
+  const text = clean(body, 1024);
+  const label = clean(buttonText, 20);
+  if (!text || !label || !SITE_URL.test(String(url ?? ''))) fail('cta_url_invalid');
+  return { type: 'cta_url', body: { text }, action: { name: 'cta_url', parameters: { display_text: label, url: String(url) } } };
+}
+
+// Se o texto tem exatamente um link do nosso site, separa o texto do link para virar botão. Senão devolve null.
+const LINK_IN_TEXT = /(?:https:\/\/)?www\.donaantonia\.com\.br(?:\/[^\s]*)?/gi;
+export function splitSiteLink(text) {
+  const value = String(text ?? '');
+  const found = value.match(LINK_IN_TEXT) || [];
+  if (found.length !== 1) return null;
+  let link = found[0].replace(/[.,;:!?)]+$/g, '');
+  const url = /^https:/i.test(link) ? link : `https://${link}`;
+  const normalized = url.replace(/^https:\/\/www\.donaantonia\.com\.br$/i, 'https://www.donaantonia.com.br/site/');
+  const body = value.replace(found[0], '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]{2,}/g, ' ').trim();
+  if (body.length < 8 || body.length > 1024 || !SITE_URL.test(normalized)) return null;
+  return { body, url: normalized };
+}
+
 // Código do botão/lista que o cliente tocou. Vazio se não for da ANA.
 export function interactiveReplyId(message) {
   const interactive = message?.metadata?.interactive;
