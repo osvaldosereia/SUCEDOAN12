@@ -4,7 +4,7 @@
 // (horário de Cuiabá), só dentro da janela de 24 h e só com a conversa na ANA. O banco decide quem é elegível
 // (ops2_ana_followup_candidates_v1); aqui ficam a mensagem, o horário e a chave de liberação.
 
-import { cuiabaClock } from './ana-hours-v1.mjs';
+import { cuiabaClock, isBusinessHoliday } from './ana-hours-v1.mjs';
 import { isTestNumber } from './ana-voice-v1.mjs';
 
 export const FOLLOWUP_OPEN_HOUR = 8;
@@ -23,11 +23,12 @@ export function followupAllowed({ mode, phone, testNumbers }) {
   return false;
 }
 
-// Segunda a sábado, das 8h às 18h (Cuiabá). Domingo e feriados nacionais fixos ficam de fora.
+// Segunda a sábado, das 8h às 18h (Cuiabá). Domingo e feriados ficam de fora.
 export function isFollowupWindow(now = new Date()) {
-  const { weekday, hour } = cuiabaClock(now);
+  const { weekday, hour, year, month, day } = cuiabaClock(now);
   if (!Number.isInteger(weekday) || !Number.isFinite(hour)) return false;
   if (weekday === 0) return false;
+  if (Number.isFinite(year) && isBusinessHoliday(year, month, day)) return false;
   return hour >= FOLLOWUP_OPEN_HOUR && hour < FOLLOWUP_CLOSE_HOUR;
 }
 

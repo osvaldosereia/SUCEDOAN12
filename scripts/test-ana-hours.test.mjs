@@ -6,26 +6,32 @@ import { AFTER_HOURS_MESSAGE, AFTER_HOURS_PRICE_MESSAGE, afterHoursMessageFor, c
 // Cuiabá é UTC-4 o ano todo (sem horário de verão).
 const at = (iso) => new Date(iso);
 
-test("aberto de segunda a sábado, das 8h às 17h de Cuiabá", () => {
+test("aberto de segunda a sexta das 8h às 18h e sábado das 8h às 12h (Cuiabá)", () => {
   assert.equal(isHumanTeamOpen(at("2026-11-30T12:00:00Z")), true);   // segunda 08:00
-  assert.equal(isHumanTeamOpen(at("2026-11-30T20:59:00Z")), true);   // segunda 16:59
-  assert.equal(isHumanTeamOpen(at("2026-12-05T15:00:00Z")), true);   // sábado 11:00
+  assert.equal(isHumanTeamOpen(at("2026-11-30T21:59:00Z")), true);   // segunda 17:59
+  assert.equal(isHumanTeamOpen(at("2026-12-05T12:00:00Z")), true);   // sábado 08:00
+  assert.equal(isHumanTeamOpen(at("2026-12-05T15:59:00Z")), true);   // sábado 11:59
 });
 
-test("fechado antes das 8h, a partir das 17h e aos domingos", () => {
+test("fechado antes das 8h, depois do expediente, sábado à tarde, domingo e feriados", () => {
   assert.equal(isHumanTeamOpen(at("2026-11-30T11:59:00Z")), false);  // segunda 07:59
-  assert.equal(isHumanTeamOpen(at("2026-11-30T21:00:00Z")), false);  // segunda 17:00
-  assert.equal(isHumanTeamOpen(at("2026-11-30T03:00:00Z")), false);  // domingo 23:00 em Cuiabá
-  assert.equal(isHumanTeamOpen(at("2026-11-29T16:00:00Z")), false);  // domingo 12:00
+  assert.equal(isHumanTeamOpen(at("2026-11-30T22:00:00Z")), false);  // segunda 18:00
+  assert.equal(isHumanTeamOpen(at("2026-12-05T16:00:00Z")), false);  // sábado 12:00
   assert.equal(isHumanTeamOpen(at("2026-12-06T14:00:00Z")), false);  // domingo 10:00
+  assert.equal(isHumanTeamOpen(at("2026-12-25T14:00:00Z")), false);  // Natal (sexta) 10:00
+  assert.equal(isHumanTeamOpen(at("2027-04-08T14:00:00Z")), false);  // aniversário de Cuiabá
+  assert.equal(isHumanTeamOpen(at("2027-03-26T14:00:00Z")), false);  // Sexta-feira Santa 2027
+  assert.equal(isHumanTeamOpen(at("2027-02-08T14:00:00Z")), false);  // Carnaval 2027 (segunda)
+  assert.equal(isHumanTeamOpen(at("2027-05-27T14:00:00Z")), false);  // Corpus Christi 2027
+  assert.equal(isHumanTeamOpen(at("2027-03-25T14:00:00Z")), true);   // quinta normal
 });
 
 test("o relógio usa a data de Cuiabá, não a de UTC", () => {
-  assert.deepEqual(cuiabaClock(at("2026-12-01T02:00:00Z")), { weekday: 1, hour: 22 }); // segunda 22h
+  assert.deepEqual(cuiabaClock(at("2026-12-01T02:00:00Z")), { weekday: 1, hour: 22, year: 2026, month: 11, day: 30 }); // segunda 22h
 });
 
 test("mensagem de aviso curta, com horário e sem prometer hora de resposta", () => {
-  assert.match(AFTER_HOURS_MESSAGE, /segunda a sábado, das 8h às 17h/);
+  assert.match(AFTER_HOURS_MESSAGE, /segunda a sexta, das 8h às 18h, e aos sábados, das 8h às 12h/);
   assert.ok(AFTER_HOURS_MESSAGE.length < 200);
 });
 
@@ -34,7 +40,7 @@ test("pergunta de preço ou estoque fora do horário recebe o link do catálogo 
   assert.equal(afterHoursMessageFor("human_review_required"), AFTER_HOURS_MESSAGE);
   assert.equal(afterHoursMessageFor(undefined), AFTER_HOURS_MESSAGE);
   assert.match(AFTER_HOURS_PRICE_MESSAGE, /www\.donaantonia\.com\.br/);
-  assert.match(AFTER_HOURS_PRICE_MESSAGE, /segunda a sábado, das 8h às 17h/);
+  assert.match(AFTER_HOURS_PRICE_MESSAGE, /segunda a sexta, das 8h às 18h, e aos sábados, das 8h às 12h/);
   assert.ok(AFTER_HOURS_PRICE_MESSAGE.length < 260);
 });
 
