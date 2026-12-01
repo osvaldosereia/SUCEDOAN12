@@ -40,7 +40,7 @@ test("pergunta de preço ou estoque fora do horário recebe o link do catálogo 
   assert.equal(afterHoursMessageFor("human_review_required"), AFTER_HOURS_MESSAGE);
   assert.equal(afterHoursMessageFor(undefined), AFTER_HOURS_MESSAGE);
   assert.match(AFTER_HOURS_PRICE_MESSAGE, /www\.donaantonia\.com\.br/);
-  assert.match(AFTER_HOURS_PRICE_MESSAGE, /segunda a sábado, das 8h às 17h/);
+  assert.match(AFTER_HOURS_PRICE_MESSAGE, /segunda a sexta, das 8h às 18h, e aos sábados, das 8h às 12h/);
   assert.ok(AFTER_HOURS_PRICE_MESSAGE.length < 260);
 });
 
