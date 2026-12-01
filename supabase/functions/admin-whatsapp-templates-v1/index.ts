@@ -498,7 +498,7 @@ Deno.serve(async(req:Request)=>{
   }catch(error){
     if(error instanceof MetaTemplatesError){
       console.error("admin-whatsapp-templates-v1",error.code,error.httpStatus||"");
-      return json(req,{ok:false,error:error.code,retryable:error.retryable===true},error.httpStatus&&error.httpStatus<500?502:503);
+      return json(req,{ok:false,error:error.code,retryable:error.retryable===true,provider_code:error.providerCode??null,provider_subcode:error.providerSubcode??null,provider_message:error.providerMessage??null},error.httpStatus&&error.httpStatus<500?502:503);
     }
     console.error("admin-whatsapp-templates-v1",error instanceof Error?error.message:String(error));
     return json(req,{ok:false,error:"templates_backend_error"},500);
