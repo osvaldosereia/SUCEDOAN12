@@ -22,3 +22,10 @@ test("app: botões novos, finalizadas visíveis com etiqueta e aviso para a loja
   assert.match(app, />ENTREGUE</);
   assert.ok(!/<details class="driver-closed">/.test(app));
 });
+
+test("localizador: sessão do entregador confirma o pin do cliente e o app não busca pelo endereço digitado", () => {
+  assert.match(server, /async function driverSession\(driver: JsonRecord\) \{\s*\/\/[^\n]*\n\s*try \{ await autoLocateOrders\(\)/);
+  assert.match(app, /Pedir localização/);
+  assert.match(app, /Abrir no Maps/);
+  assert.ok(!/Mapa pelo endereço digitado/.test(app));
+});

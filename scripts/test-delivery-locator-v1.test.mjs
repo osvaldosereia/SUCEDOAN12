@@ -39,11 +39,13 @@ test("street mentioned in the pin text", () => {
   assert.equal(streetMentioned({}, order.delivery_address), false);
 });
 
-test("confirms only when the pin is near the address or names the street", () => {
+test("o pin do cliente vale mais que o endereço digitado; só pin muito longe vai para conferência", () => {
   assert.deepEqual(decideLocator({ distanceM: 120 }), { action: "confirm", reason: "near_address", distance_m: 120 });
-  assert.equal(decideLocator({ distanceM: 900, streetMatch: true }).action, "review");
+  assert.equal(decideLocator({ distanceM: 900 }).action, "confirm");
+  assert.equal(decideLocator({ distanceM: 900, streetMatch: true }).action, "confirm");
   assert.equal(decideLocator({ streetMatch: true }).action, "confirm");
-  assert.deepEqual(decideLocator({}), { action: "review", reason: "address_not_checked", distance_m: null });
+  assert.deepEqual(decideLocator({}), { action: "confirm", reason: "customer_pin", distance_m: null });
+  assert.deepEqual(decideLocator({ distanceM: 45000 }), { action: "review", reason: "far_from_address", distance_m: 45000 });
 });
 
 test("delivery-ops restores location confirmation and adds automatic locating", () => {

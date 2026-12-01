@@ -145,6 +145,10 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d;
   }
   // Aviso para a loja (0975) com o pedido não entregue: abre o WhatsApp do entregador com a mensagem pronta.
+  function askLocationHref(stop) {
+    const text = `Olá! Sou o entregador da Dona Antônia, pedido ${orderNumber(stop)}. Pode me enviar sua localização (ícone de clipe › Localização) para eu chegar certinho? Obrigado!`;
+    return `https://wa.me/${phoneDigits(stopPhone(stop))}?text=${encodeURIComponent(text)}`;
+  }
   const STORE_PHONE = "5565998150975";
   function storeNoticeHref(stop) {
     const text = `Pedido nº ${orderNumber(stop)} NÃO foi entregue.\nCliente: ${orderName(stop)}\nTelefone: ${phonePretty(stopPhone(stop)) || "não informado"}${stop.failure_reason ? "\nMotivo: " + stop.failure_reason : ""}${state.rescheduled[stop.id] ? "\nNovo dia pedido: " + state.rescheduled[stop.id] : ""}`;
@@ -181,7 +185,8 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       : "";
     const location = stop.destination_confidence === "confirmed"
       ? `<span class="driver-tag is-ok">📍 Localização confirmada${stop.destination_label ? " · " + esc(stop.destination_label) : ""}</span>`
-      : `<span class="driver-tag">📍 Mapa pelo endereço digitado</span>`;
+      : maps ? `<span class="driver-tag is-ok">📍 Localizador do cliente</span>`
+        : `<span class="driver-tag is-warn">📍 Sem localizador do cliente. Peça no WhatsApp.</span>`;
     const notified = state.notifiedStops.has(stop.id);
     return `<article class="driver-card driver-focus" data-stop="${esc(stop.id)}">
       <div class="driver-focus-top"><span class="driver-seq">${esc(stop.sequence || "•")}</span><div><p class="driver-eyebrow">PRÓXIMA ENTREGA · PEDIDO ${esc(orderNumber(stop))}</p><h2>${esc(orderName(stop))}</h2></div></div>
@@ -192,7 +197,8 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       ${location}
       ${photo}
       <div class="driver-quick">
-        ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Maps</a>` : ""}
+        ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Abrir no Maps</a>`
+          : phone ? `<a class="driver-quick-btn is-primary" href="${esc(askLocationHref(stop))}" target="_blank" rel="noopener"><b>📍</b>Pedir localização</a>` : ""}
         ${waze ? `<a class="driver-quick-btn" href="${esc(waze)}" target="_blank" rel="noopener"><b>🚗</b>Waze</a>` : ""}
         ${phone ? `<a class="driver-quick-btn" href="tel:+${esc(phone)}"><b>📞</b>Ligar</a>` : ""}
         ${phone ? `<a class="driver-quick-btn" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener"><b>💬</b>WhatsApp</a>` : ""}

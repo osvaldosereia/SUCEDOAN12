@@ -27,7 +27,7 @@ test("latest location selection includes inbound and outbound evidence and skips
   assert.equal(latestLocationEvidence(rows)?.id, "newest-valid");
 });
 
-test("map link prefers confirmed coordinates and falls back to a complete text address", () => {
+test("map link só usa o localizador do cliente e nunca o endereço digitado", () => {
   const confirmed = buildMapsHref({
     destination_latitude: -15.601,
     destination_longitude: -56.097,
@@ -35,10 +35,8 @@ test("map link prefers confirmed coordinates and falls back to a complete text a
     address_snapshot: { street: "Rua A", number: "10", city: "Cuiabá" },
   });
   assert.match(decodeURIComponent(confirmed), /-15\.601,-56\.097/);
-  const fallback = buildMapsHref({ address_snapshot: { street: "Rua A", number: "10", city: "Cuiabá" } });
-  assert.match(decodeURIComponent(fallback), /Rua A, 10, Cuiabá/);
-  const alternateStreet = buildMapsHref({ address_snapshot: { street: "", address_line: "Rua A", number: "10", city: "Cuiabá" } });
-  assert.match(decodeURIComponent(alternateStreet), /Rua A, 10, Cuiabá/);
+  assert.equal(buildMapsHref({ address_snapshot: { street: "Rua A", number: "10", city: "Cuiabá" } }), "");
+  assert.equal(buildMapsHref({ maps_url_snapshot: "https://maps.app.goo.gl/x", address_snapshot: { street: "Rua A" } }), "");
   assert.equal(buildMapsHref({ destination_latitude: 200, destination_longitude: 0 }), "");
 });
 

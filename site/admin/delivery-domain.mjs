@@ -46,16 +46,8 @@ export function buildMapsHref(stop) {
     const target = Number(stop.destination_latitude) + "," + Number(stop.destination_longitude);
     return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(target);
   }
-  const address = stop?.address_snapshot || stop?.address || stop?.delivery_address || {};
-  const savedMap = String(stop?.maps_url_snapshot || address.google_maps_url || "").trim();
-  if (savedMap) {
-    try {
-      const parsed = new URL(savedMap);
-      if (parsed.protocol === "https:" && ["www.google.com", "google.com", "maps.google.com", "maps.app.goo.gl", "goo.gl"].includes(parsed.hostname.toLowerCase())) return parsed.toString();
-    } catch (_) {}
-  }
-  const target = addressText(stop);
-  return target ? "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(target) : "";
+  // Sem o localizador do cliente não há botão: o endereço digitado quase nunca bate com o ponto certo.
+  return "";
 }
 
 export function movePlannedStop(stops, stopId, direction, options = {}) {
@@ -188,8 +180,7 @@ export function buildWazeHref(stop) {
   if (["confirmed", "saved"].includes(confidence) && validCoordinates(stop?.destination_latitude, stop?.destination_longitude)) {
     return "https://waze.com/ul?ll=" + encodeURIComponent(Number(stop.destination_latitude) + "," + Number(stop.destination_longitude)) + "&navigate=yes";
   }
-  const target = addressText(stop);
-  return target ? "https://waze.com/ul?q=" + encodeURIComponent(target) + "&navigate=yes" : "";
+  return "";
 }
 
 function stopOrderBySequence(run) {

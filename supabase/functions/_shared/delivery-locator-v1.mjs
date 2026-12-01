@@ -70,12 +70,12 @@ export function pickLocatorEvidence(order, evidences, now = new Date()) {
   return candidates[0] || null;
 }
 
-// confirm: salva sozinho. review: mostra no Admin para alguém conferir.
+// O pin que o cliente mandou no WhatsApp vale mais que o endereço digitado (que quase nunca bate).
+// confirm: salva no cadastro do cliente e vira o destino da entrega. review: só quando o pin está
+// a mais de LOCATOR_FAR_METERS do endereço digitado (provável pin de outra cidade).
+export const LOCATOR_FAR_METERS = 30000;
 export function decideLocator({ distanceM = null, streetMatch = false } = {}) {
-  if (distanceM != null && distanceM <= LOCATOR_CONFIRM_METERS) {
-    return { action: "confirm", reason: "near_address", distance_m: distanceM };
-  }
-  if (distanceM == null && streetMatch) return { action: "confirm", reason: "street_matches", distance_m: null };
-  if (distanceM != null) return { action: "review", reason: "far_from_address", distance_m: distanceM };
-  return { action: "review", reason: "address_not_checked", distance_m: null };
+  if (distanceM != null && distanceM <= LOCATOR_CONFIRM_METERS) return { action: "confirm", reason: "near_address", distance_m: distanceM };
+  if (distanceM != null && distanceM > LOCATOR_FAR_METERS) return { action: "review", reason: "far_from_address", distance_m: distanceM };
+  return { action: "confirm", reason: streetMatch ? "street_matches" : "customer_pin", distance_m: distanceM };
 }
