@@ -29,3 +29,11 @@ test("localizador: sessão do entregador confirma o pin do cliente e o app não 
   assert.match(app, /Abrir no Maps/);
   assert.ok(!/Mapa pelo endereço digitado/.test(app));
 });
+
+test("aviso da entrega concluída vai para o 0975 só pelo canal 1018, uma vez por parada", () => {
+  assert.match(server, /STORE_ALERT_PHONE = "\+5565998150975"/);
+  assert.match(server, /STORE_ALERT_ACCOUNT_SLUG = "dona-antonia-1018"/);
+  assert.match(server, /STORE_ALERT_TEMPLATE = "entregaconcluida1018v1"/);
+  assert.match(server, /delivery_store_alerts_v1"\)\.insert\(\{ stop_id: stopId/);
+  assert.equal((server.match(/alertStoreDeliveredInBackground\(stopId, order, method\)/g) || []).length, 2);
+});
