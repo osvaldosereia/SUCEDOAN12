@@ -263,7 +263,7 @@
         ? "<span class='order-delivery-date'><span>DATA DA ENTREGA</span><strong>" + esc(scheduledDate(order)) + "</strong></span>" +
           "<span class='order-card-address'><span>ENDEREÇO DE ENTREGA</span><strong>" + esc(deliveryAddress(order)) + "</strong></span>"
         : notDelivered
-          ? "<span class='delivery-history-date'>Não entregue em " + esc(date(order.delivery_failure_case?.failed_at || order.updated_at)) + "</span>"
+          ? "<span class='delivery-history-date'>Não entregue em " + esc(date(order.delivery_failure_case?.failed_at || order.updated_at)) + "</span>" + (order.delivery_failure_case?.reason_label ? "<span class='delivery-history-date'>Motivo: " + esc(order.delivery_failure_case.reason_label) + "</span>" : "") + (order.delivery_failure_case?.reschedule_date ? "<span class='delivery-history-date'><strong>Entregador pediu reagendar para " + esc(String(order.delivery_failure_case.reschedule_date).split("-").reverse().join("/")) + "</strong></span>" : "")
           : delivered
           ? "<span class='delivery-history-date'>Entregue em " + esc(date(order.delivered_at || order.updated_at)) + "</span>"
             : "";

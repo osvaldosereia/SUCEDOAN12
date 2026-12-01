@@ -978,7 +978,7 @@ async function adminDeliveryHistory(kind: string) {
   }
   if (kind !== "not_delivered") throw new ApiFailure("history_kind_invalid");
   const cases = await db.from("order_delivery_return_cases")
-    .select("id,order_id,attempt_number,status,failed_at,returned_at,closed_at")
+    .select("id,order_id,attempt_number,status,failed_at,returned_at,closed_at,reason_label,note,reschedule_date")
     .order("failed_at", { ascending: false }).limit(500);
   if (cases.error) throw cases.error;
   const orders = await attachOrderWhatsappSource(await ordersByIds((cases.data || []).map((row: any) => row.order_id)));
@@ -1234,6 +1234,9 @@ async function driverFail(driver: JsonRecord, input: JsonRecord) {
   const note = clean(input.note, 300) || null;
   if (reasonCode === "other" && !note) throw new ApiFailure("failure_note_required", 400);
   await activeDriverStop(driver, stopId);
+  const rescheduleDays = Math.trunc(Number(input.reschedule_days || 0));
+  if (rescheduleDays !== 0 && (rescheduleDays < 1 || rescheduleDays > 5)) throw new ApiFailure("invalid_reschedule_days", 400);
+  const rescheduleDate = rescheduleDays ? addDeliveryDays(serviceDateInCuiaba(), rescheduleDays) : null;
   const result = await db.rpc("smart_delivery_admin_fail_stop_v1", {
     p_stop_id: stopId,
     p_operator_label: clean(driver.name, 80),
@@ -1243,7 +1246,8 @@ async function driverFail(driver: JsonRecord, input: JsonRecord) {
   const label = note ? `${reasonLabel}: ${note}` : reasonLabel;
   if (caseId) {
     const updated = await db.from("order_delivery_return_cases")
-      .update({ reason_code: reasonCode, reason_label: reasonLabel, note })
+      .update({ reason_code: reasonCode, reason_label: reasonLabel, note,
+        ...(rescheduleDate ? { reschedule_date: rescheduleDate, reschedule_requested_at: new Date().toISOString() } : {}) })
       .eq("id", caseId);
     if (updated.error) console.error("delivery_failure_reason", jsonError(updated.error));
   }
@@ -1251,7 +1255,50 @@ async function driverFail(driver: JsonRecord, input: JsonRecord) {
     .update({ failure_reason: label.slice(0, 300), updated_at: new Date().toISOString() })
     .eq("id", stopId);
   if (stopUpdate.error) console.error("delivery_failure_reason_stop", jsonError(stopUpdate.error));
-  return { ...(result.data || {}), reason_code: reasonCode, reason_label: reasonLabel };
+  return { ...(result.data || {}), reason_code: reasonCode, reason_label: reasonLabel, reschedule_date: rescheduleDate };
+}
+
+// N dias de entrega a partir de hoje (Cuiabá), sem domingos.
+function addDeliveryDays(fromDate: string, days: number): string {
+  const date = new Date(fromDate + "T12:00:00.000Z");
+  let left = days;
+  while (left > 0) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    if (date.getUTCDay() !== 0) left -= 1;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+const DRIVER_PAYMENT_METHODS = ["pix", "cash", "credit_card", "food_card", "meal_card"];
+
+async function driverSetPayment(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const method = clean(input.method, 30).toLowerCase();
+  if (!DRIVER_PAYMENT_METHODS.includes(method)) throw new ApiFailure("payment_method_required", 400);
+  const { order } = await activeDriverStop(driver, stopId);
+  if (order.delivery_paid_ahead === true) throw new ApiFailure("payment_already_paid_ahead", 409);
+  const saved = await db.from("orders").update({ payment_method: method, updated_at: new Date().toISOString() }).eq("id", order.id);
+  if (saved.error) throw saved.error;
+  return { payment_method: method, payment_display: paymentLabel(method, false) };
+}
+
+async function driverRemoveAddressPhoto(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const { stop, order } = await activeDriverStop(driver, stopId);
+  const addressId = uuid(stop.customer_address_id || order.delivery_customer_address_id);
+  if (!addressId) throw new ApiFailure("save_location_before_photo", 409);
+  const rows = await db.from("customer_address_reference_photos_v1").select("id,storage_path").eq("customer_address_id", addressId);
+  if (rows.error) throw rows.error;
+  const paths = (rows.data || []).map((row: any) => row.storage_path).filter(Boolean);
+  const deleted = await db.from("customer_address_reference_photos_v1").delete().eq("customer_address_id", addressId);
+  if (deleted.error) throw deleted.error;
+  if (paths.length) {
+    const removed = await db.storage.from("delivery-proof-v1").remove(paths);
+    if (removed.error) console.error("delivery_address_photo_remove", jsonError(removed.error));
+  }
+  return { removed: paths.length };
 }
 
 async function driverUploadProofPhoto(driver: JsonRecord, input: JsonRecord) {
@@ -1592,7 +1639,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1606,6 +1653,8 @@ async function handle(req: Request) {
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
       if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
       if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_set_payment") return respond(req, { ok: true, ...(await driverSetPayment(session.driver, input)) });
+      if (action === "driver_remove_address_photo") return respond(req, { ok: true, ...(await driverRemoveAddressPhoto(session.driver, input)) });
       if (action === "driver_fail") return respond(req, { ok: true, ...(await driverFail(session.driver, input)) });
     }
 
