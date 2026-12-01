@@ -194,6 +194,12 @@ function validateInteractive(interactive) {
     for (const button of buttons) if (button?.type !== 'reply' || !textOk(button.reply?.id, 256) || !textOk(button.reply?.title, 20)) throw invalidRequest();
     return interactive;
   }
+  if (interactive.type === 'cta_url') {
+    const params = interactive.action?.parameters;
+    if (interactive.action?.name !== 'cta_url' || !textOk(params?.display_text, 20) || typeof params?.url !== 'string'
+      || !/^https:\/\/www\.donaantonia\.com\.br\/[^\s]{0,300}$/.test(params.url)) throw invalidRequest();
+    return interactive;
+  }
   if (interactive.type === 'list') {
     const sections = interactive.action?.sections;
     if (!textOk(interactive.action?.button, 20) || !Array.isArray(sections) || sections.length < 1 || sections.length > 10) throw invalidRequest();

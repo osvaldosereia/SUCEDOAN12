@@ -5,7 +5,7 @@ import {sendTextViaMeta,sendMediaViaMeta,sendInteractiveViaMeta,MetaTransportErr
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
 import {effectiveSwitchMode} from '../_shared/ana-switches-v1.mjs';
-import {interactiveReplyId,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
+import {interactiveReplyId,buildCtaUrlMessage,splitSiteLink,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
 import {fetchBasketPhoto,photoRequest,basketBrowseRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
 import {formatBasketProducts,advanceOrderFlow,fetchDeliveryOptions,fetchBasketDetail,submitChatOrder,loadCustomerAddress,isOrderReply,ordersAllowed,ordersMode} from '../_shared/ana-order-flow-v1.mjs';
@@ -191,6 +191,25 @@ async function featureMode(db:any,feature:string):Promise<string>{
 }
 
 async function sendLiveText(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,result:any,generated:any,routeMetadata:any,extra:any={}){
+  // Texto com um link do nosso site: vira botão "Abrir catálogo". Qualquer falha segura volta para o texto normal.
+  const linkParts=splitSiteLink(result.response_text);
+  if(linkParts&&await buttonsEnabledFor(db,job)){
+    let cta:any=null;
+    try{cta=buildCtaUrlMessage({body:linkParts.body,url:linkParts.url})}catch(_){cta=null}
+    if(cta){
+      const sentCta=await sendInteractive(db,job,meta,cta);
+      if(sentCta.ok===true){
+        return await finishLive(db,{p_job_id:job.id,p_status:'completed',p_decision:'suggest',p_text:result.response_text,p_confidence:result.confidence,
+          p_reason:result.reason,p_model:model,p_provider_response_id:generated.response_id||null,
+          p_metadata:{...routeMetadata,...extra,link_button:true,outbox_id:sentCta.outbox_id,message_id:sentCta.message_id,provider_message_id:sentCta.provider_message_id,
+            missing_context:result.missing_context,latency_ms:generated.latency_ms||null}});
+      }
+      if(sentCta.uncertain){
+        return await finishLive(db,{p_job_id:job.id,p_status:'failed',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
+          p_reason:'link_button_send_uncertain',p_model:model,p_provider_response_id:generated.response_id||null,p_error:sentCta.error,p_metadata:{...routeMetadata,...extra}});
+      }
+    }
+  }
   const prepared=await db.rpc('ops2_ana_begin_live_send_v1',{p_job_id:job.id,p_text:result.response_text});
   if(prepared.error||prepared.data?.ok!==true){
     return await finishLive(db,{p_job_id:job.id,p_status:'skipped',p_decision:'handoff',p_text:result.response_text,p_confidence:result.confidence,
