@@ -352,6 +352,9 @@
       const result = await api("GET", "order_detail", { order_id: id });
       const order = result.order || {};
       state.currentOrder = order;
+      window.__donaOrderDetail = result;
+      const labelsButton = $("order-labels-open");
+      if (labelsButton) labelsButton.hidden = false;
       $("order-detail-title").textContent = "Pedido " + orderNumber(order);
       $("order-detail-summary").innerHTML =
         "<div><span>Cliente</span><strong>" + esc(customerName(order)) + "</strong></div>" +
@@ -741,6 +744,7 @@
     if (input) scheduleReplacementSearch(input);
   });
   document.querySelectorAll("[data-orders-close]").forEach((button) => button.addEventListener("click", () => $(button.dataset.ordersClose).close()));
+  $("order-labels-open")?.addEventListener("click", () => window.DonaOrderLabels?.open(window.__donaOrderDetail));
   $("order-detail-dialog").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
   $("order-separation-dialog").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
   window.DonaOrdersAdmin = { loadOrders: loadOrders, openOrder: openOrder };

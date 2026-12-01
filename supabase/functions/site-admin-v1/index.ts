@@ -4,6 +4,7 @@ import { sendTextViaMeta, sendMediaViaMeta, MetaTransportError } from "../_share
 import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMediaContent, uploadMetaMedia, fetchMetaMediaInfo, fetchMetaMediaResponse, MetaMediaError } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { ANA_DRY_RUN_INSTRUCTIONS, ANA_DRY_RUN_SCHEMA, buildAnaDryRunInput, normalizeAnaDryRunResult, isSimpleAnaGreeting } from "../_shared/ana-policy-v1.mjs";
+import { shippingLabelInfo } from "../_shared/shipping-label-v1.mjs";
 import { ANA_SWITCHES, isSwitchKey, effectiveSwitchMode } from "../_shared/ana-switches-v1.mjs";
 import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage } from "../_shared/ana-admin-config-v1.mjs";
 import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
@@ -2427,8 +2428,9 @@ async function orderDetail(input: any) {
       sku: item.sku_snapshot || "",
     }));
   const [trackedOrder] = await attachOrderWhatsappNotices([order]);
-  return { order: trackedOrder, items };
+  return { order: trackedOrder, items, label: shippingLabelInfo(allItems) };
 }
+
 
 async function confirmStorefrontOrder(input: any) {
   const id = uuid(input.order_id || input.id);
