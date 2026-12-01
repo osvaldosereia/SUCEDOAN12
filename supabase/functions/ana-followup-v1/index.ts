@@ -1,3 +1,4 @@
+import {effectiveSwitchMode} from '../_shared/ana-switches-v1.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
 import {sendTextViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {FOLLOWUP_MESSAGE,followupMode,followupAllowed,followupRules,isFollowupWindow,keysMatch} from '../_shared/ana-followup-v1.mjs';
@@ -11,7 +12,13 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=='POST')return json({ok:false,error:'method_not_allowed'},405);
   if(!keysMatch(req.headers.get('x-ana-followup-key'),Deno.env.get('ANA_FOLLOWUP_KEY')))return json({ok:false,error:'not_authorized'},401);
 
-  const mode=Deno.env.get('ANA_FOLLOWUP')||'off';
+  const earlyUrl=Deno.env.get('SUPABASE_URL')||'';
+  const earlyKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
+  if(!earlyUrl||!earlyKey)return json({ok:false,error:'not_configured'},503);
+  const earlyDb=createClient(earlyUrl,earlyKey,{auth:{persistSession:false,autoRefreshToken:false}});
+  let override:string|undefined;
+  try{const row=await earlyDb.from('whatsapp_ana_switches_v1').select('mode').eq('feature','ANA_FOLLOWUP').maybeSingle();if(!row.error&&row.data?.mode)override=String(row.data.mode)}catch(_){}
+  const mode=effectiveSwitchMode(override,Deno.env.get('ANA_FOLLOWUP'));
   if(followupMode(mode)==='off')return json({ok:true,skipped:'off'});
   const rules=followupRules({mode,ignoreHours:Deno.env.get('ANA_FOLLOWUP_IGNORE_HOURS'),testMinutes:Deno.env.get('ANA_FOLLOWUP_TEST_MINUTES')});
   if(!rules.ignoreWindow&&!isFollowupWindow())return json({ok:true,skipped:'outside_window'});

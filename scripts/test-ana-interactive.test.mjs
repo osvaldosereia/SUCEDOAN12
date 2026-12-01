@@ -78,7 +78,7 @@ test("transporte: envia a mensagem interativa e recusa estrutura inválida", asy
 
 test("worker: botões só com ANA_BUTTONS, resposta do botão decidida por código, humano e erro viram atendimento", () => {
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
-  assert.match(worker, /ANA_BUTTONS'\)\|\|'off'/);
+  assert.match(worker, /featureMode\(db,'ANA_BUTTONS'\)/);
   assert.match(worker, /if\(replyId\)return await handleButtonReply/);
   assert.match(worker, /menuRequested\(inboundText\)/);
   assert.match(worker, /replyId==='ana:humano'/);

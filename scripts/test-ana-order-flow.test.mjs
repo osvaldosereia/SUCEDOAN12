@@ -299,7 +299,7 @@ test("quando só uma pessoa resolve: sem endereço, endereço fora de Cuiabá/V�
 
 test("worker e banco: criar pedido só com ANA_ORDERS, sem ela vira só consulta, e a tabela é restrita", () => {
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
-  assert.match(worker, /ANA_ORDERS'\)\|\|'off'/);
+  assert.match(worker, /featureMode\(db,'ANA_ORDERS'\)/);
   assert.match(worker, /if\(await ordersEnabledFor\(db,job\)\)return await handleOrderReply/);
   assert.match(worker, /handleOrderReply\(db,job,replyId,meta,model,true\)/);
   assert.match(worker, /order_send_uncertain/);

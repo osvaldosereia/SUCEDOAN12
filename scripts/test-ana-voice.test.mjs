@@ -65,7 +65,7 @@ test("falha da voz nunca lança: devolve erro para a ANA voltar ao texto", async
 test("worker: só áudio recebido gera voz, cai para texto na falha e não reenvia se o envio ficou incerto", () => {
   const worker = readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8");
   assert.match(worker, /if\(isAudio\)\{\s*const voice=await trySendVoice/);
-  assert.match(worker, /ANA_VOICE'\)\|\|'off'/);
+  assert.match(worker, /featureMode\(db,'ANA_VOICE'\)/);
   assert.match(worker, /ops2_ana_begin_live_audio_send_v1/);
   assert.match(worker, /ops2_ana_accept_live_audio_outbound_v1/);
   assert.match(worker, /voice:true/);

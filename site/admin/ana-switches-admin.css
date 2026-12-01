@@ -1,0 +1,11 @@
+.ana-switches { border: 1px solid var(--line, #ddd); border-radius: 12px; padding: 16px; margin: 0 0 18px; background: var(--surface, #fff); }
+.ana-switches-head h3 { margin: 0 0 4px; font-size: 1.15rem; }
+.ana-switches-head p { margin: 0 0 12px; color: var(--muted, #666); }
+.ana-switch-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line, #eee); }
+.ana-switch-text strong { display: block; font-size: 1.05rem; }
+.ana-switch-text span { color: var(--muted, #666); font-size: .92rem; }
+.ana-switch-state { font-weight: 700; padding: 4px 12px; border-radius: 999px; font-size: .9rem; white-space: nowrap; }
+.ana-switch-state.is-on { background: #dff5e1; color: #17692a; }
+.ana-switch-state.is-off { background: #f1e3e3; color: #8a2a2a; }
+.ana-switches-msg { color: #a02020; margin: 8px 0 0; }
+@media (max-width: 640px) { .ana-switch-row { grid-template-columns: 1fr auto; } .ana-switch-row .button { grid-column: 1 / -1; } }

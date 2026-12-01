@@ -4,6 +4,7 @@ import {shouldSendAnaLiveReply} from '../_shared/ana-live-policy-v1.mjs';
 import {sendTextViaMeta,sendMediaViaMeta,sendInteractiveViaMeta,MetaTransportError} from '../_shared/whatsapp-meta-transport-v1.mjs';
 import {linkedCustomerFirstName} from '../_shared/ana-customer-context-v1.mjs';
 import {fetchCustomerOrders,describeOrdersForCustomer} from '../_shared/ana-order-context-v1.mjs';
+import {effectiveSwitchMode} from '../_shared/ana-switches-v1.mjs';
 import {interactiveReplyId,buildCtaUrlMessage,splitSiteLink,buildMenuMessage,menuRequested,buttonsAllowed,buttonsMode} from '../_shared/ana-interactive-v1.mjs';
 import {fetchBasketCatalog,mentionsBasketOrPrice} from '../_shared/ana-catalog-context-v1.mjs';
 import {fetchBasketPhoto,photoRequest,basketBrowseRequest,photosAllowed,photosMode,photoCaption,basketPhotoUrl} from '../_shared/ana-photos-v1.mjs';
@@ -179,6 +180,16 @@ async function finishHandoff(db:any,job:any,meta:{accessToken:string,graphVersio
   return await finishLive(db,noticed?{...args,p_metadata:{...(args.p_metadata||{}),after_hours_notice:true}}:args);
 }
 
+// Chave do Admin (tabela) vale mais que o segredo do Supabase.
+async function featureMode(db:any,feature:string):Promise<string>{
+  let override:string|undefined;
+  try{
+    const row=await db.from('whatsapp_ana_switches_v1').select('mode').eq('feature',feature).maybeSingle();
+    if(!row.error&&row.data?.mode)override=String(row.data.mode);
+  }catch(_){}
+  return effectiveSwitchMode(override,Deno.env.get(feature));
+}
+
 async function sendLiveText(db:any,job:any,meta:{accessToken:string,graphVersion:string},model:string,result:any,generated:any,routeMetadata:any,extra:any={}){
   // Texto com um link do nosso site: vira botão "Abrir catálogo". Qualquer falha segura volta para o texto normal.
   const linkParts=splitSiteLink(result.response_text);
@@ -232,7 +243,7 @@ async function sendLiveText(db:any,job:any,meta:{accessToken:string,graphVersion
 // e o texto é enviado normalmente. Se o envio ficar incerto (a Meta pode ter entregue), o texto NÃO é reenviado.
 async function trySendVoice(db:any,job:any,meta:{accessToken:string,graphVersion:string},apiKey:string,text:string):Promise<any>{
   try{
-    const mode=Deno.env.get('ANA_VOICE')||'off';
+    const mode=await featureMode(db,'ANA_VOICE');
     if(voiceMode(mode)==='off'||!canSpeak(text))return {sent:false,reason:'voice_off'};
     const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
     if(!voiceAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_VOICE_TEST_NUMBERS')||''}))return {sent:false,reason:'voice_not_allowed'};
@@ -277,7 +288,7 @@ async function trySendVoice(db:any,job:any,meta:{accessToken:string,graphVersion
 // ---- Botões da ANA (menu "Fazer pedido / Acompanhar pedido / Falar com atendente") ----
 // Chave ANA_BUTTONS: 'off' (padrão), 'test' (só números de ANA_BUTTONS_TEST_NUMBERS) ou 'on'.
 async function buttonsEnabledFor(db:any,job:any):Promise<boolean>{
-  const mode=Deno.env.get('ANA_BUTTONS')||'off';
+  const mode=await featureMode(db,'ANA_BUTTONS');
   if(buttonsMode(mode)==='off')return false;
   if(buttonsMode(mode)==='on')return true;
   const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
@@ -344,7 +355,7 @@ async function trySendMenu(db:any,job:any,meta:{accessToken:string,graphVersion:
 
 // ---- Fotos das cestas (as mesmas do site). Chave ANA_PHOTOS: 'off' (padrão), 'test' (ANA_PHOTOS_TEST_NUMBERS) ou 'on'. ----
 async function photosEnabledFor(db:any,job:any):Promise<boolean>{
-  const mode=Deno.env.get('ANA_PHOTOS')||'off';
+  const mode=await featureMode(db,'ANA_PHOTOS');
   if(photosMode(mode)==='off')return false;
   if(photosMode(mode)==='on')return true;
   const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
@@ -435,7 +446,7 @@ async function issueCatalogLink(db:any,job:any):Promise<string>{
 
 // Pedido pelo chat (rascunho e resumo; ainda não cria pedido). Chave ANA_ORDERS: 'off' (padrão), 'test' (ANA_ORDERS_TEST_NUMBERS) ou 'on'.
 async function ordersEnabledFor(db:any,job:any):Promise<boolean>{
-  const mode=Deno.env.get('ANA_ORDERS')||'off';
+  const mode=await featureMode(db,'ANA_ORDERS');
   if(ordersMode(mode)==='off')return false;
   if(ordersMode(mode)==='on')return true;
   const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
