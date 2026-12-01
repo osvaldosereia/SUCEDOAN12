@@ -563,3 +563,8 @@ body.basket-detail-open .toast {
 .bv-extra-stepper button:disabled { background: #f1efeb; color: #9a918a; cursor: not-allowed; }
 .bv-extra-stepper span { flex: 1; color: #1f4d29; font-size: 1.15rem; font-weight: 800; text-align: center; }
 .extras-search-only { margin-top: 18px; }
+
+/* "Leve também" agora fica todo junto, depois do fim da cesta. */
+.bv-leve-section { margin-top: 26px; }
+.bv-leve-intro { margin: -4px 2px 6px; color: #5b4206; font-size: 1.05rem; font-weight: 700; }
+.bv-leve-section .bv-leve { margin-top: 10px; }
