@@ -37,3 +37,13 @@ test("aviso da entrega concluída vai para o 0975 só pelo canal 1018, uma vez p
   assert.match(server, /delivery_store_alerts_v1"\)\.insert\(\{ stop_id: stopId/);
   assert.equal((server.match(/alertStoreDeliveredInBackground\(stopId, order, method\)/g) || []).length, 2);
 });
+
+test("iniciar entrega: calcula o tempo pelo trajeto e o aviso sai pelo número da conversa mais recente", () => {
+  assert.match(server, /action === "driver_eta"/);
+  assert.match(server, /routeEta\(\{ from: \{ latitude, longitude \}, to, orsKey/);
+  assert.match(server, /order\("last_inbound_at", \{ ascending: false \}\)/);
+  assert.match(server, /const whatsapp = await noticeWhatsappAccount\(order\)/);
+  assert.match(app, /data-start-eta/);
+  assert.match(app, /Avisar o cliente/);
+  assert.match(app, /driver_eta/);
+});

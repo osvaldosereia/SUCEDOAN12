@@ -14,7 +14,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   const state = {
     token: "", driver: null, runs: [], busy: false, focusStopId: "",
     dialogStop: null, locationCapture: null, photos: {}, previews: {},
-    toastTimer: 0, notifiedStops: new Set(), rescheduled: {},
+    toastTimer: 0, notifiedStops: new Set(), rescheduled: {}, eta: {},
   };
 
   // ---------- acesso e chamadas ----------
@@ -203,10 +203,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
         ${phone ? `<a class="driver-quick-btn" href="tel:+${esc(phone)}"><b>📞</b>Ligar</a>` : ""}
         ${phone ? `<a class="driver-quick-btn" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener"><b>💬</b>WhatsApp</a>` : ""}
       </div>
-      <div class="driver-eta">
-        <select data-eta-stop="${esc(stop.id)}" aria-label="Previsão de chegada"><option value="10">em 10 min</option><option value="15" selected>em 15 min</option><option value="20">em 20 min</option><option value="30">em 30 min</option><option value="40">em 40 min</option><option value="60">em 60 min</option></select>
-        <button class="driver-button driver-button-outline" type="button" data-notify="${esc(stop.id)}" ${notified ? "disabled" : ""}>${notified ? "Cliente avisado ✓" : "Avisar que estou a caminho"}</button>
-      </div>
+      ${etaBlock(stop, notified)}
       ${itemsList(stop)}
       <button class="driver-link" type="button" data-open-address="${esc(stop.id)}">📍 Salvar local e foto da frente da casa</button>
       <div class="driver-focus-actions">
@@ -344,6 +341,39 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       await request("driver_reorder", "POST", { run_id: runId, stop_ids: stops.map((stop) => stop.id || stop.stop_id) });
       await refresh();
     });
+  }
+
+  // Início da entrega: calcula o tempo pelo trajeto e o entregador confirma o aviso ao cliente.
+  const ETA_OPTIONS = [5, 10, 15, 20, 25, 30, 40, 50, 60];
+  function etaBlock(stop, notified) {
+    const info = state.eta[stop.id];
+    if (notified) return `<div class="driver-eta"><p class="driver-eta-note">Cliente avisado ✓</p></div>`;
+    if (!info) return `<div class="driver-eta"><button class="driver-button driver-button-primary" type="button" data-start-eta="${esc(stop.id)}">Iniciar entrega</button><p class="driver-eta-note">Calcula o tempo e avisa o cliente.</p></div>`;
+    if (info.loading) return `<div class="driver-eta"><p class="driver-eta-note">Calculando o tempo…</p></div>`;
+    const minutes = info.minutes || 15;
+    const options = [...new Set([...ETA_OPTIONS, minutes])].sort((x, y) => x - y)
+      .map((value) => `<option value="${value}"${value === minutes ? " selected" : ""}>em até ${value} min</option>`).join("");
+    const note = info.minutes ? `Chegada em cerca de ${minutes} min.` : "Não consegui calcular. Escolha o tempo.";
+    return `<div class="driver-eta is-confirm"><p class="driver-eta-note"><strong>${esc(note)}</strong></p>
+      <select data-eta-stop="${esc(stop.id)}" aria-label="Previsão de chegada">${options}</select>
+      <button class="driver-button driver-button-success" type="button" data-notify="${esc(stop.id)}">Avisar o cliente</button></div>`;
+  }
+
+  async function startEta(stopId) {
+    if (state.busy || state.eta[stopId]?.loading) return;
+    state.eta[stopId] = { loading: true };
+    render();
+    let minutes = 0;
+    try {
+      const position = await new Promise((resolve, reject) => {
+        if (!navigator.geolocation?.getCurrentPosition) return reject(new Error("no_gps"));
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+      });
+      const result = await request("driver_eta", "POST", { stop_id: stopId, latitude: position.coords.latitude, longitude: position.coords.longitude });
+      minutes = Number(result.eta_minutes) || 0;
+    } catch (_) { minutes = 0; }
+    state.eta[stopId] = { minutes };
+    render();
   }
 
   async function notify(stopId, button) {
@@ -677,6 +707,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     if (button.dataset.closeDialog !== undefined) button.closest("dialog")?.close();
     if (button.dataset.startRun) startRun(button.dataset.startRun);
     if (button.dataset.sort) sortStop(button.dataset.run, button.dataset.stopId, button.dataset.sort);
+    if (button.dataset.startEta) startEta(button.dataset.startEta);
     if (button.dataset.notify) notify(button.dataset.notify, button);
     if (button.dataset.openDeliver) openDeliver(button.dataset.openDeliver);
     if (button.dataset.openFail) openFail(button.dataset.openFail);
