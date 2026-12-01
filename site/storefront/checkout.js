@@ -186,10 +186,12 @@
 
       $("customer-name-field").hidden = existingAddressMode;
       $("customer-name").required = !existingAddressMode;
-      $("customer-document-field").hidden = true;
-      $("customer-document").required = false;
+      // Cliente novo informa CPF ou CNPJ: o pedido só vai para o Bling com o cliente identificado.
+      $("customer-document-field").hidden = existingAddressMode;
+      $("customer-document").required = !existingAddressMode;
       $("customer-document").value = "";
-      $("customer-document-note").hidden = true;
+      $("customer-document-note").textContent = "Usamos o CPF ou CNPJ só para identificar o cliente na nota fiscal e no cadastro.";
+      $("customer-document-note").hidden = existingAddressMode;
       $("customer-marketing-consent").hidden = existingAddressMode;
       $("customer-marketing-opt-in").checked = false;
       $("customer-address-label-field").hidden = !existingAddressMode;
@@ -955,6 +957,7 @@
       } catch (error) {
         const reason = String(error && error.message || "");
         const messages = {
+          document_required: "Informe o CPF ou CNPJ para concluir o cadastro.",
           invalid_document: "CPF/CNPJ inválido. Confira os números.",
           document_already_in_use: "CPF/CNPJ já está em outro cadastro. Confira o telefone com DDD e toque em Buscar.",
           document_mismatch: "CPF/CNPJ não confere com este telefone. Confira os dados e o DDD.",

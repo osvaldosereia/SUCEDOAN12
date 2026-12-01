@@ -1353,6 +1353,9 @@ async function registerCustomer(req:Request,p:any){
   const document=txt(p?.document,30);
   const documentDigits=document.replace(/\D/g,"");
   if(p?.source==="checkout"){
+    // Cliente novo do checkout precisa de CPF/CNPJ válido: o pedido só vai ao Bling com o cliente identificado.
+    if(!documentDigits)return {error:"document_required",status:400};
+    if(!validBrazilDocument(documentDigits))return {error:"invalid_document",status:400};
     const existingId=await customerIdByPhone(ph);
     if(existingId)return {error:"existing_customer_requires_verification",status:409};
     if([11,14].includes(documentDigits.length)){
