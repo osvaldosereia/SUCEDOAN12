@@ -23,6 +23,52 @@
   ];
   const BUILDER_CATEGORY_DEFAULTS = EXTRA_CATEGORIES.filter((category) => category.key !== "mais_vendidos");
 
+  // Subcategorias genéricas do cadastro ("Alimentos", "Lavanderia", "Limpeza da Casa") são
+  // divididas pelo nome do produto; nomes quase iguais são unidos. Só afeta a navegação da loja.
+  const SUBCATEGORY_ALIASES = {
+    "Molhos e Condimentos": "Molhos", "Molhos de Tomate": "Molhos",
+    "Arroz": "Arroz e feijão", "Milho para Pipoca": "Farinhas",
+    "Confeitaria": "Doces e confeitaria", "Doces e Sobremesas": "Doces e confeitaria", "Chocolates e Doces": "Doces e confeitaria",
+    "Sabão em Pó": "Sabão em pó", "Água Sanitária e Cloro": "Água sanitária",
+    "Esponjas e Buchas": "Detergentes e esponjas", "Detergentes": "Detergentes e esponjas", "Limpadores": "Limpadores e multiuso"
+  };
+  const SUBCATEGORY_SPLITS = {
+    "Alimentos": [
+      [/^(arroz|feij)/i, "Arroz e feijão"],
+      [/^(macarr|lasanha)/i, "Massas"],
+      [/^(biscoito|show gol)/i, "Biscoitos"],
+      [/^molho/i, "Molhos"],
+      [/^(farinha|milho)/i, "Farinhas"],
+      [/^(mistura|leite condensado|creme de leite|goiabada)/i, "Doces e confeitaria"],
+      [/^a[çc][úu]car/i, "Açúcar"]
+    ],
+    "Lavanderia": [
+      [/amaciante/i, "Amaciantes"],
+      [/s[aã]o em barra|s[aã]o barra|sabao barra|barra/i, "Sabão em barra"],
+      [/p[óo]|tixan/i, "Sabão em pó"],
+      [/lava-roupas l[ií]quido/i, "Lava-roupas líquido"],
+      [/tira-?manchas|perfume para roupas/i, "Tira-manchas e perfumes"]
+    ],
+    "Limpeza da Casa": [
+      [/[áa]gua sanit|agua sanit/i, "Água sanitária"],
+      [/desinfetante|desodorizante/i, "Desinfetantes"],
+      [/detergente|esponja/i, "Detergentes e esponjas"],
+      [/aromatizador|ess[êe]ncia|glade/i, "Aromatizantes"]
+    ]
+  };
+  const SUBCATEGORY_FALLBACKS = { "Alimentos": "Temperos", "Limpeza da Casa": "Limpadores e multiuso" };
+
+  function refineSubcategory(product) {
+    const raw = String(product && product.subcategory || "").trim();
+    const rules = SUBCATEGORY_SPLITS[raw];
+    if (rules) {
+      const name = String(product && product.name || "");
+      const hit = rules.find(([pattern]) => pattern.test(name));
+      return hit ? hit[1] : (SUBCATEGORY_FALLBACKS[raw] || raw);
+    }
+    return SUBCATEGORY_ALIASES[raw] || raw;
+  }
+
   function create({ state, $, esc, money, request, toast, productChoiceMarkup, productCarouselMarkup, productCarouselClassName }) {
     let homeExtraObserver = null;
     let homeExtraLoadQueue = Promise.resolve();
@@ -646,7 +692,7 @@
     }
 
     function subcategoryOf(product) {
-      return String(product && product.subcategory || "").trim() || OTHER_SUBCATEGORY;
+      return refineSubcategory(product) || OTHER_SUBCATEGORY;
     }
 
     // Traz a categoria inteira em páginas grandes; depois disso o filtro por subcategoria é local.
@@ -1380,5 +1426,5 @@
     };
   }
 
-  window.DonaStorefrontExtras = { create };
+  window.DonaStorefrontExtras = { create, refineSubcategory };
 })();
