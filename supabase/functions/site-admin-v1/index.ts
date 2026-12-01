@@ -8,6 +8,7 @@ import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage 
 import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
 import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
+import { orderFiscalStatus } from "../_shared/order-fiscal-status-v1.mjs";
 import { basketGridTypeVersion, basketGridPriceVersion, mergeBasketGrid, basketGridChangedTitles } from "../_shared/basket-grid-merge-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -2358,6 +2359,20 @@ async function attachOrderWhatsappNotices(orders: any[]) {
   }));
 }
 
+async function attachOrderFiscalStatus(orders: any[]) {
+  const rows = Array.isArray(orders) ? orders : [];
+  const ids = rows.map((order) => uuid(order.id)).filter(Boolean);
+  if (!ids.length) return rows;
+  const result = await db.from("order_separation_completions_v1")
+    .select("order_id,metadata").in("order_id", ids);
+  if (result.error) {
+    console.error("order_fiscal_status", clean(result.error.message, 200));
+    return rows.map((order) => ({ ...order, fiscal_status: null }));
+  }
+  const byOrder = new Map((result.data || []).map((row: any) => [uuid(row.order_id), orderFiscalStatus(row.metadata)]));
+  return rows.map((order) => ({ ...order, fiscal_status: byOrder.get(uuid(order.id)) || null }));
+}
+
 async function ordersList(input: any) {
   const stage = ["new", "separating", "expedition"].includes(input.stage) ? input.stage : "new";
   const statuses = stage === "new"
@@ -2372,7 +2387,7 @@ async function ordersList(input: any) {
     .order("created_at", { ascending: false })
     .limit(200);
   if (result.error) throw result.error;
-  return { orders: await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || []))), stage };
+  return { orders: await attachOrderFiscalStatus(await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || [])))), stage };
 }
 
 async function orderById(value: unknown): Promise<any> {
