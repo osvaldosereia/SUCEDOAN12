@@ -5,7 +5,7 @@ import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-met
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
-import { buildOptimizeToursRequest, parseDepot, parseOptimizeToursResponse, planLocal } from "../_shared/delivery-route-plan-v1.mjs";
+import { buildOptimizeToursRequest, parseCoordinateText, parseDepot, parseOptimizeToursResponse, planLocal } from "../_shared/delivery-route-plan-v1.mjs";
 import { addressQuery, decideLocator, haversineMeters, pickLocatorEvidence, streetMentioned } from "../_shared/delivery-locator-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -241,19 +241,53 @@ async function googleAccessToken(account: JsonRecord) {
   return googleTokenCache.token;
 }
 
-async function optimizeWithGoogle(stops: JsonRecord[], driverIds: string[], serviceDate: string) {
+async function optimizeWithGoogle(stops: JsonRecord[], driverIds: string[], serviceDate: string, depot: JsonRecord | null) {
   const account = JSON.parse(ROUTE_OPTIMIZATION_SA);
   if (!account.project_id || !account.client_email || !account.private_key) throw new Error("google_service_account_invalid");
   const token = await googleAccessToken(account);
   const response = await fetch(`https://routeoptimization.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}:optimizeTours`, {
     method: "POST",
     headers: { authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify(buildOptimizeToursRequest({ stops, driverIds, depot: DELIVERY_DEPOT, serviceDate })),
+    body: JSON.stringify(buildOptimizeToursRequest({ stops, driverIds, depot, serviceDate })),
     signal: AbortSignal.timeout(45000),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("google_optimize_failed_" + response.status);
   return parseOptimizeToursResponse(data, stops, driverIds);
+}
+
+// Local de saída dos entregadores: o que foi salvo no Admin vale mais que o segredo
+// DELIVERY_DEPOT. Se a tabela ainda não existir, segue sem quebrar.
+let depotCache: { value: JsonRecord | null; at: number } | null = null;
+
+async function loadDepot(): Promise<JsonRecord | null> {
+  if (depotCache && Date.now() - depotCache.at < 60000) return depotCache.value;
+  let value: JsonRecord | null = null;
+  const query = await db.from("delivery_depot_v1").select("latitude,longitude,address,source,updated_at").eq("id", true).maybeSingle();
+  if (query.error) console.error("delivery_depot_load", jsonError(query.error));
+  const saved = !query.error && query.data ? parseDepot(`${query.data.latitude},${query.data.longitude}`) : null;
+  if (saved) value = { ...saved, address: query.data.address || "", source: query.data.source || "admin", updated_at: query.data.updated_at };
+  else if (DELIVERY_DEPOT) value = { ...DELIVERY_DEPOT, address: "", source: "env", updated_at: null };
+  depotCache = { value, at: Date.now() };
+  return value;
+}
+
+async function saveDepot(input: JsonRecord) {
+  const point = parseCoordinateText(clean(input.coordinates, 600))
+    || parseDepot(`${Number(input.latitude)},${Number(input.longitude)}`);
+  if (!point) throw new ApiFailure("depot_coordinates_invalid", 400);
+  const source = clean(input.source, 20) === "gps" ? "gps" : "manual";
+  const saved = await db.from("delivery_depot_v1").upsert({
+    id: true,
+    latitude: point.latitude,
+    longitude: point.longitude,
+    address: clean(input.address, 200) || "",
+    source,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "id" });
+  if (saved.error) throw new ApiFailure(jsonError(saved.error), 500);
+  depotCache = null;
+  return { depot: await loadDepot() };
 }
 
 // Pedidos prontos para hoje que ainda podem mudar de entregador ou de ordem.
@@ -308,24 +342,26 @@ async function suggestRoutes(input: JsonRecord) {
   if (!driverIds.length) throw new ApiFailure("no_active_drivers", 409);
   const { located, unlocated } = await routePlanCandidates(serviceDate);
   if (!located.length) return { service_date: serviceDate, method: "none", routes: [], unlocated: unlocated.map((row) => row.order_id), skipped: [] };
+  const depot = await loadDepot();
   let method = "local";
   let warning = "";
   let plan: { routes: JsonRecord[]; skipped: string[] } | null = null;
   if (ROUTE_OPTIMIZATION_SA) {
     try {
-      plan = await optimizeWithGoogle(located, driverIds, serviceDate);
+      plan = await optimizeWithGoogle(located, driverIds, serviceDate, depot);
       method = "google";
     } catch (error) {
       console.error("delivery_route_optimization", jsonError(error));
       warning = "google_unavailable";
     }
   }
-  if (!plan) plan = { routes: planLocal({ stops: located, driverIds, depot: DELIVERY_DEPOT }), skipped: [] };
+  if (!plan) plan = { routes: planLocal({ stops: located, driverIds, depot }), skipped: [] };
   return {
     service_date: serviceDate,
     method,
     warning,
-    depot_configured: Boolean(DELIVERY_DEPOT),
+    depot_configured: Boolean(depot),
+    depot,
     routes: plan.routes,
     skipped: plan.skipped,
     unlocated: unlocated.map((row) => row.order_id),
@@ -1576,7 +1612,9 @@ async function handle(req: Request) {
     await requireAdmin(req);
     if (action === "admin_dashboard" && req.method === "GET") return respond(req, { ok: true, ...(await adminDashboard()) });
     if (action === "admin_delivery_history" && req.method === "GET") return respond(req, { ok: true, ...(await adminDeliveryHistory(clean(input.kind, 32))) });
+    if (action === "admin_depot" && req.method === "GET") return respond(req, { ok: true, depot: await loadDepot() });
     if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);
+    if (action === "depot_save") return respond(req, { ok: true, ...(await saveDepot(input)) });
     if (action === "driver_save") return respond(req, { ok: true, ...(await saveDriver(input)) });
     if (action === "region_save") return respond(req, { ok: true, ...(await saveRegion(input)) });
     if (action === "vehicle_save") return respond(req, { ok: true, ...(await saveVehicle(input)) });
