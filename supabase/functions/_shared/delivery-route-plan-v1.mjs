@@ -124,3 +124,24 @@ export function parseOptimizeToursResponse(response, stops, driverIds) {
     .map((item) => item.label || stops[Number(item.index || 0)]?.order_id).filter(Boolean);
   return { routes, skipped };
 }
+
+// Aceita "lat, lng" ou um link do Google Maps (…/@lat,lng,…, ?q=lat,lng, !3dlat!4dlng).
+export function parseCoordinateText(value) {
+  const text = decodeURIComponentSafe(String(value || "").trim());
+  if (!text) return null;
+  const patterns = [
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+    /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+    /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) return parseDepot(match[1] + "," + match[2]);
+  }
+  return null;
+}
+
+function decodeURIComponentSafe(value) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}

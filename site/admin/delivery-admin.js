@@ -210,7 +210,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
       ? `<p class="delivery-plan-note">Sem localização (${plan.unlocated.length}): ${plan.unlocated.map((id) => esc(planOrderLabel(id))).join("; ")}. Atribua esses à mão ou salve o localizador.</p>` : "";
     const method = plan.method === "google" ? "Sugestão do Google (trânsito e distância reais)."
       : plan.method === "local" ? "Sugestão por proximidade, calculada no sistema" + (plan.warning === "google_unavailable" ? " (o Google não respondeu agora)." : ".") : "";
-    host.innerHTML = `<header class="delivery-plan-head"><div><strong>Sugestão de rotas para hoje</strong><small>${esc(method)}${plan.depot_configured ? "" : " Sem o endereço da loja configurado, a rota começa pela parada mais afastada."}</small></div><div class="delivery-plan-actions">${(plan.routes || []).length ? `<button type="button" class="button button-primary" data-apply-route-plan>Aplicar sugestão</button>` : ""}<button type="button" class="button button-outline" data-close-route-plan>Fechar</button></div></header>
+    host.innerHTML = `<header class="delivery-plan-head"><div><strong>Sugestão de rotas para hoje</strong><small>${esc(method)}${plan.depot_configured ? " As rotas saem e voltam para a loja." : " Sem o local de saída definido (veja \u201cLocal de saída\u201d abaixo), a rota começa pela parada mais afastada."}</small></div><div class="delivery-plan-actions">${(plan.routes || []).length ? `<button type="button" class="button button-primary" data-apply-route-plan>Aplicar sugestão</button>` : ""}<button type="button" class="button button-outline" data-close-route-plan>Fechar</button></div></header>
       ${routes || `<p class="delivery-plan-note">Nenhum pedido de hoje com localização para organizar.</p>`}${unlocated}`;
   }
 
@@ -580,6 +580,68 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     return result;
   }
 
+  function depotText(depot) {
+    if (!depot) return "Ainda não definido. Sem ele, cada rota começa pela entrega mais afastada.";
+    const coords = Number(depot.latitude).toFixed(5) + ", " + Number(depot.longitude).toFixed(5);
+    const when = depot.updated_at ? " · salvo em " + new Date(depot.updated_at).toLocaleDateString("pt-BR") : "";
+    return "Definido: " + (depot.address ? depot.address + " (" + coords + ")" : coords) + (depot.source === "gps" ? " · pelo GPS" : "") + when;
+  }
+
+  function renderDepot(depot) {
+    state.depot = depot || null;
+    $("delivery-depot-current").textContent = depotText(state.depot);
+    $("delivery-depot-summary").textContent = state.depot ? "Definido" : "Ainda não definido";
+    if (state.depot?.address) $("delivery-depot-address").value = state.depot.address;
+  }
+
+  async function loadDepot() {
+    try {
+      renderDepot((await api("admin_depot")).depot);
+    } catch (error) {
+      $("delivery-depot-current").textContent = "Não foi possível carregar: " + friendlyError(error.message);
+    }
+  }
+
+  function captureDepotGps() {
+    const status = $("delivery-depot-status");
+    if (!navigator.geolocation?.getCurrentPosition) {
+      status.textContent = "O navegador não disponibilizou o GPS.";
+      return;
+    }
+    $("delivery-depot-gps").disabled = true;
+    status.textContent = "Capturando GPS…";
+    navigator.geolocation.getCurrentPosition((position) => {
+      state.depotGps = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      $("delivery-depot-coordinates").value = position.coords.latitude.toFixed(6) + ", " + position.coords.longitude.toFixed(6);
+      status.textContent = "GPS capturado (precisão de " + Math.round(position.coords.accuracy) + " m). Confira e toque em Salvar.";
+      $("delivery-depot-gps").disabled = false;
+    }, (error) => {
+      status.textContent = error.code === 1 ? "Permita o acesso à localização do aparelho." : "Não foi possível obter o GPS. Tente de novo perto da porta.";
+      $("delivery-depot-gps").disabled = false;
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }
+
+  async function saveDepot() {
+    const coordinates = $("delivery-depot-coordinates").value.trim();
+    const status = $("delivery-depot-status");
+    if (!coordinates) {
+      status.textContent = "Use o GPS ou cole as coordenadas antes de salvar.";
+      return;
+    }
+    const fromGps = state.depotGps && coordinates === state.depotGps.latitude.toFixed(6) + ", " + state.depotGps.longitude.toFixed(6);
+    $("delivery-depot-save").disabled = true;
+    try {
+      const result = await api("depot_save", "POST", { coordinates, address: $("delivery-depot-address").value.trim(), source: fromGps ? "gps" : "manual" });
+      renderDepot(result.depot);
+      $("delivery-depot-coordinates").value = "";
+      status.textContent = "Local de saída salvo. As próximas sugestões de rota começam e terminam aqui.";
+    } catch (error) {
+      status.textContent = "Não foi possível salvar: " + friendlyError(error.message);
+    } finally {
+      $("delivery-depot-save").disabled = false;
+    }
+  }
+
   function friendlyError(code) {
     const map = {
       admin_code_invalid: "a sessão do admin expirou; acesse novamente.",
@@ -589,6 +651,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
       driver_not_active: "ative o entregador para atribuir entregas.",
       no_active_drivers: "não há entregadores ativos.",
       route_plan_empty: "a sugestão está vazia.",
+      depot_coordinates_invalid: "não reconheci as coordenadas. Use o GPS ou cole algo como -15.60, -56.09 ou um link do Google Maps.",
       route_too_many_orders: "uma rota pode ter no máximo 30 pedidos. Monte outra rota para o restante.",
       invalid_order_id: "um pedido selecionado não é válido. Atualize a lista e tente novamente.",
       duplicate_order_in_route: "há pedido duplicado na rota. Atualize a lista e selecione novamente.",
@@ -969,6 +1032,9 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
   $("delivery-address-photo-save").addEventListener("click", saveAddressPhoto);
   $("delivery-admin-refresh").addEventListener("click", load);
   $("delivery-suggest-routes").addEventListener("click", suggestRoutes);
+  $("delivery-depot-section").addEventListener("toggle", (event) => { if (event.currentTarget.open) loadDepot(); });
+  $("delivery-depot-gps").addEventListener("click", captureDepotGps);
+  $("delivery-depot-save").addEventListener("click", saveDepot);
 
   function openForOrder(orderId) {
     state.focusOrderId = String(orderId || "");
