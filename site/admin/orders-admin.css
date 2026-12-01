@@ -426,3 +426,10 @@
 @media(prefers-reduced-motion:reduce){.order-conversation-sheet[open]{animation:none}}
 
 .order-edited-badge{display:inline-block;margin:4px 0;padding:3px 8px;border-radius:999px;background:#fff4d6;color:#4a3200;border:1px solid #e0a800;font-size:.78rem;font-weight:700}
+.order-fiscal-status{display:grid;gap:2px;min-width:0;text-align:left;padding:7px 9px;border-radius:8px;border:1px solid #e6dcd4;background:#faf7f3;overflow-wrap:anywhere}
+.order-fiscal-status>span{color:#75645f;font-size:.66rem;font-weight:900;letter-spacing:.06em}
+.order-fiscal-status strong{font-size:.85rem}
+.order-fiscal-status small{color:#75645f;font-size:.74rem;line-height:1.3}
+.order-fiscal-status.is-ok{border-color:#cfe5d6;background:#eef7f1}.order-fiscal-status.is-ok strong{color:#2f7d4a}
+.order-fiscal-status.is-pending{border-color:#efe0b5;background:#fff8e6}.order-fiscal-status.is-pending strong{color:#7a5a00}
+.order-fiscal-status.is-attention{border-color:#f0c9c4;background:#fdf0ee}.order-fiscal-status.is-attention strong{color:#b3261e}

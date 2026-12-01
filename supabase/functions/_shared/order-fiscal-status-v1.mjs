@@ -1,0 +1,47 @@
+// Resume, para o Admin, o resultado da integração Bling/NF-e gravado ao concluir
+// a separação (order_separation_completions_v1.metadata). Só leitura.
+
+const REASONS = [
+  [/^order_not_write_eligible$/, "O Bling recusou gravar o pedido: confira se os produtos estão vinculados ao Bling e se o cliente tem CPF e endereço."],
+  [/^transition_has_actions$/, "No Bling o pedido ficou em \"Em aberto\", e a passagem direta para \"Verificado\" dispara ações automáticas. O sistema não muda a situação nesse caso."],
+  [/^required_transition_missing$/, "Falta no Bling uma transição de situação até \"Verificado\"."],
+  [/basket_stock_allocations/, "Erro interno ao ler os lotes de cesta."],
+  [/^oauth_http_|bling_bridge_not_configured|^oauth_/, "A conexão com o Bling expirou ou não está configurada. Reautorize o Bling."],
+  [/^post_update_order_mismatch$/, "O Bling gravou o pedido com dados diferentes do Admin."],
+  [/^bling_hub_unavailable$|^invalid_bling_response$/, "O Bling não respondeu a tempo."],
+  [/^fiscal_dispatch_not_eligible$|^fiscal_preflight_blocked$/, "A pré-checagem fiscal bloqueou a nota (cadastro fiscal do produto ou do cliente incompleto)."],
+  [/^invoice_generation_failed$/, "O Bling não conseguiu gerar a nota."],
+  [/^invoice_generation_uncertain$|^fiscal_result_not_confirmed$/, "O Bling não confirmou se a nota foi gerada. Confira no Bling antes de tentar de novo."],
+  [/^fiscal_operation_in_progress$/, "A emissão está em andamento."],
+  [/^fiscal_invoice_sending_disabled$|^fiscal_auto_issue_not_enabled$|^fiscal_send_config_unavailable$/, "A emissão automática de NF-e está desligada."],
+  [/^bling_not_verified$/, "O pedido não chegou ao Bling como \"Verificado\"."],
+];
+
+export function fiscalReasonText(code) {
+  const text = String(code || "").trim();
+  if (!text) return "";
+  const match = REASONS.find(([pattern]) => pattern.test(text));
+  return match ? match[1] : "Motivo técnico: " + text.slice(0, 120);
+}
+
+export function orderFiscalStatus(metadata) {
+  if (!metadata || typeof metadata !== "object") return null;
+  const stage = String(metadata.fiscal_auto_stage || "").toLowerCase();
+  const at = metadata.fiscal_auto_at || metadata.verified_at || metadata.bling_verify_failed_at || null;
+  if (metadata.fiscal_auto_authorized === true || stage === "authorized") {
+    return { state: "ok", label: "NF-e autorizada", detail: "", at };
+  }
+  if (metadata.bling_verified !== true) {
+    return { state: "attention", label: "Não enviado ao Bling", detail: fiscalReasonText(metadata.bling_verify_error || "bling_not_verified"), at };
+  }
+  if (["processing", "queued", "generating", "generated", "authorizing"].includes(stage)) {
+    return { state: "pending", label: "NF-e em processamento", detail: "", at };
+  }
+  if (stage === "paused" || metadata.fiscal_auto_skipped === true) {
+    return { state: "attention", label: "NF-e não emitida", detail: fiscalReasonText(metadata.fiscal_auto_error || "fiscal_invoice_sending_disabled"), at };
+  }
+  if (metadata.fiscal_auto_attempted !== undefined || stage) {
+    return { state: "attention", label: "NF-e com pendência", detail: fiscalReasonText(metadata.fiscal_auto_error || stage), at };
+  }
+  return { state: "pending", label: "No Bling, aguardando NF-e", detail: "", at };
+}
