@@ -5,6 +5,8 @@ import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-met
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
+import { buildOptimizeToursRequest, parseDepot, parseOptimizeToursResponse, planLocal } from "../_shared/delivery-route-plan-v1.mjs";
+import { addressQuery, decideLocator, haversineMeters, pickLocatorEvidence, streetMentioned } from "../_shared/delivery-locator-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = (() => {
@@ -17,6 +19,9 @@ const SERVICE_KEY = (() => {
 })();
 const META_TOKEN = (Deno.env.get("META_WHATSAPP_ACCESS_TOKEN") || "").trim();
 const META_VERSION = (Deno.env.get("META_WHATSAPP_GRAPH_VERSION") || "").trim();
+const ROUTE_OPTIMIZATION_SA = (Deno.env.get("GOOGLE_ROUTE_OPTIMIZATION_SA") || "").trim();
+const DELIVERY_DEPOT = parseDepot(Deno.env.get("DELIVERY_DEPOT"));
+const GOOGLE_MAPS_API_KEY = (Deno.env.get("GOOGLE_MAPS_API_KEY") || "").trim();
 const ALLOWED_ORIGINS = new Set([
   "https://donaantonia.com.br",
   "https://www.donaantonia.com.br",
@@ -196,6 +201,275 @@ async function locationEvidenceForOrders(orders: JsonRecord[]) {
   const byId = new Map<string, JsonRecord>();
   for (const result of results) for (const row of result.data || []) byId.set(row.id, row);
   return [...byId.values()].sort((a, b) => Date.parse(b.captured_at || "") - Date.parse(a.captured_at || ""));
+}
+
+function pemToBytes(pem: string) {
+  const body = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+}
+
+const base64Url = (bytes: Uint8Array | string) => {
+  const raw = typeof bytes === "string" ? bytes : String.fromCharCode(...bytes);
+  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+};
+
+let googleTokenCache: { token: string; expiresAt: number } | null = null;
+
+async function googleAccessToken(account: JsonRecord) {
+  if (googleTokenCache && googleTokenCache.expiresAt > Date.now() + 60000) return googleTokenCache.token;
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = base64Url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const key = await crypto.subtle.importKey("pkcs8", pemToBytes(String(account.private_key || "")),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(header + "." + claims)));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: header + "." + claims + "." + base64Url(signature) }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) throw new Error("google_auth_failed");
+  googleTokenCache = { token: data.access_token, expiresAt: Date.now() + Number(data.expires_in || 3000) * 1000 };
+  return googleTokenCache.token;
+}
+
+async function optimizeWithGoogle(stops: JsonRecord[], driverIds: string[], serviceDate: string) {
+  const account = JSON.parse(ROUTE_OPTIMIZATION_SA);
+  if (!account.project_id || !account.client_email || !account.private_key) throw new Error("google_service_account_invalid");
+  const token = await googleAccessToken(account);
+  const response = await fetch(`https://routeoptimization.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}:optimizeTours`, {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(buildOptimizeToursRequest({ stops, driverIds, depot: DELIVERY_DEPOT, serviceDate })),
+    signal: AbortSignal.timeout(45000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("google_optimize_failed_" + response.status);
+  return parseOptimizeToursResponse(data, stops, driverIds);
+}
+
+// Pedidos prontos para hoje que ainda podem mudar de entregador ou de ordem.
+async function routePlanCandidates(serviceDate: string) {
+  const ordersQuery = await db.from("orders")
+    .select("id,order_number,status,created_at,checkout_snapshot,customer_snapshot,delivery_address,delivery_customer_address_id,delivery_location_evidence_id")
+    .in("source", OP_SOURCES).eq("status", "ready").limit(300);
+  if (ordersQuery.error) throw ordersQuery.error;
+  const orders = (ordersQuery.data || []).filter((order: any) => isScheduledForDate(order, serviceDate));
+  const ids = orders.map((order: any) => order.id);
+  if (!ids.length) return { located: [], unlocated: [] };
+  const stopsQuery = await db.from("ops_delivery_stops").select("order_id,status,run_id,loaded_at")
+    .in("order_id", ids).in("status", ["planned", "out_for_delivery"]);
+  if (stopsQuery.error) throw stopsQuery.error;
+  const runIds = [...new Set((stopsQuery.data || []).map((stop: any) => stop.run_id))];
+  const runsQuery = runIds.length
+    ? await db.from("ops_delivery_runs").select("id,status,loading_started_at,loaded_at").in("id", runIds)
+    : { data: [], error: null } as any;
+  if (runsQuery.error) throw runsQuery.error;
+  const lockedRuns = new Set((runsQuery.data || []).filter((run: any) => run.status !== "planned" || run.loading_started_at || run.loaded_at).map((run: any) => run.id));
+  const locked = new Set((stopsQuery.data || []).filter((stop: any) => stop.status !== "planned" || stop.loaded_at || lockedRuns.has(stop.run_id)).map((stop: any) => stop.order_id));
+  const free = orders.filter((order: any) => !locked.has(order.id));
+  const evidenceIds = free.map((order: any) => uuid(order.delivery_location_evidence_id)).filter(Boolean);
+  const addressIds = free.map((order: any) => uuid(order.delivery_customer_address_id)).filter(Boolean);
+  const [evidenceQuery, addressQuery] = await Promise.all([
+    evidenceIds.length ? db.from("customer_location_evidence_v1").select("id,latitude,longitude").in("id", evidenceIds) : Promise.resolve({ data: [], error: null } as any),
+    addressIds.length ? db.from("customer_addresses").select("id,latitude,longitude").in("id", addressIds) : Promise.resolve({ data: [], error: null } as any),
+  ]);
+  if (evidenceQuery.error) throw evidenceQuery.error;
+  if (addressQuery.error) throw addressQuery.error;
+  const evidenceById = new Map((evidenceQuery.data || []).map((row: any) => [row.id, row]));
+  const addressById = new Map((addressQuery.data || []).map((row: any) => [row.id, row]));
+  const located: JsonRecord[] = [];
+  const unlocated: JsonRecord[] = [];
+  for (const order of free) {
+    const point: any = evidenceById.get(order.delivery_location_evidence_id) || addressById.get(order.delivery_customer_address_id);
+    const lat = Number(point?.latitude);
+    const lng = Number(point?.longitude);
+    if (point && Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)) located.push({ order_id: order.id, latitude: lat, longitude: lng });
+    else unlocated.push({ order_id: order.id });
+  }
+  return { located, unlocated };
+}
+
+async function suggestRoutes(input: JsonRecord) {
+  const serviceDate = serviceDateInCuiaba();
+  if (!serviceDate) throw new ApiFailure("service_date_unavailable", 503);
+  const driversQuery = await db.from("delivery_drivers_v1").select("id,name").eq("is_active", true).order("name");
+  if (driversQuery.error) throw driversQuery.error;
+  const wanted = new Set((Array.isArray(input.driver_ids) ? input.driver_ids : []).map(uuid).filter(Boolean));
+  const driverIds = (driversQuery.data || []).map((driver: any) => driver.id).filter((id: string) => !wanted.size || wanted.has(id));
+  if (!driverIds.length) throw new ApiFailure("no_active_drivers", 409);
+  const { located, unlocated } = await routePlanCandidates(serviceDate);
+  if (!located.length) return { service_date: serviceDate, method: "none", routes: [], unlocated: unlocated.map((row) => row.order_id), skipped: [] };
+  let method = "local";
+  let warning = "";
+  let plan: { routes: JsonRecord[]; skipped: string[] } | null = null;
+  if (ROUTE_OPTIMIZATION_SA) {
+    try {
+      plan = await optimizeWithGoogle(located, driverIds, serviceDate);
+      method = "google";
+    } catch (error) {
+      console.error("delivery_route_optimization", jsonError(error));
+      warning = "google_unavailable";
+    }
+  }
+  if (!plan) plan = { routes: planLocal({ stops: located, driverIds, depot: DELIVERY_DEPOT }), skipped: [] };
+  return {
+    service_date: serviceDate,
+    method,
+    warning,
+    depot_configured: Boolean(DELIVERY_DEPOT),
+    routes: plan.routes,
+    skipped: plan.skipped,
+    unlocated: unlocated.map((row) => row.order_id),
+  };
+}
+
+async function applyRoutePlan(input: JsonRecord) {
+  const serviceDate = serviceDateInCuiaba();
+  if (!serviceDate) throw new ApiFailure("service_date_unavailable", 503);
+  const routes = (Array.isArray(input.routes) ? input.routes : []).slice(0, 20).map((route: any) => ({
+    driver_id: uuid(route?.driver_id),
+    order_ids: (Array.isArray(route?.order_ids) ? route.order_ids : []).map(uuid).filter(Boolean).slice(0, 30),
+  })).filter((route: any) => route.driver_id && route.order_ids.length);
+  if (!routes.length) throw new ApiFailure("route_plan_empty", 400);
+  const method = clean(input.method, 20) === "google" ? "google_route_optimization" : "local_sweep";
+  const failures: JsonRecord[] = [];
+  let assigned = 0;
+  for (const route of routes) {
+    for (const orderId of route.order_ids) {
+      try {
+        await assignOrder({ order_id: orderId, driver_id: route.driver_id, operator: "Sugestão de rota" });
+        assigned += 1;
+      } catch (error) {
+        failures.push({ order_id: orderId, driver_id: route.driver_id, error: error instanceof ApiFailure ? error.message : "assign_failed" });
+      }
+    }
+    const runQuery = await db.from("ops_delivery_runs").select("id")
+      .eq("driver_id", route.driver_id).eq("service_date", serviceDate).eq("status", "planned").limit(1).maybeSingle();
+    if (runQuery.error || !runQuery.data) continue;
+    const stopsQuery = await db.from("ops_delivery_stops").select("id,order_id,sequence")
+      .eq("run_id", runQuery.data.id).eq("status", "planned").order("sequence", { ascending: true });
+    if (stopsQuery.error) continue;
+    const position = new Map(route.order_ids.map((id: string, index: number) => [id, index]));
+    const ordered = [...(stopsQuery.data || [])].sort((a: any, b: any) =>
+      (position.has(a.order_id) ? Number(position.get(a.order_id)) : 1000 + Number(a.sequence)) -
+      (position.has(b.order_id) ? Number(position.get(b.order_id)) : 1000 + Number(b.sequence)));
+    const reorder = await db.rpc("smart_delivery_reorder_stops_v1", {
+      p_run_id: runQuery.data.id,
+      p_stop_ids: ordered.map((stop: any) => stop.id),
+      p_actor_label: "Sugestão de rota",
+    });
+    if (reorder.error) {
+      failures.push({ driver_id: route.driver_id, error: jsonError(reorder.error) });
+      continue;
+    }
+    await db.from("ops_delivery_runs").update({
+      optimizer_provider: method,
+      optimizer_payload: { applied_at: new Date().toISOString(), order_ids: route.order_ids },
+      updated_at: new Date().toISOString(),
+    }).eq("id", runQuery.data.id);
+  }
+  return { assigned, failures };
+}
+
+async function confirmLocation(input: JsonRecord, source = "delivery_admin") {
+  const orderId = uuid(input.order_id);
+  const evidenceId = uuid(input.location_evidence_id);
+  if (!orderId || !evidenceId) throw new ApiFailure("invalid_location_confirmation");
+  const result = await db.rpc("smart_delivery_confirm_order_location_v1", {
+    p_order_id: orderId,
+    p_location_evidence_id: evidenceId,
+    p_region_id: uuid(input.region_id) || null,
+    p_confirmation_source: source,
+    p_actor_user_id: null,
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  return result.data || {};
+}
+
+async function geocodeAddress(query: string) {
+  if (!GOOGLE_MAPS_API_KEY || !query) return null;
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("address", query);
+  url.searchParams.set("region", "br");
+  url.searchParams.set("language", "pt-BR");
+  url.searchParams.set("components", "country:BR");
+  url.searchParams.set("key", GOOGLE_MAPS_API_KEY);
+  try {
+    const response = await fetch(url.toString(), { signal: AbortSignal.timeout(8000) });
+    const data = await response.json().catch(() => ({}));
+    if (data?.status !== "OK" || !Array.isArray(data.results) || !data.results.length) {
+      return { ok: false, status: clean(data?.status || response.status, 40) };
+    }
+    const top = data.results[0];
+    const location = top?.geometry?.location || {};
+    return {
+      ok: true,
+      latitude: Number(location.lat),
+      longitude: Number(location.lng),
+      // Endereço achado só no nível de bairro/cidade não serve para medir distância.
+      precise: ["ROOFTOP", "RANGE_INTERPOLATED"].includes(String(top?.geometry?.location_type || "")),
+    };
+  } catch (error) {
+    console.error("delivery_geocode", jsonError(error));
+    return { ok: false, status: "geocode_unavailable" };
+  }
+}
+
+// Procura o pin do WhatsApp de cada pedido em preparo ou em rota sem localização
+// confirmada, confere com o endereço digitado e salva quando bate. O resultado
+// da conferência fica no metadata do pin para não geocodificar o mesmo endereço
+// de novo a cada abertura do Admin.
+async function autoLocateOrders() {
+  const ordersQuery = await db.from("orders")
+    .select("id,order_number,status,created_at,customer_id,conversation_id,delivery_address,delivery_location_evidence_id")
+    .in("source", OP_SOURCES).in("status", ["confirmed", "processing", "ready", "out_for_delivery"])
+    .is("delivery_location_evidence_id", null)
+    .order("created_at", { ascending: false }).limit(150);
+  if (ordersQuery.error) throw ordersQuery.error;
+  const orders = ordersQuery.data || [];
+  const evidences = orders.length ? await locationEvidenceForOrders(orders) : [];
+  const confirmed: JsonRecord[] = [];
+  const review: JsonRecord[] = [];
+  let geocoded = 0;
+  for (const order of orders) {
+    const evidence: any = pickLocatorEvidence(order, evidences);
+    if (!evidence) continue;
+    const query = addressQuery(order.delivery_address);
+    const previous = asObject(asObject(evidence.metadata).locator_check);
+    let distance: number | null = null;
+    if (previous.order_id === order.id && previous.query === query && previous.distance_m != null) {
+      distance = Number(previous.distance_m);
+    } else if (GOOGLE_MAPS_API_KEY && query && geocoded < 30) {
+      geocoded += 1;
+      const point = await geocodeAddress(query);
+      if (point?.ok && point.precise) distance = haversineMeters(point, evidence);
+      const check = { order_id: order.id, query, distance_m: distance, geocode_status: point?.ok ? (point.precise ? "ok" : "imprecise") : point?.status || "failed", checked_at: new Date().toISOString() };
+      const saved = await db.from("customer_location_evidence_v1")
+        .update({ metadata: { ...asObject(evidence.metadata), locator_check: check } }).eq("id", evidence.id);
+      if (saved.error) console.error("delivery_locator_check_save", jsonError(saved.error));
+    }
+    const decision = decideLocator({ distanceM: distance, streetMatch: streetMentioned(evidence, order.delivery_address) });
+    if (decision.action === "confirm") {
+      try {
+        await confirmLocation({ order_id: order.id, location_evidence_id: evidence.id }, "auto_whatsapp_pin");
+        confirmed.push({ order_id: order.id, location_evidence_id: evidence.id, reason: decision.reason, distance_m: decision.distance_m });
+        continue;
+      } catch (error) {
+        console.error("delivery_locator_confirm", jsonError(error));
+      }
+    }
+    review.push({ order_id: order.id, location_evidence_id: evidence.id, reason: decision.reason, distance_m: decision.distance_m });
+  }
+  return { confirmed, review, geocoded, geocoding_enabled: Boolean(GOOGLE_MAPS_API_KEY) };
 }
 
 async function adminDashboard() {
@@ -853,7 +1127,7 @@ async function driverReorder(driver: JsonRecord, input: JsonRecord) {
 async function driverComplete(driver: JsonRecord, input: JsonRecord) {
   const stopId = uuid(input.stop_id);
   if (!stopId) throw new ApiFailure("invalid_stop");
-  const { stop, order } = await nextDriverStop(driver, stopId);
+  const { stop, order } = await activeDriverStop(driver, stopId);
   const paidAhead = order.delivery_paid_ahead === true;
   const method = paidAhead ? order.delivery_paid_ahead_method : clean(input.method, 30).toLowerCase();
   if (!paidAhead && !["pix", "cash", "credit_card", "food_card", "meal_card", "other"].includes(method)) {
@@ -867,16 +1141,120 @@ async function driverComplete(driver: JsonRecord, input: JsonRecord) {
     p_idempotency_key: "driver-delivery-v1:" + stop.order_id,
   });
   if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  try {
+    await mergeStopProof(stopId, {
+      delivered_by: clean(driver.name, 80),
+      delivered_at: new Date().toISOString(),
+      receiver_name: clean(input.receiver_name, 80) || null,
+    });
+  } catch (error) {
+    console.error("delivery_proof_metadata", jsonError(error));
+  }
   return result.data || {};
 }
 
-async function nextDriverStop(driver: JsonRecord, stopId: string) {
+async function mergeStopProof(stopId: string, patch: JsonRecord) {
+  const current = await db.from("ops_delivery_stops").select("proof_metadata").eq("id", stopId).maybeSingle();
+  if (current.error) throw current.error;
+  const previous = asObject(current.data?.proof_metadata);
+  const next: JsonRecord = { ...previous, ...patch };
+  if (Array.isArray(patch.photos)) next.photos = [...(Array.isArray(previous.photos) ? previous.photos : []), ...patch.photos].slice(-5);
+  const saved = await db.from("ops_delivery_stops").update({ proof_metadata: next, updated_at: new Date().toISOString() }).eq("id", stopId);
+  if (saved.error) throw saved.error;
+  return next;
+}
+
+async function driverStartRun(driver: JsonRecord, input: JsonRecord) {
+  const runId = uuid(input.run_id);
+  if (!runId) throw new ApiFailure("invalid_run");
+  const route = await routeForDriver(driver.id);
+  const run = route.runs.find((row: any) => row.id === runId);
+  if (!run) throw new ApiFailure("driver_run_not_found", 404);
+  if (run.status === "dispatched") return { run_id: runId, status: "dispatched", already_dispatched: true };
+  const result = await db.rpc("smart_delivery_admin_dispatch_run_v1", {
+    p_run_id: runId,
+    p_operator_label: clean(driver.name, 80),
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  return result.data || {};
+}
+
+const DRIVER_FAILURE_REASONS: Record<string, string> = {
+  customer_absent: "Cliente ausente",
+  address_not_found: "Endereço não encontrado",
+  reschedule: "Cliente pediu outro dia",
+  payment_failed: "Sem pagamento",
+  customer_refused: "Cliente recusou",
+  vehicle_route: "Problema no veículo ou na rota",
+  other: "Outro motivo",
+};
+
+async function driverFail(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const reasonCode = clean(input.reason_code, 40);
+  const reasonLabel = DRIVER_FAILURE_REASONS[reasonCode];
+  if (!reasonLabel) throw new ApiFailure("failure_reason_required", 400);
+  const note = clean(input.note, 300) || null;
+  if (reasonCode === "other" && !note) throw new ApiFailure("failure_note_required", 400);
+  await activeDriverStop(driver, stopId);
+  const result = await db.rpc("smart_delivery_admin_fail_stop_v1", {
+    p_stop_id: stopId,
+    p_operator_label: clean(driver.name, 80),
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  const caseId = uuid(result.data?.case_id);
+  const label = note ? `${reasonLabel}: ${note}` : reasonLabel;
+  if (caseId) {
+    const updated = await db.from("order_delivery_return_cases")
+      .update({ reason_code: reasonCode, reason_label: reasonLabel, note })
+      .eq("id", caseId);
+    if (updated.error) console.error("delivery_failure_reason", jsonError(updated.error));
+  }
+  const stopUpdate = await db.from("ops_delivery_stops")
+    .update({ failure_reason: label.slice(0, 300), updated_at: new Date().toISOString() })
+    .eq("id", stopId);
+  if (stopUpdate.error) console.error("delivery_failure_reason_stop", jsonError(stopUpdate.error));
+  return { ...(result.data || {}), reason_code: reasonCode, reason_label: reasonLabel };
+}
+
+async function driverUploadProofPhoto(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const { stop } = await activeDriverStop(driver, stopId);
+  const photo = input.photo;
+  if (!photo || typeof photo.arrayBuffer !== "function") throw new ApiFailure("address_photo_required");
+  let photoInfo;
+  try { photoInfo = validateAddressPhoto(photo); }
+  catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const objectPath = `delivery-proofs/${stop.order_id}/${stopId}/${crypto.randomUUID()}.${photoInfo.extension}`;
+  const bytes = new Uint8Array(await photo.arrayBuffer());
+  const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, bytes, {
+    contentType: photoInfo.contentType,
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (upload.error) throw new ApiFailure("address_photo_upload_failed", 502);
+  try {
+    await mergeStopProof(stopId, {
+      photos: [{ storage_path: objectPath, size_bytes: photoInfo.sizeBytes, captured_at: new Date().toISOString(), driver_id: driver.id }],
+    });
+  } catch (error) {
+    console.error("delivery_proof_photo_metadata", jsonError(error));
+    throw new ApiFailure("address_photo_save_failed", 500);
+  }
+  return { ok: true, photo: { storage_path: objectPath, size_bytes: photoInfo.sizeBytes } };
+}
+
+// The driver may serve the open stops of a dispatched route in any order:
+// customers are often absent or ask for a later visit, so the route order is
+// a suggestion and not a lock.
+async function activeDriverStop(driver: JsonRecord, stopId: string) {
   const route = await routeForDriver(driver.id);
   const run = route.runs.find((row: any) => row.status === "dispatched" && (row.stops || []).some((stop: any) => stop.id === stopId));
   if (!run) throw new ApiFailure("driver_stop_not_found", 404);
-  const ordered = [...(run.stops || [])].sort((a: any, b: any) => Number(a.sequence || 0) - Number(b.sequence || 0));
-  const stop = ordered.find((row: any) => row.status === "out_for_delivery");
-  if (!stop || stop.id !== stopId) throw new ApiFailure("stop_is_not_next", 409);
+  const stop = (run.stops || []).find((row: any) => row.id === stopId);
+  if (!stop || stop.status !== "out_for_delivery") throw new ApiFailure("stop_not_out_for_delivery", 409);
   const orders = await ordersByIds([stop.order_id]);
   const order: any = orders[0];
   if (!order) throw new ApiFailure("order_not_found", 404);
@@ -889,7 +1267,7 @@ async function driverSaveLocation(driver: JsonRecord, input: JsonRecord) {
   let location;
   try { location = normalizeDriverLocationInput(input); }
   catch (error) { throw new ApiFailure(jsonError(error), 400); }
-  await nextDriverStop(driver, stopId);
+  await activeDriverStop(driver, stopId);
   const result = await db.rpc("smart_delivery_driver_save_location_v1", {
     p_stop_id: stopId,
     p_driver_id: driver.id,
@@ -907,7 +1285,7 @@ async function driverSelectSavedLocation(driver: JsonRecord, input: JsonRecord) 
   const stopId = uuid(input.stop_id);
   const evidenceId = uuid(input.location_evidence_id);
   if (!stopId || !evidenceId) throw new ApiFailure("invalid_saved_location");
-  await nextDriverStop(driver, stopId);
+  await activeDriverStop(driver, stopId);
   const result = await db.rpc("smart_delivery_driver_select_location_v1", {
     p_stop_id: stopId,
     p_driver_id: driver.id,
@@ -920,7 +1298,7 @@ async function driverSelectSavedLocation(driver: JsonRecord, input: JsonRecord) 
 async function driverUploadAddressPhoto(driver: JsonRecord, input: JsonRecord) {
   const stopId = uuid(input.stop_id);
   if (!stopId) throw new ApiFailure("invalid_stop");
-  const { stop, order } = await nextDriverStop(driver, stopId);
+  const { stop, order } = await activeDriverStop(driver, stopId);
   const photo = input.photo;
   if (!photo || typeof photo.arrayBuffer !== "function") throw new ApiFailure("address_photo_required");
   let photoInfo;
@@ -1035,9 +1413,8 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
   const route = await routeForDriver(driver.id);
   const run = route.runs.find((row: any) => (row.stops || []).some((stop: any) => stop.id === stopId));
   if (!run || run.status !== "dispatched") throw new ApiFailure("run_not_dispatched", 409);
-  const ordered = [...(run.stops || [])].sort((a: any, b: any) => Number(a.sequence || 0) - Number(b.sequence || 0));
-  const next = ordered.find((stop: any) => stop.status === "out_for_delivery");
-  if (!next || next.id !== stopId) throw new ApiFailure("stop_is_not_next", 409);
+  const next = (run.stops || []).find((stop: any) => stop.id === stopId);
+  if (!next || next.status !== "out_for_delivery") throw new ApiFailure("stop_not_out_for_delivery", 409);
   const order = (await ordersByIds([next.order_id]))[0];
   if (!order) throw new ApiFailure("order_not_found", 404);
   const whatsapp = await activeWhatsappAccount(order);
@@ -1168,7 +1545,7 @@ async function handle(req: Request) {
 
   const url = new URL(req.url);
   let input: JsonRecord = Object.fromEntries(url.searchParams.entries());
-  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo"].includes(clean(input.action, 48))) {
+  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo"].includes(clean(input.action, 48))) {
     try {
       const form = await req.formData();
       input = { ...input, stop_id: form.get("stop_id"), photo: form.get("photo") };
@@ -1179,7 +1556,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1191,6 +1568,9 @@ async function handle(req: Request) {
       if (action === "driver_save_location") return respond(req, { ok: true, ...(await driverSaveLocation(session.driver, input)) });
       if (action === "driver_select_saved_location") return respond(req, { ok: true, ...(await driverSelectSavedLocation(session.driver, input)) });
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
+      if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
+      if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_fail") return respond(req, { ok: true, ...(await driverFail(session.driver, input)) });
     }
 
     await requireAdmin(req);
@@ -1200,6 +1580,8 @@ async function handle(req: Request) {
     if (action === "driver_save") return respond(req, { ok: true, ...(await saveDriver(input)) });
     if (action === "region_save") return respond(req, { ok: true, ...(await saveRegion(input)) });
     if (action === "vehicle_save") return respond(req, { ok: true, ...(await saveVehicle(input)) });
+    if (action === "suggest_routes") return respond(req, { ok: true, ...(await suggestRoutes(input)) });
+    if (action === "apply_route_plan") return respond(req, { ok: true, ...(await applyRoutePlan(input)) });
     if (action === "assign_order") return respond(req, { ok: true, ...(await assignOrder(input)) });
     if (action === "admin_reorder_stops") return respond(req, { ok: true, ...(await adminReorderStops(input)) });
     if (action === "admin_fail_stop") return respond(req, { ok: true, ...(await adminFailStop(input)) });
@@ -1208,12 +1590,14 @@ async function handle(req: Request) {
     if (action === "admin_select_saved_location") return respond(req, { ok: true, ...(await adminSelectSavedLocation(input)) });
     if (action === "admin_upload_address_photo") return respond(req, await adminUploadAddressPhoto(input));
     if (action === "confirm_location") return respond(req, { ok: true, ...(await confirmLocation(input)) });
+    if (action === "auto_locate_orders") return respond(req, { ok: true, ...(await autoLocateOrders()) });
     if (action === "admin_cancel_stop") return respond(req, { ok: true, ...(await adminReleaseStop(input)) });
     if (action === "admin_reschedule_stop") return respond(req, { ok: true, ...(await adminRescheduleStop(input)) });
     if (action === "admin_reassign_stop") return respond(req, { ok: true, ...(await adminReassignStop(input)) });
     if (action === "admin_complete_stop") return respond(req, { ok: true, ...(await adminCompleteStop(input)) });
     if (action === "mark_prepaid") return respond(req, { ok: true, ...(await markPrepaid(input)) });
     if (action === "issue_driver_access") return respond(req, { ok: true, ...(await issueDriverAccess(input)) });
+    if (action === "revoke_driver_access") return respond(req, { ok: true, ...(await revokeDriverAccess(input)) });
     return respond(req, { ok: false, error: "action_not_allowed" }, 404);
   } catch (error) {
     const status = error instanceof ApiFailure ? error.status : 500;

@@ -1,4 +1,4 @@
-import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate, latestLocationEvidence, prepaidPaymentMethod } from "./delivery-domain.mjs?v=4";
+import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate, latestLocationEvidence, prepaidPaymentMethod } from "./delivery-domain.mjs?v=5";
 
 (() => {
   "use strict";
@@ -142,11 +142,140 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
       const region = (state.data?.catalog?.regions || []).find((item) => item.id === driver.home_region_id);
       return `<article class="delivery-driver-row ${driver.is_active ? "is-active" : "is-inactive"}">
         <div><strong>${esc(driver.name)}</strong><small>${esc(driver.phone_e164 || "WhatsApp opcional")}${region ? " · " + esc(region.name) : ""}</small><em>${driver.is_active ? "Ativo" : "Inativo"}</em></div>
-        <div class="delivery-driver-actions"><button type="button" class="button button-outline" data-edit-driver="${esc(driver.id)}">Editar</button></div>
+        <div class="delivery-driver-actions"><button type="button" class="button button-outline" data-edit-driver="${esc(driver.id)}">Editar</button><button type="button" class="button button-outline" data-driver-access="${esc(driver.id)}" ${driver.is_active && driver.phone_e164 ? "" : "disabled title='Cadastre o WhatsApp do entregador'"}>Link do app</button><button type="button" class="button button-outline" data-revoke-driver-access="${esc(driver.id)}">Encerrar acesso</button></div>
+        ${driverAccessMarkup(driver)}
       </article>`;
     }).join("");
   }
 
+
+  function driverAccessMarkup(driver) {
+    const link = state.accessLinks?.[driver.id];
+    if (!link) return "";
+    const digits = String(driver.phone_e164 || "").replace(/\D/g, "");
+    const message = `Olá, ${driver.name}! Este é o seu acesso ao app de entregas da Dona Antônia. Abra pelo celular que você usa na rota: ${link}`;
+    const whatsapp = digits ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(message) : "";
+    return `<div class="delivery-driver-access-link"><input type="text" readonly value="${esc(link)}" aria-label="Link do app do entregador"><button type="button" class="button button-outline" data-copy-driver-link="${esc(driver.id)}">Copiar</button>${whatsapp ? `<a class="button button-primary" href="${esc(whatsapp)}" target="_blank" rel="noopener">Enviar no WhatsApp</a>` : ""}<small>Válido por 30 dias neste celular. Um novo link encerra o anterior.</small></div>`;
+  }
+
+  async function issueDriverAccess(driverId) {
+    if (state.busy) return;
+    if (!window.confirm("Gerar um novo link do app para este entregador? O link anterior deixa de funcionar.")) return;
+    state.busy = true;
+    try {
+      const result = await api("issue_driver_access", "POST", { driver_id: driverId });
+      const link = new URL("/site/entregador/", window.location.origin);
+      link.hash = "token=" + result.token;
+      state.accessLinks = { ...(state.accessLinks || {}), [driverId]: link.toString() };
+      renderDrivers();
+      showMessage(`Link criado para ${result.driver_name}. Envie pelo WhatsApp do entregador.`);
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function revokeDriverAccess(driverId) {
+    if (state.busy) return;
+    if (!window.confirm("Encerrar o acesso deste entregador ao app? Ele vai precisar de um novo link.")) return;
+    state.busy = true;
+    try {
+      const result = await api("revoke_driver_access", "POST", { driver_id: driverId });
+      if (state.accessLinks) delete state.accessLinks[driverId];
+      renderDrivers();
+      showMessage(result.revoked_count ? "Acesso encerrado." : "Este entregador não tinha acesso ativo.");
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function planOrderLabel(orderId) {
+    const order = (state.data?.orders || []).find((item) => item.id === orderId);
+    if (!order) return "Pedido " + orderId.slice(0, 8).toUpperCase();
+    const address = order.delivery_address || {};
+    return orderNumber(order) + " · " + customerName(order) + (address.neighborhood || address.district ? " · " + (address.neighborhood || address.district) : "");
+  }
+
+  function renderRoutePlan() {
+    const host = $("delivery-route-plan");
+    const plan = state.routePlan;
+    if (!plan) { host.hidden = true; host.innerHTML = ""; return; }
+    host.hidden = false;
+    const km = (m) => m ? (m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " km" : "";
+    const routes = (plan.routes || []).map((route) => `<article class="delivery-plan-route"><header><strong>${esc(driversName(route.driver_id))}</strong><span>${route.order_ids.length} parada${route.order_ids.length === 1 ? "" : "s"}${route.distance_m ? " · " + esc(km(route.distance_m)) : ""}${route.duration_s ? " · " + Math.round(route.duration_s / 60) + " min" : ""}</span></header><ol>${route.order_ids.map((id) => `<li>${esc(planOrderLabel(id))}</li>`).join("")}</ol></article>`).join("");
+    const unlocated = (plan.unlocated || []).length
+      ? `<p class="delivery-plan-note">Sem localização (${plan.unlocated.length}): ${plan.unlocated.map((id) => esc(planOrderLabel(id))).join("; ")}. Atribua esses à mão ou salve o localizador.</p>` : "";
+    const method = plan.method === "google" ? "Sugestão do Google (trânsito e distância reais)."
+      : plan.method === "local" ? "Sugestão por proximidade, calculada no sistema" + (plan.warning === "google_unavailable" ? " (o Google não respondeu agora)." : ".") : "";
+    host.innerHTML = `<header class="delivery-plan-head"><div><strong>Sugestão de rotas para hoje</strong><small>${esc(method)}${plan.depot_configured ? "" : " Sem o endereço da loja configurado, a rota começa pela parada mais afastada."}</small></div><div class="delivery-plan-actions">${(plan.routes || []).length ? `<button type="button" class="button button-primary" data-apply-route-plan>Aplicar sugestão</button>` : ""}<button type="button" class="button button-outline" data-close-route-plan>Fechar</button></div></header>
+      ${routes || `<p class="delivery-plan-note">Nenhum pedido de hoje com localização para organizar.</p>`}${unlocated}`;
+  }
+
+  async function suggestRoutes() {
+    if (state.busy) return;
+    state.busy = true;
+    showMessage("Calculando a sugestão de rotas…");
+    try {
+      state.routePlan = await api("suggest_routes", "POST", {});
+      renderRoutePlan();
+      showMessage("");
+      $("delivery-route-plan").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function applyRoutePlan() {
+    const plan = state.routePlan;
+    if (!plan || state.busy) return;
+    if (!window.confirm("Aplicar a sugestão? Os pedidos serão atribuídos aos entregadores nessa ordem. Rotas que já saíram não mudam.")) return;
+    state.busy = true;
+    showMessage("Aplicando a sugestão…");
+    try {
+      const result = await api("apply_route_plan", "POST", { method: plan.method, routes: plan.routes });
+      state.routePlan = null;
+      renderRoutePlan();
+      state.busy = false;
+      await load();
+      showMessage(result.failures?.length
+        ? `${result.assigned} pedido(s) atribuído(s). ${result.failures.length} não puderam ser alterados; confira na lista.`
+        : `${result.assigned} pedido(s) atribuído(s) e rotas ordenadas.`, Boolean(result.failures?.length));
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function locatorReviewMarkup(orderId) {
+    const item = state.locatorReview?.[orderId];
+    if (!item) return "";
+    const text = item.reason === "far_from_address" && item.distance_m != null
+      ? `Atenção: o pin está a ${item.distance_m >= 1000 ? (item.distance_m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " km" : item.distance_m + " m"} do endereço digitado. Confira com o cliente antes de salvar.`
+      : "Não foi possível conferir o pin com o endereço digitado. Confira antes de salvar.";
+    return `<small class="delivery-locator-review">${esc(text)}</small>`;
+  }
+
+  async function autoLocate() {
+    if (state.autoLocateAt && Date.now() - state.autoLocateAt < 5 * 60 * 1000) return;
+    state.autoLocateAt = Date.now();
+    try {
+      const result = await api("auto_locate_orders", "POST", {});
+      state.locatorReview = Object.fromEntries((result.review || []).map((item) => [item.order_id, item]));
+      if ((result.confirmed || []).length) {
+        showMessage(`${result.confirmed.length} localizador${result.confirmed.length === 1 ? "" : "es"} do WhatsApp conferido${result.confirmed.length === 1 ? "" : "s"} e salvo${result.confirmed.length === 1 ? "" : "s"} nos pedidos.`);
+        state.data = await api("admin_dashboard");
+      }
+      render();
+    } catch (error) {
+      console.warn("auto_locate_orders", error?.message || error);
+    }
+  }
 
   function latestEvidenceForStop(order) {
     return order ? evidenceFor(order) : null;
@@ -261,8 +390,8 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     const unpaid = !paid && !stopIsTerminal(stop) && !canMarkDelivered
       ? `<div class="delivery-prepaid-control"><select data-prepaid-method="${esc(order.id)}" aria-label="Forma de pagamento antecipado"><option value="" selected disabled>Selecione se já foi pago</option><option value="pix">Pix pago</option><option value="credit_card">Link/cartão pago</option></select><input type="text" data-prepaid-reference maxlength="120" placeholder="Referência opcional"><button type="button" class="button button-outline" data-prepaid-order="${esc(order.id)}">Marcar como pago</button></div>`
       : "";
-    const location = evidence
-      ? `<div class="delivery-location-preview"><strong>Localizador recente ${evidence.direction === "outbound" ? "enviado pela loja" : "enviado pelo cliente"}</strong><span>${esc(formatDate(evidence.captured_at))}</span><button type="button" class="button button-outline" data-confirm-location="${esc(order.id)}" data-evidence-id="${esc(evidence.id)}">Salvar no cadastro do cliente</button></div>`
+    const location = evidence && !order.delivery_location_evidence_id
+      ? `<div class="delivery-location-preview"><strong>Localizador recente ${evidence.direction === "outbound" ? "enviado pela loja" : "enviado pelo cliente"}</strong><span>${esc(formatDate(evidence.captured_at))}</span>${locatorReviewMarkup(order.id)}<button type="button" class="button button-outline" data-confirm-location="${esc(order.id)}" data-evidence-id="${esc(evidence.id)}">Salvar no cadastro do cliente</button></div>`
       : "";
     const addressInfo = addressReferenceMarkup(addressReference);
     const addressDetails = addressInfo;
@@ -401,6 +530,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
         state.data = await api("admin_dashboard");
         render();
         showMessage("");
+        autoLocate();
         if (state.focusOrderId) {
           const focused = document.querySelector(`[data-delivery-order-card="${CSS.escape(state.focusOrderId)}"]`);
           focused?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -454,8 +584,11 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     const map = {
       admin_code_invalid: "a sessão do admin expirou; acesse novamente.",
       driver_name_required: "informe o nome do entregador.",
+      driver_phone_required: "cadastre o WhatsApp do entregador antes de gerar o link.",
       driver_phone_invalid: "confira o WhatsApp do entregador com DDD.",
       driver_not_active: "ative o entregador para atribuir entregas.",
+      no_active_drivers: "não há entregadores ativos.",
+      route_plan_empty: "a sugestão está vazia.",
       route_too_many_orders: "uma rota pode ter no máximo 30 pedidos. Monte outra rota para o restante.",
       invalid_order_id: "um pedido selecionado não é válido. Atualize a lista e tente novamente.",
       duplicate_order_in_route: "há pedido duplicado na rota. Atualize a lista e selecione novamente.",
@@ -749,6 +882,15 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
         : "Nenhuma entrega pendente para " + driversName(state.activeDriverId) + ".";
     }
     if (button.dataset.editDriver) editDriver(button.dataset.editDriver);
+    if (button.dataset.applyRoutePlan !== undefined) await applyRoutePlan();
+    if (button.dataset.closeRoutePlan !== undefined) { state.routePlan = null; renderRoutePlan(); }
+    if (button.dataset.driverAccess) await issueDriverAccess(button.dataset.driverAccess);
+    if (button.dataset.revokeDriverAccess) await revokeDriverAccess(button.dataset.revokeDriverAccess);
+    if (button.dataset.copyDriverLink) {
+      const link = state.accessLinks?.[button.dataset.copyDriverLink] || "";
+      try { await navigator.clipboard.writeText(link); showMessage("Link copiado."); }
+      catch (_) { button.closest(".delivery-driver-access-link")?.querySelector("input")?.select(); showMessage("Selecione e copie o link."); }
+    }
     if (button.dataset.viewDeliveryOrder) window.DonaOrdersAdmin?.openOrder(button.dataset.viewDeliveryOrder);
     if (button.dataset.sortStop) await reorderStops(button.dataset.runId, button.dataset.stopId, button.dataset.sortStop);
     if (button.dataset.openAddress) openAddressDialog(button.dataset.openAddress);
@@ -826,6 +968,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
   $("delivery-saved-location-use").addEventListener("click", useSavedLocation);
   $("delivery-address-photo-save").addEventListener("click", saveAddressPhoto);
   $("delivery-admin-refresh").addEventListener("click", load);
+  $("delivery-suggest-routes").addEventListener("click", suggestRoutes);
 
   function openForOrder(orderId) {
     state.focusOrderId = String(orderId || "");

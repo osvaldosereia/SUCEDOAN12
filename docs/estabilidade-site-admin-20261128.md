@@ -20,7 +20,7 @@ A base de uma cesta usa a quantidade configurada de cada variante. O banco aplic
 ## Código retirado e compatibilidade
 
 - Duas cópias byte a byte idênticas do editor do WhatsApp não tinham mais carregamento no Admin. A página mantém uma entrada.
-- A interface separada do entregador foi aposentada no commit `0795b439`. Seu JavaScript e CSS foram retirados. O endereço que redireciona para Entregas continua disponível.
+- A interface separada do entregador foi aposentada no commit `0795b439` e voltou em 01/12/2026 como app do entregador (ver [app-entregador.md](app-entregador.md)).
 - Foram retirados o módulo de leitura leve e a reconstrução automática de cestas no envio. O checkout encaminha a seleção revisada ou pede que o cliente confira a versão atual.
 - `experimento-extras.js` é usado pela vitrine principal. `extras.js` ainda atende `versao-anterior.html`. Os endereços de compatibilidade e o outro build em `/site2/` foram preservados porque podem ter acessos diretos externos.
 

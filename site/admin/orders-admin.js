@@ -106,6 +106,14 @@
     return order.delivery_paid_ahead ? "Pago antecipado · " + label : label;
   }
 
+  function orderFiscalMarkup(order) {
+    const fiscal = order.fiscal_status;
+    if (!fiscal || !fiscal.label) return "";
+    const icon = fiscal.state === "ok" ? "✓" : fiscal.state === "pending" ? "…" : "!";
+    return "<span class='order-fiscal-status is-" + esc(fiscal.state) + "'><span>NOTA FISCAL</span><strong>" + icon + " " + esc(fiscal.label) + "</strong>" +
+      (fiscal.detail ? "<small>" + esc(fiscal.detail) + "</small>" : "") + "</span>";
+  }
+
   function orderNumber(order) {
     return order.public_code || order.order_number || String(order.id || "").slice(0, 8).toUpperCase();
   }
@@ -268,6 +276,7 @@
           customerPhoneMarkup +
           deliveryDetails +
           orderWhatsAppNoticeMarkup(order) +
+          orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
         "<div class='order-card-action'>" + action + conversationAction + deleteAction + "</div>" +
