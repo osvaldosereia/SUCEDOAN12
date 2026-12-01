@@ -24,12 +24,12 @@ test("photo encoding lowers quality until the file is light", async () => {
   await assert.rejects(encodeUnderTarget(async () => null), /address_photo_compression_failed/);
 });
 
-test("waze link prefers confirmed coordinates and falls back to the address", () => {
+test("waze link só usa o localizador do cliente", () => {
   assert.equal(
     buildWazeHref({ destination_confidence: "confirmed", destination_latitude: -15.6, destination_longitude: -56.1 }),
     "https://waze.com/ul?ll=-15.6%2C-56.1&navigate=yes",
   );
-  assert.match(buildWazeHref({ address: { street: "Rua A", number: "10", city: "Cuiabá" } }), /^https:\/\/waze\.com\/ul\?q=Rua%20A%2C%2010%2C%20Cuiab%C3%A1&navigate=yes$/);
+  assert.equal(buildWazeHref({ address: { street: "Rua A", number: "10", city: "Cuiabá" } }), "");
   assert.equal(buildWazeHref({}), "");
 });
 

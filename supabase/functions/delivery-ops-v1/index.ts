@@ -610,6 +610,8 @@ async function adminDashboard() {
 }
 
 async function driverSession(driver: JsonRecord) {
+  // Pedidos com pin do cliente no WhatsApp ganham o destino antes da rota ser exibida.
+  try { await autoLocateOrders(); } catch (error) { console.error("driver_auto_locate", jsonError(error)); }
   const [runsData, driverQuery] = await Promise.all([
     deliveryRuns(),
     db.from("delivery_drivers_v1").select("id,name,phone_e164,home_region_id").eq("id", driver.id).maybeSingle(),
