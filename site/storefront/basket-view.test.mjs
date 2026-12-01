@@ -194,6 +194,8 @@ test("corredores vêm do servidor e o Leve também vira carrossel com setas", as
   assert.equal(rerenders(), 1);
   const html = view.productListMarkup(data);
   assert.match(html, /Arroz, feijão e óleo[\s\S]*Açúcar, farinhas e bolo[\s\S]*Outros produtos/);
+  assert.match(html, /Outros produtos[\s\S]*Fim da [\s\S]*id="bv-leve-heading">Leve também[\s\S]*bv-leve-title">Açúcar, farinhas e bolo/, "Leve também fica depois do fim da cesta, com o nome do corredor");
+  assert.ok(html.indexOf("bv-leve-section") > html.indexOf("bv-end"), "nenhum Leve também entre os corredores");
   assert.equal((html.match(/Leve também/g) || []).length, 1, "corredor sem produtos a mais não mostra o bloco");
   assert.equal((html.match(/data-bv-action="leve-add"/g) || []).length, 3, "todos os produtos ficam no carrossel");
   assert.match(html, /data-bv-action="leve-prev"[\s\S]*Veja mais 1 produto<[\s\S]*data-bv-action="leve-next"/, "setas dos dois lados com o aviso no meio");

@@ -344,7 +344,7 @@
       return Boolean(base && !baseOptions(base).length && !optionsOf(item).length && base.fallback && base.fallback.product_id);
     }
 
-    function leveMarkup(data, info, aisleKey) {
+    function leveMarkup(data, info, aisleKey, title) {
       const inBasket = new Set();
       data.items.forEach((item) => optionsOf(item).forEach((option) => inBasket.add(String(item.position_id) + ":" + option.product_id)));
       const list = (info.leve[aisleKey] || []).filter((product) => product && toInt(product.stock_quantity) > 0 &&
@@ -367,7 +367,7 @@
           '<span class="bv-leve-more" aria-live="polite">' + leveMoreText(rest) + "</span>" +
           '<button type="button" class="bv-leve-arrow" data-bv-action="leve-next" data-bv-aisle="' + esc(aisleKey) + '" aria-label="Ver mais produtos">→</button></div>'
         : "";
-      return '<div class="bv-leve" data-bv-leve="' + esc(aisleKey) + '"><h4 class="bv-leve-title">Leve também</h4>' +
+      return '<div class="bv-leve" data-bv-leve="' + esc(aisleKey) + '"><h4 class="bv-leve-title">' + esc(title || "Leve também") + '</h4>' +
         '<div class="bv-leve-track" data-bv-leve-track="' + esc(aisleKey) + '">' + cards + "</div>" + nav + "</div>";
     }
 
@@ -430,22 +430,27 @@
       }
       const sections = groups.map((group) => {
         const cards = group.items.map((item) => positionMarkup(data, item)).join("");
-        const leve = info && group.key ? leveMarkup(data, info, group.key) : "";
-        if (!cards && !leve) return "";
+        if (!cards) return "";
         return '<section class="bv-aisle" aria-label="' + esc(group.title) + '"><h3 class="bv-aisle-title">' + esc(group.title) + "</h3>" +
-          (cards ? '<div class="bv-cards">' + cards + "</div>" : "") + leve + "</section>";
+          '<div class="bv-cards">' + cards + "</div></section>";
       }).join("") + (optional.length
         ? '<section class="bv-aisle bv-extra" aria-label="Quer colocar mais alguma coisa?"><h3 class="bv-aisle-title">Quer colocar mais alguma coisa?</h3>' +
           '<div class="bv-cards">' +
           optional.map((item) => removedMarkup(data, item, baseOf(data, item).fallback, true)).join("") + "</div></section>"
         : "");
+      // "Leve também": todos juntos, depois dos produtos da cesta, um bloco por corredor.
+      const leveBlocks = info ? groups.filter((group) => group.key).map((group) => leveMarkup(data, info, group.key, group.title)).join("") : "";
+      const leveSection = leveBlocks
+        ? '<section class="bv-aisle bv-leve-section" aria-labelledby="bv-leve-heading"><h3 class="bv-aisle-title" id="bv-leve-heading">Leve também</h3>' +
+          '<p class="bv-leve-intro">Para levar a mais junto com a cesta.</p>' + leveBlocks + "</section>"
+        : "";
       const count = unitCount(data);
       return '<div class="bv-intro"><p class="bv-count"><strong>' + count + " " + (count === 1 ? "produto" : "produtos") + "</strong> nesta cesta</p>" +
         "</div>" +
         '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>" +
         // Fecho bem visível: daqui para baixo nada faz parte da cesta.
         '<div class="bv-end" role="note"><strong>✓ Fim da ' + esc(basketTitle(data)) + "</strong><span>" + count + " " + (count === 1 ? "produto" : "produtos") +
-        " · " + money(Number(data.totalCents || 0)) + "</span></div>";
+        " · " + money(Number(data.totalCents || 0)) + "</span></div>" + leveSection;
     }
 
     function basketTitle(data) {
