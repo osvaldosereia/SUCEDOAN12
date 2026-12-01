@@ -63,7 +63,7 @@ button, input, select, textarea { font: inherit; }
 .driver-quick-btn b { font-size: 22px; font-weight: 400; }
 .driver-quick-btn.is-primary { background: var(--brand); color: #fff; }
 
-.driver-eta { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin-bottom: 10px; }
+.driver-eta { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 10px; }
 .driver-eta select { border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; background: #fff; min-height: 48px; }
 
 .driver-button { display: block; width: 100%; min-height: 52px; border-radius: 14px; border: 0; font-weight: 700; font-size: 16px; cursor: pointer; padding: 10px 14px; }
@@ -132,3 +132,6 @@ button, input, select, textarea { font: inherit; }
 .driver-row.is-delivered { opacity: .85; }
 .driver-state { font-size: 13px; letter-spacing: .02em; }
 .driver-tag.is-warn { background: #fff0d6; color: #7a4a00; font-weight: 700; }
+.driver-eta { margin: 10px 0; }
+.driver-eta-note { margin: 0; color: var(--muted); font-size: 15px; }
+.driver-eta.is-confirm .driver-eta-note { color: var(--ink); font-size: 17px; }

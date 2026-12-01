@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
 import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
+import { routeEta, roundEtaMinutes } from "../_shared/delivery-eta-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
@@ -1512,6 +1513,53 @@ async function activeWhatsappAccount(order: JsonRecord): Promise<{ account: Json
   throw new ApiFailure("whatsapp_account_missing", 409);
 }
 
+// Qual número avisa o cliente: o que recebeu mensagem dele mais recentemente (1018 ou 0975).
+// Sem conversa, vale o número do pedido.
+async function noticeWhatsappAccount(order: JsonRecord): Promise<{ account: JsonRecord; channel: Channel; conversation_id: string | null }> {
+  try {
+    const filters: string[] = [];
+    const customerId = uuid(order.customer_id);
+    if (customerId) filters.push("customer_id.eq." + customerId);
+    const phone = clean(order.phone_e164, 32);
+    if (/^\+?\d{10,15}$/.test(phone)) filters.push("wa_contact_e164.eq." + (phone.startsWith("+") ? phone : "+" + phone));
+    if (filters.length) {
+      const recent = await db.from("conversations").select("id,whatsapp_account_id,last_inbound_at")
+        .or(filters.join(",")).not("last_inbound_at", "is", null).order("last_inbound_at", { ascending: false }).limit(5);
+      if (recent.error) throw recent.error;
+      for (const row of recent.data || []) {
+        const accountId = uuid(row.whatsapp_account_id);
+        if (!accountId) continue;
+        const account = await db.from("whatsapp_accounts").select("id,phone_e164,phone_number_id,waba_id,is_active,slug").eq("id", accountId).maybeSingle();
+        if (account.error || !account.data?.is_active) continue;
+        const channel = channelForWhatsappAccount(account.data) as Channel | null;
+        if (channel) return { account: account.data, channel, conversation_id: uuid(row.id) };
+      }
+    }
+  } catch (error) {
+    console.error("notice_account_recent", jsonError(error));
+  }
+  const fallback = await activeWhatsappAccount(order);
+  return { ...fallback, conversation_id: uuid(order.conversation_id) || null };
+}
+
+// Previsão de chegada pelo trajeto, a partir da posição do entregador até o localizador do cliente.
+async function driverEta(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const latitude = Number(input.latitude), longitude = Number(input.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new ApiFailure("invalid_position", 400);
+  const { order } = await activeDriverStop(driver, stopId);
+  const stopRow = await db.from("ops_delivery_stops").select("destination_latitude,destination_longitude,destination_confidence").eq("id", stopId).maybeSingle();
+  if (stopRow.error) throw stopRow.error;
+  const to = { latitude: Number(stopRow.data?.destination_latitude), longitude: Number(stopRow.data?.destination_longitude) };
+  if (!["confirmed", "saved"].includes(String(stopRow.data?.destination_confidence || "")) || !Number.isFinite(to.latitude) || !Number.isFinite(to.longitude)) {
+    throw new ApiFailure("destination_missing", 409);
+  }
+  const route = await routeEta({ from: { latitude, longitude }, to, orsKey: (Deno.env.get("ORS_API_KEY") || "").trim() });
+  const chosen = await noticeWhatsappAccount(order);
+  return { eta_minutes: roundEtaMinutes(route.seconds), distance_km: Math.round((route.meters / 1000) * 10) / 10, source: route.source, channel: chosen.channel };
+}
+
 async function persistNotificationMessage(order: JsonRecord, account: JsonRecord, providerMessageId: string, templateName: string, notificationId: string) {
   const conversationId = uuid(order.conversation_id);
   const acceptedAt = new Date().toISOString();
@@ -1550,8 +1598,9 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
   if (!next || next.status !== "out_for_delivery") throw new ApiFailure("stop_not_out_for_delivery", 409);
   const order = (await ordersByIds([next.order_id]))[0];
   if (!order) throw new ApiFailure("order_not_found", 404);
-  const whatsapp = await activeWhatsappAccount(order);
+  const whatsapp = await noticeWhatsappAccount(order);
   const { account, channel } = whatsapp;
+  const noticeOrder = { ...order, conversation_id: whatsapp.conversation_id || order.conversation_id };
   const setting = await db.from("order_separation_whatsapp_settings_v1")
     .select("is_enabled,active_template_name")
     .eq("notification_kind", "driver_next_stop").eq("channel", channel).maybeSingle();
@@ -1661,7 +1710,7 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
 
   let conversationLogSaved = true;
   try {
-    await persistNotificationMessage(order, account, sent.providerMessageId, templateName, notification.id);
+    await persistNotificationMessage(noticeOrder, account, sent.providerMessageId, templateName, notification.id);
   } catch (error) {
     conversationLogSaved = false;
     console.error("delivery_notice_message_persist", jsonError(error));
@@ -1689,7 +1738,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1703,6 +1752,7 @@ async function handle(req: Request) {
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
       if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
       if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_eta") return respond(req, { ok: true, ...(await driverEta(session.driver, input)) });
       if (action === "driver_set_payment") return respond(req, { ok: true, ...(await driverSetPayment(session.driver, input)) });
       if (action === "driver_remove_address_photo") return respond(req, { ok: true, ...(await driverRemoveAddressPhoto(session.driver, input)) });
       if (action === "driver_fail") return respond(req, { ok: true, ...(await driverFail(session.driver, input)) });
