@@ -24,8 +24,12 @@ test("the public checkout pages use a common version of the checkout code", () =
   assert.equal(new Set(versions).size, 1);
 });
 
-test("the driver redirect does not ship the retired driver interface", () => {
-  assert.match(read("site/entregador/index.html"), /\/site\/admin\/\?view=delivery/);
-  assert.ok(!has("site/entregador/driver.js"));
-  assert.ok(!has("site/entregador/driver.css"));
+test("the driver app page loads its own script and styles", () => {
+  const html = read("site/entregador/index.html");
+  assert.match(html, /<script type="module" src="driver\.js\?v=\d+"><\/script>/);
+  assert.match(html, /<link rel="stylesheet" href="driver\.css\?v=\d+">/);
+  assert.doesNotMatch(html, /http-equiv="refresh"/);
+  assert.ok(has("site/entregador/driver.js"));
+  assert.ok(has("site/entregador/driver.css"));
+  assert.ok(has("site/entregador/driver-photo.mjs"));
 });

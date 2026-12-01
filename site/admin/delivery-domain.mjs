@@ -182,3 +182,46 @@ export function deliveryNoticeFailureMessage(code, friendlyMessage, mapsOpened =
   return mapPrefix + "Aviso automático não enviado. " + String(friendlyMessage || code || "erro desconhecido");
 }
 
+
+export function buildWazeHref(stop) {
+  const confidence = String(stop?.destination_confidence || "");
+  if (["confirmed", "saved"].includes(confidence) && validCoordinates(stop?.destination_latitude, stop?.destination_longitude)) {
+    return "https://waze.com/ul?ll=" + encodeURIComponent(Number(stop.destination_latitude) + "," + Number(stop.destination_longitude)) + "&navigate=yes";
+  }
+  const target = addressText(stop);
+  return target ? "https://waze.com/ul?q=" + encodeURIComponent(target) + "&navigate=yes" : "";
+}
+
+function stopOrderBySequence(run) {
+  return [...(Array.isArray(run?.stops) ? run.stops : [])]
+    .sort((a, b) => Number(a.sequence || 0) - Number(b.sequence || 0));
+}
+
+// Parada em destaque no app do entregador: a escolhida por ele, se ainda estiver
+// aberta; senão, a primeira aberta pela ordem da rota.
+export function pickFocusStop(run, preferredStopId = "") {
+  if (run?.status !== "dispatched") return null;
+  const open = stopOrderBySequence(run).filter((stop) => stop.status === "out_for_delivery");
+  return open.find((stop) => String(stop.id) === String(preferredStopId)) || open[0] || null;
+}
+
+export function driverRouteSummary(runs) {
+  const summary = { total: 0, delivered: 0, failed: 0, pending: 0, toCollectCents: 0 };
+  for (const run of Array.isArray(runs) ? runs : []) {
+    for (const stop of Array.isArray(run?.stops) ? run.stops : []) {
+      if (stop.status === "cancelled") continue;
+      summary.total += 1;
+      if (stop.status === "delivered") summary.delivered += 1;
+      else if (stop.status === "failed") summary.failed += 1;
+      else {
+        summary.pending += 1;
+        const order = stop.order || {};
+        if (order.delivery_paid_ahead !== true) {
+          const cents = order.total_cents ?? (order.total != null ? Math.round(Number(order.total) * 100) : stop.total_cents);
+          summary.toCollectCents += Number.isFinite(Number(cents)) ? Number(cents) : 0;
+        }
+      }
+    }
+  }
+  return summary;
+}
