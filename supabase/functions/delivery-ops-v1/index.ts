@@ -5,6 +5,7 @@ import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-met
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
+import { addressQuery, decideLocator, haversineMeters, pickLocatorEvidence, streetMentioned } from "../_shared/delivery-locator-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = (() => {
@@ -17,6 +18,7 @@ const SERVICE_KEY = (() => {
 })();
 const META_TOKEN = (Deno.env.get("META_WHATSAPP_ACCESS_TOKEN") || "").trim();
 const META_VERSION = (Deno.env.get("META_WHATSAPP_GRAPH_VERSION") || "").trim();
+const GOOGLE_MAPS_API_KEY = (Deno.env.get("GOOGLE_MAPS_API_KEY") || "").trim();
 const ALLOWED_ORIGINS = new Set([
   "https://donaantonia.com.br",
   "https://www.donaantonia.com.br",
@@ -196,6 +198,98 @@ async function locationEvidenceForOrders(orders: JsonRecord[]) {
   const byId = new Map<string, JsonRecord>();
   for (const result of results) for (const row of result.data || []) byId.set(row.id, row);
   return [...byId.values()].sort((a, b) => Date.parse(b.captured_at || "") - Date.parse(a.captured_at || ""));
+}
+
+async function confirmLocation(input: JsonRecord, source = "delivery_admin") {
+  const orderId = uuid(input.order_id);
+  const evidenceId = uuid(input.location_evidence_id);
+  if (!orderId || !evidenceId) throw new ApiFailure("invalid_location_confirmation");
+  const result = await db.rpc("smart_delivery_confirm_order_location_v1", {
+    p_order_id: orderId,
+    p_location_evidence_id: evidenceId,
+    p_region_id: uuid(input.region_id) || null,
+    p_confirmation_source: source,
+    p_actor_user_id: null,
+  });
+  if (result.error) throw new ApiFailure(jsonError(result.error), 409);
+  return result.data || {};
+}
+
+async function geocodeAddress(query: string) {
+  if (!GOOGLE_MAPS_API_KEY || !query) return null;
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("address", query);
+  url.searchParams.set("region", "br");
+  url.searchParams.set("language", "pt-BR");
+  url.searchParams.set("components", "country:BR");
+  url.searchParams.set("key", GOOGLE_MAPS_API_KEY);
+  try {
+    const response = await fetch(url.toString(), { signal: AbortSignal.timeout(8000) });
+    const data = await response.json().catch(() => ({}));
+    if (data?.status !== "OK" || !Array.isArray(data.results) || !data.results.length) {
+      return { ok: false, status: clean(data?.status || response.status, 40) };
+    }
+    const top = data.results[0];
+    const location = top?.geometry?.location || {};
+    return {
+      ok: true,
+      latitude: Number(location.lat),
+      longitude: Number(location.lng),
+      // Endereço achado só no nível de bairro/cidade não serve para medir distância.
+      precise: ["ROOFTOP", "RANGE_INTERPOLATED"].includes(String(top?.geometry?.location_type || "")),
+    };
+  } catch (error) {
+    console.error("delivery_geocode", jsonError(error));
+    return { ok: false, status: "geocode_unavailable" };
+  }
+}
+
+// Procura o pin do WhatsApp de cada pedido em preparo ou em rota sem localização
+// confirmada, confere com o endereço digitado e salva quando bate. O resultado
+// da conferência fica no metadata do pin para não geocodificar o mesmo endereço
+// de novo a cada abertura do Admin.
+async function autoLocateOrders() {
+  const ordersQuery = await db.from("orders")
+    .select("id,order_number,status,created_at,customer_id,conversation_id,delivery_address,delivery_location_evidence_id")
+    .in("source", OP_SOURCES).in("status", ["confirmed", "processing", "ready", "out_for_delivery"])
+    .is("delivery_location_evidence_id", null)
+    .order("created_at", { ascending: false }).limit(150);
+  if (ordersQuery.error) throw ordersQuery.error;
+  const orders = ordersQuery.data || [];
+  const evidences = orders.length ? await locationEvidenceForOrders(orders) : [];
+  const confirmed: JsonRecord[] = [];
+  const review: JsonRecord[] = [];
+  let geocoded = 0;
+  for (const order of orders) {
+    const evidence: any = pickLocatorEvidence(order, evidences);
+    if (!evidence) continue;
+    const query = addressQuery(order.delivery_address);
+    const previous = asObject(asObject(evidence.metadata).locator_check);
+    let distance: number | null = null;
+    if (previous.order_id === order.id && previous.query === query && previous.distance_m != null) {
+      distance = Number(previous.distance_m);
+    } else if (GOOGLE_MAPS_API_KEY && query && geocoded < 30) {
+      geocoded += 1;
+      const point = await geocodeAddress(query);
+      if (point?.ok && point.precise) distance = haversineMeters(point, evidence);
+      const check = { order_id: order.id, query, distance_m: distance, geocode_status: point?.ok ? (point.precise ? "ok" : "imprecise") : point?.status || "failed", checked_at: new Date().toISOString() };
+      const saved = await db.from("customer_location_evidence_v1")
+        .update({ metadata: { ...asObject(evidence.metadata), locator_check: check } }).eq("id", evidence.id);
+      if (saved.error) console.error("delivery_locator_check_save", jsonError(saved.error));
+    }
+    const decision = decideLocator({ distanceM: distance, streetMatch: streetMentioned(evidence, order.delivery_address) });
+    if (decision.action === "confirm") {
+      try {
+        await confirmLocation({ order_id: order.id, location_evidence_id: evidence.id }, "auto_whatsapp_pin");
+        confirmed.push({ order_id: order.id, location_evidence_id: evidence.id, reason: decision.reason, distance_m: decision.distance_m });
+        continue;
+      } catch (error) {
+        console.error("delivery_locator_confirm", jsonError(error));
+      }
+    }
+    review.push({ order_id: order.id, location_evidence_id: evidence.id, reason: decision.reason, distance_m: decision.distance_m });
+  }
+  return { confirmed, review, geocoded, geocoding_enabled: Boolean(GOOGLE_MAPS_API_KEY) };
 }
 
 async function adminDashboard() {
@@ -1314,6 +1408,7 @@ async function handle(req: Request) {
     if (action === "admin_select_saved_location") return respond(req, { ok: true, ...(await adminSelectSavedLocation(input)) });
     if (action === "admin_upload_address_photo") return respond(req, await adminUploadAddressPhoto(input));
     if (action === "confirm_location") return respond(req, { ok: true, ...(await confirmLocation(input)) });
+    if (action === "auto_locate_orders") return respond(req, { ok: true, ...(await autoLocateOrders()) });
     if (action === "admin_cancel_stop") return respond(req, { ok: true, ...(await adminReleaseStop(input)) });
     if (action === "admin_reschedule_stop") return respond(req, { ok: true, ...(await adminRescheduleStop(input)) });
     if (action === "admin_reassign_stop") return respond(req, { ok: true, ...(await adminReassignStop(input)) });

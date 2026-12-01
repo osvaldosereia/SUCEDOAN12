@@ -192,6 +192,31 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     }
   }
 
+  function locatorReviewMarkup(orderId) {
+    const item = state.locatorReview?.[orderId];
+    if (!item) return "";
+    const text = item.reason === "far_from_address" && item.distance_m != null
+      ? `Atenção: o pin está a ${item.distance_m >= 1000 ? (item.distance_m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " km" : item.distance_m + " m"} do endereço digitado. Confira com o cliente antes de salvar.`
+      : "Não foi possível conferir o pin com o endereço digitado. Confira antes de salvar.";
+    return `<small class="delivery-locator-review">${esc(text)}</small>`;
+  }
+
+  async function autoLocate() {
+    if (state.autoLocateAt && Date.now() - state.autoLocateAt < 5 * 60 * 1000) return;
+    state.autoLocateAt = Date.now();
+    try {
+      const result = await api("auto_locate_orders", "POST", {});
+      state.locatorReview = Object.fromEntries((result.review || []).map((item) => [item.order_id, item]));
+      if ((result.confirmed || []).length) {
+        showMessage(`${result.confirmed.length} localizador${result.confirmed.length === 1 ? "" : "es"} do WhatsApp conferido${result.confirmed.length === 1 ? "" : "s"} e salvo${result.confirmed.length === 1 ? "" : "s"} nos pedidos.`);
+        state.data = await api("admin_dashboard");
+      }
+      render();
+    } catch (error) {
+      console.warn("auto_locate_orders", error?.message || error);
+    }
+  }
+
   function latestEvidenceForStop(order) {
     return order ? evidenceFor(order) : null;
   }
@@ -305,8 +330,8 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     const unpaid = !paid && !stopIsTerminal(stop) && !canMarkDelivered
       ? `<div class="delivery-prepaid-control"><select data-prepaid-method="${esc(order.id)}" aria-label="Forma de pagamento antecipado"><option value="" selected disabled>Selecione se já foi pago</option><option value="pix">Pix pago</option><option value="credit_card">Link/cartão pago</option></select><input type="text" data-prepaid-reference maxlength="120" placeholder="Referência opcional"><button type="button" class="button button-outline" data-prepaid-order="${esc(order.id)}">Marcar como pago</button></div>`
       : "";
-    const location = evidence
-      ? `<div class="delivery-location-preview"><strong>Localizador recente ${evidence.direction === "outbound" ? "enviado pela loja" : "enviado pelo cliente"}</strong><span>${esc(formatDate(evidence.captured_at))}</span><button type="button" class="button button-outline" data-confirm-location="${esc(order.id)}" data-evidence-id="${esc(evidence.id)}">Salvar no cadastro do cliente</button></div>`
+    const location = evidence && !order.delivery_location_evidence_id
+      ? `<div class="delivery-location-preview"><strong>Localizador recente ${evidence.direction === "outbound" ? "enviado pela loja" : "enviado pelo cliente"}</strong><span>${esc(formatDate(evidence.captured_at))}</span>${locatorReviewMarkup(order.id)}<button type="button" class="button button-outline" data-confirm-location="${esc(order.id)}" data-evidence-id="${esc(evidence.id)}">Salvar no cadastro do cliente</button></div>`
       : "";
     const addressInfo = addressReferenceMarkup(addressReference);
     const addressDetails = addressInfo;
@@ -445,6 +470,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
         state.data = await api("admin_dashboard");
         render();
         showMessage("");
+        autoLocate();
         if (state.focusOrderId) {
           const focused = document.querySelector(`[data-delivery-order-card="${CSS.escape(state.focusOrderId)}"]`);
           focused?.scrollIntoView({ behavior: "smooth", block: "center" });
