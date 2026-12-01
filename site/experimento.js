@@ -88,6 +88,8 @@
   function setMobilePage(page) {
     if (document.body) document.body.dataset.mobilePage = page;
     if (page !== "builder") setBuilderFilter("");
+    const api = window.DonaStorefrontPublicNavigation;
+    if (api && typeof api.syncBuilderNav === "function") api.syncBuilderNav();
   }
 
   // No celular, cada botão de categoria do Monte sua Cesta mostra só a sua lista,
@@ -104,7 +106,7 @@
     }
     const safeKey = String(key || "").replace(/["\\]/g, "");
     style.textContent = kind === "category" && safeKey
-      ? '@media (max-width:820px){body[data-mobile-page="builder"] #home-extra-categories-panel [data-home-extra-section]:not([data-home-extra-section="' + safeKey + '"]){display:none!important}}'
+      ? 'body[data-mobile-page="builder"] #home-extra-categories-panel [data-home-extra-section]:not([data-home-extra-section="' + safeKey + '"]){display:none!important}'
       : "";
   }
 

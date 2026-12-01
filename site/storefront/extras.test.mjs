@@ -71,3 +71,21 @@ test(module + " binds extra-product controls once", async () => {
   assert.equal(data.extraSelections.get("product-1").quantity, 1);
 });
 }
+
+test("refineSubcategory divide grupos genéricos e une nomes parecidos", async () => {
+  const source = await readFile(new URL("./experimento-extras.js", import.meta.url), "utf8");
+  const window = {};
+  runInNewContext(source, { window, document: { activeElement: null }, Map, Set, Number, String, Math, Array });
+  const refine = (subcategory, name) => window.DonaStorefrontExtras.refineSubcategory({ subcategory, name });
+  assert.equal(refine("Alimentos", "Arroz 5 kg - Caibi Tipo 1"), "Arroz e feijão");
+  assert.equal(refine("Alimentos", "Macarrão Penne Integral Galo 500 g"), "Massas");
+  assert.equal(refine("Alimentos", "Orégano Diodoro 5 g"), "Temperos");
+  assert.equal(refine("Lavanderia", "Sabão em Pó Roxo Minuano 800 g"), "Sabão em pó");
+  assert.equal(refine("Lavanderia", "Sabão em Barra Estrela 80g - Coco"), "Sabão em barra");
+  assert.equal(refine("Lavanderia", "Amaciante 2 Litros Assim - Azul"), "Amaciantes");
+  assert.equal(refine("Lavanderia", "Lava-Roupas Líquido 3 Litros Omo - Puro Cuidado"), "Lava-roupas líquido");
+  assert.equal(refine("Limpeza da Casa", "Desinfetante Pinho Sol 1 Litro - Original"), "Desinfetantes");
+  assert.equal(refine("Limpeza da Casa", "Limpador Multiuso Eucalipto Coala 120 ml"), "Limpadores e multiuso");
+  assert.equal(refine("Molhos de Tomate", "Molho de Tomate 300 g"), "Molhos");
+  assert.equal(refine("Shampoo", "Shampoo Seda"), "Shampoo");
+});
