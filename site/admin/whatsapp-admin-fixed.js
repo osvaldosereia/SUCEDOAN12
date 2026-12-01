@@ -986,7 +986,8 @@
         meta_template_buttons_invalid: "Revise os botões. Links dinâmicos devem usar o endereço oficial de pedido ou ofertas com a variável {{1}} no final.",
         meta_template_body_required: "Informe o texto principal do modelo.",
       };
-      throw new Error(messages[data.error] || data.message || data.error || "Não foi possível carregar os modelos.");
+      const providerNote = data.provider_message ? " Motivo da Meta: " + data.provider_message + (data.provider_code ? " (código " + data.provider_code + ")" : "") : "";
+      throw new Error((messages[data.error] || data.message || data.error || "Não foi possível carregar os modelos.") + providerNote);
     }
     return data;
   }
