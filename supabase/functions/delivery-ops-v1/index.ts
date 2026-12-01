@@ -5,6 +5,7 @@ import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-met
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
+import { buildOptimizeToursRequest, parseDepot, parseOptimizeToursResponse, planLocal } from "../_shared/delivery-route-plan-v1.mjs";
 import { addressQuery, decideLocator, haversineMeters, pickLocatorEvidence, streetMentioned } from "../_shared/delivery-locator-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -18,6 +19,8 @@ const SERVICE_KEY = (() => {
 })();
 const META_TOKEN = (Deno.env.get("META_WHATSAPP_ACCESS_TOKEN") || "").trim();
 const META_VERSION = (Deno.env.get("META_WHATSAPP_GRAPH_VERSION") || "").trim();
+const ROUTE_OPTIMIZATION_SA = (Deno.env.get("GOOGLE_ROUTE_OPTIMIZATION_SA") || "").trim();
+const DELIVERY_DEPOT = parseDepot(Deno.env.get("DELIVERY_DEPOT"));
 const GOOGLE_MAPS_API_KEY = (Deno.env.get("GOOGLE_MAPS_API_KEY") || "").trim();
 const ALLOWED_ORIGINS = new Set([
   "https://donaantonia.com.br",
@@ -198,6 +201,183 @@ async function locationEvidenceForOrders(orders: JsonRecord[]) {
   const byId = new Map<string, JsonRecord>();
   for (const result of results) for (const row of result.data || []) byId.set(row.id, row);
   return [...byId.values()].sort((a, b) => Date.parse(b.captured_at || "") - Date.parse(a.captured_at || ""));
+}
+
+function pemToBytes(pem: string) {
+  const body = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  return Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+}
+
+const base64Url = (bytes: Uint8Array | string) => {
+  const raw = typeof bytes === "string" ? bytes : String.fromCharCode(...bytes);
+  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+};
+
+let googleTokenCache: { token: string; expiresAt: number } | null = null;
+
+async function googleAccessToken(account: JsonRecord) {
+  if (googleTokenCache && googleTokenCache.expiresAt > Date.now() + 60000) return googleTokenCache.token;
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = base64Url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const key = await crypto.subtle.importKey("pkcs8", pemToBytes(String(account.private_key || "")),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(header + "." + claims)));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: header + "." + claims + "." + base64Url(signature) }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) throw new Error("google_auth_failed");
+  googleTokenCache = { token: data.access_token, expiresAt: Date.now() + Number(data.expires_in || 3000) * 1000 };
+  return googleTokenCache.token;
+}
+
+async function optimizeWithGoogle(stops: JsonRecord[], driverIds: string[], serviceDate: string) {
+  const account = JSON.parse(ROUTE_OPTIMIZATION_SA);
+  if (!account.project_id || !account.client_email || !account.private_key) throw new Error("google_service_account_invalid");
+  const token = await googleAccessToken(account);
+  const response = await fetch(`https://routeoptimization.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}:optimizeTours`, {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(buildOptimizeToursRequest({ stops, driverIds, depot: DELIVERY_DEPOT, serviceDate })),
+    signal: AbortSignal.timeout(45000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("google_optimize_failed_" + response.status);
+  return parseOptimizeToursResponse(data, stops, driverIds);
+}
+
+// Pedidos prontos para hoje que ainda podem mudar de entregador ou de ordem.
+async function routePlanCandidates(serviceDate: string) {
+  const ordersQuery = await db.from("orders")
+    .select("id,order_number,status,created_at,checkout_snapshot,customer_snapshot,delivery_address,delivery_customer_address_id,delivery_location_evidence_id")
+    .in("source", OP_SOURCES).eq("status", "ready").limit(300);
+  if (ordersQuery.error) throw ordersQuery.error;
+  const orders = (ordersQuery.data || []).filter((order: any) => isScheduledForDate(order, serviceDate));
+  const ids = orders.map((order: any) => order.id);
+  if (!ids.length) return { located: [], unlocated: [] };
+  const stopsQuery = await db.from("ops_delivery_stops").select("order_id,status,run_id,loaded_at")
+    .in("order_id", ids).in("status", ["planned", "out_for_delivery"]);
+  if (stopsQuery.error) throw stopsQuery.error;
+  const runIds = [...new Set((stopsQuery.data || []).map((stop: any) => stop.run_id))];
+  const runsQuery = runIds.length
+    ? await db.from("ops_delivery_runs").select("id,status,loading_started_at,loaded_at").in("id", runIds)
+    : { data: [], error: null } as any;
+  if (runsQuery.error) throw runsQuery.error;
+  const lockedRuns = new Set((runsQuery.data || []).filter((run: any) => run.status !== "planned" || run.loading_started_at || run.loaded_at).map((run: any) => run.id));
+  const locked = new Set((stopsQuery.data || []).filter((stop: any) => stop.status !== "planned" || stop.loaded_at || lockedRuns.has(stop.run_id)).map((stop: any) => stop.order_id));
+  const free = orders.filter((order: any) => !locked.has(order.id));
+  const evidenceIds = free.map((order: any) => uuid(order.delivery_location_evidence_id)).filter(Boolean);
+  const addressIds = free.map((order: any) => uuid(order.delivery_customer_address_id)).filter(Boolean);
+  const [evidenceQuery, addressQuery] = await Promise.all([
+    evidenceIds.length ? db.from("customer_location_evidence_v1").select("id,latitude,longitude").in("id", evidenceIds) : Promise.resolve({ data: [], error: null } as any),
+    addressIds.length ? db.from("customer_addresses").select("id,latitude,longitude").in("id", addressIds) : Promise.resolve({ data: [], error: null } as any),
+  ]);
+  if (evidenceQuery.error) throw evidenceQuery.error;
+  if (addressQuery.error) throw addressQuery.error;
+  const evidenceById = new Map((evidenceQuery.data || []).map((row: any) => [row.id, row]));
+  const addressById = new Map((addressQuery.data || []).map((row: any) => [row.id, row]));
+  const located: JsonRecord[] = [];
+  const unlocated: JsonRecord[] = [];
+  for (const order of free) {
+    const point: any = evidenceById.get(order.delivery_location_evidence_id) || addressById.get(order.delivery_customer_address_id);
+    const lat = Number(point?.latitude);
+    const lng = Number(point?.longitude);
+    if (point && Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)) located.push({ order_id: order.id, latitude: lat, longitude: lng });
+    else unlocated.push({ order_id: order.id });
+  }
+  return { located, unlocated };
+}
+
+async function suggestRoutes(input: JsonRecord) {
+  const serviceDate = serviceDateInCuiaba();
+  if (!serviceDate) throw new ApiFailure("service_date_unavailable", 503);
+  const driversQuery = await db.from("delivery_drivers_v1").select("id,name").eq("is_active", true).order("name");
+  if (driversQuery.error) throw driversQuery.error;
+  const wanted = new Set((Array.isArray(input.driver_ids) ? input.driver_ids : []).map(uuid).filter(Boolean));
+  const driverIds = (driversQuery.data || []).map((driver: any) => driver.id).filter((id: string) => !wanted.size || wanted.has(id));
+  if (!driverIds.length) throw new ApiFailure("no_active_drivers", 409);
+  const { located, unlocated } = await routePlanCandidates(serviceDate);
+  if (!located.length) return { service_date: serviceDate, method: "none", routes: [], unlocated: unlocated.map((row) => row.order_id), skipped: [] };
+  let method = "local";
+  let warning = "";
+  let plan: { routes: JsonRecord[]; skipped: string[] } | null = null;
+  if (ROUTE_OPTIMIZATION_SA) {
+    try {
+      plan = await optimizeWithGoogle(located, driverIds, serviceDate);
+      method = "google";
+    } catch (error) {
+      console.error("delivery_route_optimization", jsonError(error));
+      warning = "google_unavailable";
+    }
+  }
+  if (!plan) plan = { routes: planLocal({ stops: located, driverIds, depot: DELIVERY_DEPOT }), skipped: [] };
+  return {
+    service_date: serviceDate,
+    method,
+    warning,
+    depot_configured: Boolean(DELIVERY_DEPOT),
+    routes: plan.routes,
+    skipped: plan.skipped,
+    unlocated: unlocated.map((row) => row.order_id),
+  };
+}
+
+async function applyRoutePlan(input: JsonRecord) {
+  const serviceDate = serviceDateInCuiaba();
+  if (!serviceDate) throw new ApiFailure("service_date_unavailable", 503);
+  const routes = (Array.isArray(input.routes) ? input.routes : []).slice(0, 20).map((route: any) => ({
+    driver_id: uuid(route?.driver_id),
+    order_ids: (Array.isArray(route?.order_ids) ? route.order_ids : []).map(uuid).filter(Boolean).slice(0, 30),
+  })).filter((route: any) => route.driver_id && route.order_ids.length);
+  if (!routes.length) throw new ApiFailure("route_plan_empty", 400);
+  const method = clean(input.method, 20) === "google" ? "google_route_optimization" : "local_sweep";
+  const failures: JsonRecord[] = [];
+  let assigned = 0;
+  for (const route of routes) {
+    for (const orderId of route.order_ids) {
+      try {
+        await assignOrder({ order_id: orderId, driver_id: route.driver_id, operator: "Sugestão de rota" });
+        assigned += 1;
+      } catch (error) {
+        failures.push({ order_id: orderId, driver_id: route.driver_id, error: error instanceof ApiFailure ? error.message : "assign_failed" });
+      }
+    }
+    const runQuery = await db.from("ops_delivery_runs").select("id")
+      .eq("driver_id", route.driver_id).eq("service_date", serviceDate).eq("status", "planned").limit(1).maybeSingle();
+    if (runQuery.error || !runQuery.data) continue;
+    const stopsQuery = await db.from("ops_delivery_stops").select("id,order_id,sequence")
+      .eq("run_id", runQuery.data.id).eq("status", "planned").order("sequence", { ascending: true });
+    if (stopsQuery.error) continue;
+    const position = new Map(route.order_ids.map((id: string, index: number) => [id, index]));
+    const ordered = [...(stopsQuery.data || [])].sort((a: any, b: any) =>
+      (position.has(a.order_id) ? Number(position.get(a.order_id)) : 1000 + Number(a.sequence)) -
+      (position.has(b.order_id) ? Number(position.get(b.order_id)) : 1000 + Number(b.sequence)));
+    const reorder = await db.rpc("smart_delivery_reorder_stops_v1", {
+      p_run_id: runQuery.data.id,
+      p_stop_ids: ordered.map((stop: any) => stop.id),
+      p_actor_label: "Sugestão de rota",
+    });
+    if (reorder.error) {
+      failures.push({ driver_id: route.driver_id, error: jsonError(reorder.error) });
+      continue;
+    }
+    await db.from("ops_delivery_runs").update({
+      optimizer_provider: method,
+      optimizer_payload: { applied_at: new Date().toISOString(), order_ids: route.order_ids },
+      updated_at: new Date().toISOString(),
+    }).eq("id", runQuery.data.id);
+  }
+  return { assigned, failures };
 }
 
 async function confirmLocation(input: JsonRecord, source = "delivery_admin") {
@@ -1400,6 +1580,8 @@ async function handle(req: Request) {
     if (action === "driver_save") return respond(req, { ok: true, ...(await saveDriver(input)) });
     if (action === "region_save") return respond(req, { ok: true, ...(await saveRegion(input)) });
     if (action === "vehicle_save") return respond(req, { ok: true, ...(await saveVehicle(input)) });
+    if (action === "suggest_routes") return respond(req, { ok: true, ...(await suggestRoutes(input)) });
+    if (action === "apply_route_plan") return respond(req, { ok: true, ...(await applyRoutePlan(input)) });
     if (action === "assign_order") return respond(req, { ok: true, ...(await assignOrder(input)) });
     if (action === "admin_reorder_stops") return respond(req, { ok: true, ...(await adminReorderStops(input)) });
     if (action === "admin_fail_stop") return respond(req, { ok: true, ...(await adminFailStop(input)) });
