@@ -1420,8 +1420,8 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
       delete metadata.base_quantity;
       delete metadata.quantities;
       delete metadata.basket_quantities;
-      // Papel do produto no site: "troca" (padrão), "leve" (Leve também) ou "oculto".
-      if (metadata.site_role !== "troca" && metadata.site_role !== "leve" && metadata.site_role !== "oculto") delete metadata.site_role;
+      // Papel do produto no site: "troca" (padrão), "leve" (Leve também), "ambos" (troca e Leve também) ou "oculto".
+      if (!["troca", "leve", "ambos", "oculto"].includes(String(metadata.site_role))) delete metadata.site_role;
       optionInputs.push({ product_id: productId, metadata });
     }
     if (!optionInputs.length) return { status: 400, error: "basket_grid_session_products_required", message: "Cada sessão precisa ter ao menos um produto cadastrado." };

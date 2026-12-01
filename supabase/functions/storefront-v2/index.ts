@@ -380,7 +380,8 @@ async function moldPositionOptionsBatch(basketId:string,compositionNumber:number
 }
 // Corredores da página da cesta: agrupam as posições e trazem os produtos "Leve também".
 // O papel de cada produto vem da grade do Admin (site_basket_product_type_options.metadata.site_role):
-// "troca" (outra marca do mesmo produto), "leve" (produto a mais) ou "oculto" (não aparece).
+// "troca" (outra marca do mesmo produto), "leve" (produto a mais), "ambos" (aparece na troca e no "Leve também")
+// ou "oculto" (não aparece).
 async function basketAisles(basketId:string,compositionNumber:number){
   const id=uid(basketId);
   if(!id||!Number.isInteger(compositionNumber)||compositionNumber<1||compositionNumber>6)return {error:"invalid_basket",status:400};
@@ -411,7 +412,7 @@ async function basketAisles(basketId:string,compositionNumber:number){
   const roleByKey=new Map<string,string>();
   for(const row of rolesQ.data||[]){
     const role=String(row?.metadata?.site_role||"");
-    if(role==="leve"||role==="oculto")roleByKey.set(String(row.product_type_id)+":"+String(row.product_id),role);
+    if(role==="leve"||role==="oculto"||role==="ambos")roleByKey.set(String(row.product_type_id)+":"+String(row.product_id),role);
   }
   const orderByPosition=new Map(positions.map((row:any,index:number)=>[String(row.id),index]));
   const positionRoles:Record<string,Record<string,string>>={};
@@ -421,8 +422,9 @@ async function basketAisles(basketId:string,compositionNumber:number){
     if(!typeId)continue;
     const role=roleByKey.get(typeId+":"+String(option.product_id));
     if(!role)continue;
-    (positionRoles[positionId]||(positionRoles[positionId]={}))[String(option.product_id)]=role;
-    if(role==="leve")leveRows.push({positionId,typeId,productId:String(option.product_id),sort:Number(option.sort_order||0)});
+    // "ambos" continua sendo uma troca de marca (não entra em position_roles) e também vai para o "Leve também".
+    if(role!=="ambos")(positionRoles[positionId]||(positionRoles[positionId]={}))[String(option.product_id)]=role;
+    if(role==="leve"||role==="ambos")leveRows.push({positionId,typeId,productId:String(option.product_id),sort:Number(option.sort_order||0)});
   }
   const leveIds=leveRows.map((row:any)=>row.productId);
   const [products,stock]=await Promise.all([moldProductsMap(leveIds),moldAvailableStockMap(leveIds)]);
