@@ -247,7 +247,7 @@
     if (name === "receipts") window.DonaReceiptsAdmin?.open();
     if (name === "quotes") {
       const frame = $("quotes-frame");
-      if (frame && !frame.getAttribute("src")) frame.setAttribute("src", frame.dataset.src || "orcamento/app.html?embedded=1");
+      if (frame && !frame.getAttribute("src")) frame.setAttribute("src", frame.dataset.src || "orcamento/app.html?embedded=1&v=2");
     }
     if (name === "delivery") window.DonaDeliveryAdmin?.load();
     if (name === "quick-balance") window.DonaQuickBalanceAdmin?.open();
