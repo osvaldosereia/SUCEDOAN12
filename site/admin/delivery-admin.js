@@ -192,6 +192,66 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     }
   }
 
+  function planOrderLabel(orderId) {
+    const order = (state.data?.orders || []).find((item) => item.id === orderId);
+    if (!order) return "Pedido " + orderId.slice(0, 8).toUpperCase();
+    const address = order.delivery_address || {};
+    return orderNumber(order) + " · " + customerName(order) + (address.neighborhood || address.district ? " · " + (address.neighborhood || address.district) : "");
+  }
+
+  function renderRoutePlan() {
+    const host = $("delivery-route-plan");
+    const plan = state.routePlan;
+    if (!plan) { host.hidden = true; host.innerHTML = ""; return; }
+    host.hidden = false;
+    const km = (m) => m ? (m / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " km" : "";
+    const routes = (plan.routes || []).map((route) => `<article class="delivery-plan-route"><header><strong>${esc(driversName(route.driver_id))}</strong><span>${route.order_ids.length} parada${route.order_ids.length === 1 ? "" : "s"}${route.distance_m ? " · " + esc(km(route.distance_m)) : ""}${route.duration_s ? " · " + Math.round(route.duration_s / 60) + " min" : ""}</span></header><ol>${route.order_ids.map((id) => `<li>${esc(planOrderLabel(id))}</li>`).join("")}</ol></article>`).join("");
+    const unlocated = (plan.unlocated || []).length
+      ? `<p class="delivery-plan-note">Sem localização (${plan.unlocated.length}): ${plan.unlocated.map((id) => esc(planOrderLabel(id))).join("; ")}. Atribua esses à mão ou salve o localizador.</p>` : "";
+    const method = plan.method === "google" ? "Sugestão do Google (trânsito e distância reais)."
+      : plan.method === "local" ? "Sugestão por proximidade, calculada no sistema" + (plan.warning === "google_unavailable" ? " (o Google não respondeu agora)." : ".") : "";
+    host.innerHTML = `<header class="delivery-plan-head"><div><strong>Sugestão de rotas para hoje</strong><small>${esc(method)}${plan.depot_configured ? "" : " Sem o endereço da loja configurado, a rota começa pela parada mais afastada."}</small></div><div class="delivery-plan-actions">${(plan.routes || []).length ? `<button type="button" class="button button-primary" data-apply-route-plan>Aplicar sugestão</button>` : ""}<button type="button" class="button button-outline" data-close-route-plan>Fechar</button></div></header>
+      ${routes || `<p class="delivery-plan-note">Nenhum pedido de hoje com localização para organizar.</p>`}${unlocated}`;
+  }
+
+  async function suggestRoutes() {
+    if (state.busy) return;
+    state.busy = true;
+    showMessage("Calculando a sugestão de rotas…");
+    try {
+      state.routePlan = await api("suggest_routes", "POST", {});
+      renderRoutePlan();
+      showMessage("");
+      $("delivery-route-plan").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function applyRoutePlan() {
+    const plan = state.routePlan;
+    if (!plan || state.busy) return;
+    if (!window.confirm("Aplicar a sugestão? Os pedidos serão atribuídos aos entregadores nessa ordem. Rotas que já saíram não mudam.")) return;
+    state.busy = true;
+    showMessage("Aplicando a sugestão…");
+    try {
+      const result = await api("apply_route_plan", "POST", { method: plan.method, routes: plan.routes });
+      state.routePlan = null;
+      renderRoutePlan();
+      state.busy = false;
+      await load();
+      showMessage(result.failures?.length
+        ? `${result.assigned} pedido(s) atribuído(s). ${result.failures.length} não puderam ser alterados; confira na lista.`
+        : `${result.assigned} pedido(s) atribuído(s) e rotas ordenadas.`, Boolean(result.failures?.length));
+    } catch (error) {
+      showMessage(friendlyError(error.message), true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
   function latestEvidenceForStop(order) {
     return order ? evidenceFor(order) : null;
   }
@@ -501,6 +561,8 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
       driver_phone_required: "cadastre o WhatsApp do entregador antes de gerar o link.",
       driver_phone_invalid: "confira o WhatsApp do entregador com DDD.",
       driver_not_active: "ative o entregador para atribuir entregas.",
+      no_active_drivers: "não há entregadores ativos.",
+      route_plan_empty: "a sugestão está vazia.",
       route_too_many_orders: "uma rota pode ter no máximo 30 pedidos. Monte outra rota para o restante.",
       invalid_order_id: "um pedido selecionado não é válido. Atualize a lista e tente novamente.",
       duplicate_order_in_route: "há pedido duplicado na rota. Atualize a lista e selecione novamente.",
@@ -794,6 +856,8 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
         : "Nenhuma entrega pendente para " + driversName(state.activeDriverId) + ".";
     }
     if (button.dataset.editDriver) editDriver(button.dataset.editDriver);
+    if (button.dataset.applyRoutePlan !== undefined) await applyRoutePlan();
+    if (button.dataset.closeRoutePlan !== undefined) { state.routePlan = null; renderRoutePlan(); }
     if (button.dataset.driverAccess) await issueDriverAccess(button.dataset.driverAccess);
     if (button.dataset.revokeDriverAccess) await revokeDriverAccess(button.dataset.revokeDriverAccess);
     if (button.dataset.copyDriverLink) {
@@ -878,6 +942,7 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
   $("delivery-saved-location-use").addEventListener("click", useSavedLocation);
   $("delivery-address-photo-save").addEventListener("click", saveAddressPhoto);
   $("delivery-admin-refresh").addEventListener("click", load);
+  $("delivery-suggest-routes").addEventListener("click", suggestRoutes);
 
   function openForOrder(orderId) {
     state.focusOrderId = String(orderId || "");
