@@ -992,6 +992,8 @@ async function vitrineGetCustomer(sb:any,id:string){
 }
 
 const BLING_API_BASE="https://api.bling.com.br/Api/v3";
+// Cliente sem CPF/CNPJ: o pedido vai ao Bling no contato genérico "Consumidor Final" (o nome e o telefone seguem na etiqueta e nas observações).
+const BLING_CONSUMIDOR_FINAL_CONTACT_ID=Number(Deno.env.get("BLING_CONSUMIDOR_FINAL_CONTACT_ID")||"16227964610")||0;
 const BLING_OAUTH_URLS=["https://api.bling.com.br/oauth/token","https://api.bling.com.br/Api/v3/oauth/token"];
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 
@@ -8918,6 +8920,7 @@ async function blingHubPreviewOrderSync(sb:any,payloadRaw:any){
 
   const customerId=uuid(payload?.customer?.source_customer_id);
   let contactId:number|null=null;
+  let genericContact=false;
   if(!customerId){
     blockers.push("customer_not_linked");
   }else{
@@ -8926,7 +8929,10 @@ async function blingHubPreviewOrderSync(sb:any,payloadRaw:any){
     contactId=Number(cq.data?.bling_contact_id||0)||null;
     if(!cq.data)blockers.push("customer_not_found");
     else if(cq.data.is_active===false)blockers.push("customer_inactive");
-    else if(!contactId&&!blingHubValidCpfCnpj(cq.data.cpf_cnpj))blockers.push("customer_document_required");
+    else if(!contactId&&!blingHubValidCpfCnpj(cq.data.cpf_cnpj)){
+      if(BLING_CONSUMIDOR_FINAL_CONTACT_ID>0){contactId=BLING_CONSUMIDOR_FINAL_CONTACT_ID;genericContact=true}
+      else blockers.push("customer_document_required");
+    }
     else if(!contactId)blockers.push("customer_missing_bling_contact_id");
   }
 
@@ -9042,6 +9048,7 @@ async function blingHubPreviewOrderSync(sb:any,payloadRaw:any){
 
   const orderPayload={
     contato:contactId?{id:contactId}:null,
+    ...(genericContact?{observacoes:clean("Cliente sem CPF/CNPJ (Consumidor Final): "+(clean(payload?.customer?.name,120)||"sem nome")+(clean(payload?.customer?.phone,40)?" · Tel "+clean(payload?.customer?.phone,40):""),400)}:{}),
     data:dateCuiaba,
     numeroLoja:externalKey,
     totalProdutos:Math.round(lineSum)/100,
