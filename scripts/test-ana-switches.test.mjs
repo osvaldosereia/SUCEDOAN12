@@ -25,3 +25,10 @@ test('worker, lembrete e Admin usam a chave do Admin', () => {
   assert.match(admin, /whatsapp_ana_switch_set/);
   assert.match(readFileSync('site/admin/index.html', 'utf8'), /ana-switches-admin\.js/);
 });
+
+test("Admin: cartão Voz da Ana com exemplo e troca de voz; o worker usa a voz escolhida", () => {
+  const admin = readFileSync("supabase/functions/site-admin-v1/index.ts", "utf8");
+  for (const action of ["whatsapp_ana_voice", "whatsapp_ana_voice_sample", "whatsapp_ana_voice_set"]) assert.match(admin, new RegExp(`action === "${action}"`));
+  assert.match(readFileSync("site/admin/index.html", "utf8"), /ana-voice-admin\.js/);
+  assert.match(readFileSync("supabase/functions/whatsapp-ana-worker-v1/index.ts", "utf8"), /whatsapp_ana_settings_v1'\)\.select\('value'\)\.eq\('key','ANA_VOICE_NAME'\)/);
+});
