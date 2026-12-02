@@ -1259,6 +1259,13 @@ function validBrazilDocument(value:any){
   }
   return false;
 }
+// O cadastro pode guardar o telefone sem o nono dígito (+55 65 9280-7116). Os RPCs comparam o telefone inteiro,
+// então usamos o número como está salvo no cadastro, não o que o cliente digitou com 9 dígitos.
+async function storedPhoneFor(customerId:string,fallback:string){
+  const r=await db.from("customers").select("primary_whatsapp_e164").eq("id",customerId).maybeSingle();
+  const stored=String(r.data?.primary_whatsapp_e164||"");
+  return !r.error&&/^\+55[1-9][0-9]{9,10}$/.test(stored)?stored:fallback;
+}
 async function verifyCheckoutCustomerDocument(req:Request,input:any){
   const ph=phone(input?.phone);
   if(!ph)return {error:"invalid_phone",status:400};
@@ -1282,7 +1289,7 @@ async function verifyCheckoutCustomerDocument(req:Request,input:any){
     const fullDocument=String(input?.document||"").replace(/\D/g,"");
     if(!validBrazilDocument(fullDocument))return {error:"document_missing",status:400};
     const bound=await db.rpc("ops3_storefront_customer_document_bind_v1",{
-      p_customer_id:customer.id,p_phone:ph,p_document:fullDocument
+      p_customer_id:customer.id,p_phone:await storedPhoneFor(customer.id,ph),p_document:fullDocument
     });
     if(bound.error)return {error:"document_confirmation_unavailable",status:503};
     if(bound.data?.ok!==true){
@@ -1291,7 +1298,7 @@ async function verifyCheckoutCustomerDocument(req:Request,input:any){
     }
     last4=fullDocument.slice(-4);
   }
-  return {ok:true,phone:ph,document_last4:last4,customer:await loadCustomerForCheckout(customer.id)};
+  return {ok:true,phone:await storedPhoneFor(customer.id,ph),document_last4:last4,customer:await loadCustomerForCheckout(customer.id)};
 }
 async function customerAddressLookup(req:Request,input:any){
   const verified=await verifyCheckoutCustomerDocument(req,input);
@@ -1314,7 +1321,7 @@ async function resolveCheckoutCustomerByPhone(req:Request,input:any){
   const found=await lookupCustomer(ph);
   if(found?.ambiguous)return {error:"ambiguous_phone",status:409};
   if(!found?.found||!found?.customer?.id)return {error:"customer_not_found",status:404};
-  return {ok:true,phone:ph,customer:await loadCustomerForCheckout(found.customer.id)};
+  return {ok:true,phone:await storedPhoneFor(found.customer.id,ph),customer:await loadCustomerForCheckout(found.customer.id)};
 }
 async function customerAddressAdd(req:Request,input:any){
   const hasDocument=String(input?.document_last4||"").replace(/\D/g,"").length>0||String(input?.document||"").replace(/\D/g,"").length>0;

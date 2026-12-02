@@ -26,3 +26,10 @@ test("cadastro antigo sem CPF: o servidor avisa e o checkout pede o documento an
   assert.match(checkout, /Precisamos do seu CPF ou CNPJ para emitir a nota fiscal\./);
   assert.match(checkout, /documentMissingMode \? !\[11, 14\]/);
 });
+
+test("telefone salvo sem o nono dígito: documento e endereço usam o número do cadastro", () => {
+  assert.match(server, /async function storedPhoneFor\(/);
+  assert.match(server, /p_phone:await storedPhoneFor\(customer\.id,ph\),p_document:fullDocument/);
+  assert.match(server, /return \{ok:true,phone:await storedPhoneFor\(customer\.id,ph\),document_last4:last4/);
+  assert.match(server, /return \{ok:true,phone:await storedPhoneFor\(found\.customer\.id,ph\),customer:/);
+});
