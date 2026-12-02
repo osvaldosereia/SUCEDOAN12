@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
 import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
+import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import { routeEta, roundEtaMinutes } from "../_shared/delivery-eta-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
@@ -649,7 +650,7 @@ async function enrichAddressContext(stops: JsonRecord[]) {
   const addressIds = [...new Set(stops.map((stop) => uuid(stop.customer_address_id || stop.order?.delivery_customer_address_id)).filter(Boolean))];
   if (!addressIds.length) return stops;
   const currentEvidenceIds = [...new Set(stops.map((stop) => uuid(stop.location_evidence_id)).filter(Boolean))];
-  const [photosQuery, alternativesQuery, currentQuery, addressesQuery] = await Promise.all([
+  const [photosQuery, alternativesQuery, currentQuery, addressesQuery, notesQuery] = await Promise.all([
     db.from("customer_address_reference_photos_v1")
       .select("customer_address_id,storage_path,captured_at")
       .in("customer_address_id", addressIds)
@@ -665,8 +666,28 @@ async function enrichAddressContext(stops: JsonRecord[]) {
         .in("id", currentEvidenceIds)
       : Promise.resolve({ data: [], error: null } as any),
     db.from("customer_addresses").select("id,latitude,longitude").in("id", addressIds).eq("is_active", true),
+    db.from("customer_address_notes_v1")
+      .select("id,customer_address_id,kind,text_body,storage_path,duration_seconds,created_at")
+      .in("customer_address_id", addressIds).order("created_at", { ascending: false }).limit(500),
   ]);
   for (const result of [photosQuery, alternativesQuery, currentQuery, addressesQuery]) if (result.error) throw result.error;
+  // Dicas do endereço: só as mais recentes; áudio com link temporário. Falha aqui não derruba a rota.
+  const notesByAddress = new Map<string, JsonRecord[]>();
+  if (!notesQuery.error) {
+    const kept = (notesQuery.data || []).filter((row: any) => !notesToPrune((notesQuery.data || []).filter((other: any) => other.customer_address_id === row.customer_address_id)).some((x: any) => x.id === row.id));
+    await Promise.all(kept.map(async (row: any) => {
+      let audio_url: string | null = null;
+      if (row.kind === "audio" && row.storage_path) {
+        const signed = await db.storage.from("delivery-proof-v1").createSignedUrl(row.storage_path, 3600);
+        audio_url = signed.error ? null : signed.data?.signedUrl || null;
+        if (!audio_url) return;
+      }
+      const list = notesByAddress.get(row.customer_address_id) || [];
+      list.push({ id: row.id, kind: row.kind, text: row.text_body || "", audio_url, duration_seconds: row.duration_seconds || null, created_at: row.created_at });
+      notesByAddress.set(row.customer_address_id, list);
+    }));
+    for (const list of notesByAddress.values()) list.sort((a: any, b: any) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  }
 
   const latestPhotoByAddress = new Map<string, JsonRecord>();
   for (const photo of photosQuery.data || []) {
@@ -702,6 +723,7 @@ async function enrichAddressContext(stops: JsonRecord[]) {
     return {
       ...stop,
       address_photo: signedPhotoByAddress.get(addressId) || null,
+      address_notes: notesByAddress.get(addressId) || [],
       saved_locations: alternatesByAddress.get(addressId) || [],
       primary_latitude: address?.latitude == null ? null : addressLat,
       primary_longitude: address?.longitude == null ? null : addressLng,
@@ -1240,6 +1262,75 @@ function alertStoreDeliveredInBackground(stopId: string, order: JsonRecord, meth
   if (runtime?.waitUntil) runtime.waitUntil(task); else void task;
 }
 
+async function noteAddressId(driver: JsonRecord, stopId: string) {
+  const { stop, order } = await activeDriverStop(driver, stopId);
+  const addressId = uuid(stop.customer_address_id || order.delivery_customer_address_id);
+  if (!addressId) throw new ApiFailure("save_location_before_photo", 409);
+  return { stop, order, addressId };
+}
+
+async function pruneAddressNotes(addressId: string) {
+  const rows = await db.from("customer_address_notes_v1").select("id,kind,storage_path,created_at").eq("customer_address_id", addressId);
+  if (rows.error) { console.error("address_notes_prune", jsonError(rows.error)); return; }
+  const drop = notesToPrune(rows.data || []);
+  if (!drop.length) return;
+  const paths = drop.map((row: any) => row.storage_path).filter(Boolean);
+  await db.from("customer_address_notes_v1").delete().in("id", drop.map((row: any) => row.id));
+  if (paths.length) await db.storage.from("delivery-proof-v1").remove(paths);
+}
+
+async function driverNoteSave(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  let text: string;
+  try { text = validateNoteText(input.text); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const { stop, order, addressId } = await noteAddressId(driver, stopId);
+  const saved = await db.from("customer_address_notes_v1").insert({
+    customer_address_id: addressId, stop_id: stopId, order_id: order.id, driver_id: driver.id, kind: "text", text_body: text,
+  }).select("id").single();
+  if (saved.error) throw saved.error;
+  await pruneAddressNotes(addressId);
+  return { note_id: saved.data.id };
+}
+
+async function driverNoteAudio(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  const audio: any = input.audio;
+  if (!audio || typeof audio.arrayBuffer !== "function") throw new ApiFailure("note_audio_required", 400);
+  let info;
+  try { info = validateNoteAudio(audio, input.duration_seconds); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const { order, addressId } = await noteAddressId(driver, stopId);
+  const objectPath = `address-notes/${addressId}/${crypto.randomUUID()}.${info.extension}`;
+  const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, new Uint8Array(await audio.arrayBuffer()), {
+    contentType: info.contentType, cacheControl: "31536000", upsert: false,
+  });
+  if (upload.error) throw new ApiFailure("note_audio_upload_failed", 502);
+  const saved = await db.from("customer_address_notes_v1").insert({
+    customer_address_id: addressId, stop_id: stopId, order_id: order.id, driver_id: driver.id, kind: "audio",
+    storage_path: objectPath, content_type: info.contentType, size_bytes: info.sizeBytes, duration_seconds: info.durationSeconds,
+  }).select("id").single();
+  if (saved.error) {
+    await db.storage.from("delivery-proof-v1").remove([objectPath]);
+    throw new ApiFailure("note_audio_save_failed", 500);
+  }
+  await pruneAddressNotes(addressId);
+  return { note_id: saved.data.id, keep: AUDIO_KEEP_PER_ADDRESS };
+}
+
+async function driverNoteDelete(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id), noteId = uuid(input.note_id);
+  if (!stopId || !noteId) throw new ApiFailure("invalid_note");
+  const { addressId } = await noteAddressId(driver, stopId);
+  const note = await db.from("customer_address_notes_v1").select("id,storage_path").eq("id", noteId).eq("customer_address_id", addressId).maybeSingle();
+  if (note.error) throw note.error;
+  if (!note.data) throw new ApiFailure("note_not_found", 404);
+  const removed = await db.from("customer_address_notes_v1").delete().eq("id", noteId);
+  if (removed.error) throw removed.error;
+  if (note.data.storage_path) await db.storage.from("delivery-proof-v1").remove([note.data.storage_path]);
+  return { removed: true };
+}
+
 async function mergeStopProof(stopId: string, patch: JsonRecord) {
   const current = await db.from("ops_delivery_stops").select("proof_metadata").eq("id", stopId).maybeSingle();
   if (current.error) throw current.error;
@@ -1727,10 +1818,10 @@ async function handle(req: Request) {
 
   const url = new URL(req.url);
   let input: JsonRecord = Object.fromEntries(url.searchParams.entries());
-  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo"].includes(clean(input.action, 48))) {
+  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo", "driver_note_audio"].includes(clean(input.action, 48))) {
     try {
       const form = await req.formData();
-      input = { ...input, stop_id: form.get("stop_id"), photo: form.get("photo") };
+      input = { ...input, stop_id: form.get("stop_id"), photo: form.get("photo"), audio: form.get("audio"), duration_seconds: form.get("duration_seconds") };
     } catch {
       return respond(req, { ok: false, error: "address_photo_required" }, 400);
     }
@@ -1738,7 +1829,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta", "driver_note_save", "driver_note_audio", "driver_note_delete"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1752,6 +1843,9 @@ async function handle(req: Request) {
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
       if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
       if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_note_save") return respond(req, { ok: true, ...(await driverNoteSave(session.driver, input)) });
+      if (action === "driver_note_audio") return respond(req, { ok: true, ...(await driverNoteAudio(session.driver, input)) });
+      if (action === "driver_note_delete") return respond(req, { ok: true, ...(await driverNoteDelete(session.driver, input)) });
       if (action === "driver_eta") return respond(req, { ok: true, ...(await driverEta(session.driver, input)) });
       if (action === "driver_set_payment") return respond(req, { ok: true, ...(await driverSetPayment(session.driver, input)) });
       if (action === "driver_remove_address_photo") return respond(req, { ok: true, ...(await driverRemoveAddressPhoto(session.driver, input)) });

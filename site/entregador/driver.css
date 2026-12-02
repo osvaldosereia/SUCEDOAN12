@@ -135,3 +135,14 @@ button, input, select, textarea { font: inherit; }
 .driver-eta { margin: 10px 0; }
 .driver-eta-note { margin: 0; color: var(--muted); font-size: 15px; }
 .driver-eta.is-confirm .driver-eta-note { color: var(--ink); font-size: 17px; }
+
+.driver-notes { margin: 8px 0 12px; }
+.driver-note-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 8px; }
+.driver-note-list li { display: flex; align-items: center; gap: 8px; background: #f6f1e9; border-radius: 12px; padding: 10px 12px; min-width: 0; box-sizing: border-box; }
+.driver-note-list li span { flex: 1; font-size: 16px; }
+.driver-note-list audio { flex: 1 1 0; width: 100%; min-width: 0; max-width: 100%; height: 40px; }
+.driver-note-del { border: 0; background: transparent; font-size: 22px; line-height: 1; color: var(--muted); padding: 4px 8px; cursor: pointer; }
+.driver-note-actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.driver-note-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.driver-audio-timer { font-size: 40px; font-weight: 800; text-align: center; margin: 8px 0; }
+#driver-audio-preview { width: 100%; margin: 10px 0; }
