@@ -90,14 +90,19 @@ import { buildMapsHref, deliveryStopCapabilities, isValidDeliveryRescheduleDate,
     const photo = reference.address_photo?.url
       ? `<a class="delivery-address-reference-photo" href="${esc(reference.address_photo.url)}" target="_blank" rel="noopener"><img src="${esc(reference.address_photo.url)}" alt="Foto de referência da fachada" loading="lazy"><span>Ver foto da fachada${reference.address_photo.captured_at ? " · " + esc(formatDate(reference.address_photo.captured_at)) : ""}</span></a>`
       : "";
-    if (!hasPrimary && !alternatives.length && !currentPoint && !photo) return "";
+    const notes = Array.isArray(reference.address_notes) ? reference.address_notes : [];
+    const noteRows = notes.map((note) => note.kind === "audio"
+      ? `<span>🎙️ <audio controls preload="none" src="${esc(note.audio_url)}" style="height:32px;max-width:100%"></audio></span>`
+      : `<span>📝 ${esc(note.text)}</span>`).join("");
+    const noteBlock = noteRows ? `<span><strong>Dicas do entregador</strong></span>${noteRows}` : "";
+    if (!hasPrimary && !alternatives.length && !currentPoint && !photo && !noteBlock) return "";
     const primary = hasPrimary
       ? `<span>Localização principal salva no cadastro do cliente</span>`
       : "";
     const otherPoints = alternatives.length
       ? `<span>Pontos alternativos: ${alternatives.map((item) => esc(item.label || "Ponto alternativo")).join(" · ")}</span>`
       : "";
-    return `<div class="delivery-address-reference"><strong>Referências do endereço</strong>${primary}${currentPoint}${otherPoints}${photo}</div>`;
+    return `<div class="delivery-address-reference"><strong>Referências do endereço</strong>${primary}${currentPoint}${otherPoints}${noteBlock}${photo}</div>`;
   }
 
   function hasValidMapPoint(latitude, longitude) {

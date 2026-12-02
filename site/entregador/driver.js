@@ -100,6 +100,10 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       route_locked: "A ordem não pode mais ser alterada depois que a rota saiu.",
       payment_method_required: "Escolha a forma de pagamento.",
       payment_already_paid_ahead: "Este pedido já foi pago antes. Não precisa trocar.",
+      note_text_required: "Escreva a dica ou toque em uma pronta.",
+      note_audio_too_large: "Áudio muito grande. Grave até 30 segundos.",
+      note_audio_type_invalid: "Este celular gravou em um formato não aceito. Escreva a dica.",
+      save_location_before_photo: "Salve primeiro o local deste endereço (botão Salvar local e foto).",
       invalid_reschedule_days: "Escolha um dia entre 1 e 5.",
       next_stop_template_disabled: "O aviso automático está pausado. Avise o cliente pelo WhatsApp.",
       next_stop_template_not_approved: "O aviso automático ainda não foi aprovado. Avise o cliente pelo WhatsApp.",
@@ -196,6 +200,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       <p class="driver-address"><strong>${esc(lines.main)}</strong>${lines.sub ? `<span>${esc(lines.sub)}</span>` : ""}${lines.reference ? `<span class="driver-reference">Referência: ${esc(lines.reference)}</span>` : ""}</p>
       ${location}
       ${photo}
+      ${notesBlock(stop)}
       <div class="driver-quick">
         ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Abrir no Maps</a>`
           : phone ? `<a class="driver-quick-btn is-primary" href="${esc(askLocationHref(stop))}" target="_blank" rel="noopener"><b>📍</b>Pedir localização</a>` : ""}
@@ -400,6 +405,139 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       button.textContent = "Tentar avisar de novo";
     } finally {
       state.busy = false;
+    }
+  }
+
+  // ---------- dicas do endereço (texto e áudio) ----------
+  const NOTE_CHIPS = ["Portão azul", "Tocar a campainha", "Cão solto", "Entregar na portaria", "Casa dos fundos", "Esquina", "Ligar ao chegar"];
+  function notesBlock(stop) {
+    const notes = Array.isArray(stop.address_notes) ? stop.address_notes : [];
+    const rows = notes.map((note) => note.kind === "audio"
+      ? `<li><audio controls preload="none" src="${esc(note.audio_url)}"></audio><button class="driver-note-del" type="button" aria-label="Apagar áudio" data-note-del="${esc(note.id)}" data-note-stop="${esc(stop.id)}">×</button></li>`
+      : `<li><span>📝 ${esc(note.text)}</span><button class="driver-note-del" type="button" aria-label="Apagar dica" data-note-del="${esc(note.id)}" data-note-stop="${esc(stop.id)}">×</button></li>`).join("");
+    return `<div class="driver-notes"><p class="driver-field-title">Dicas do endereço</p>${rows ? `<ul class="driver-note-list">${rows}</ul>` : `<p class="driver-hint">Nenhuma dica ainda.</p>`}
+      <div class="driver-note-actions"><button class="driver-button driver-button-outline" type="button" data-open-note="${esc(stop.id)}">✏️ Adicionar dica</button><button class="driver-button driver-button-outline" type="button" data-open-audio="${esc(stop.id)}">🎙️ Gravar áudio</button></div></div>`;
+  }
+
+  function openNote(stopId) {
+    const { stop } = findStop(stopId);
+    if (!stop) return;
+    state.dialogStop = stop;
+    $("driver-note-title").textContent = orderName(stop) + " · " + addressLines(stop).main;
+    $("driver-note-text").value = "";
+    $("driver-note-error").textContent = "";
+    $("driver-note-chips").innerHTML = NOTE_CHIPS.map((chip) => `<button type="button" class="driver-chip-button" data-note-chip="${esc(chip)}">${esc(chip)}</button>`).join("");
+    $("driver-note-dialog").showModal();
+  }
+
+  async function saveNote(event) {
+    event.preventDefault();
+    const stop = state.dialogStop;
+    const text = $("driver-note-text").value.trim();
+    if (!stop || state.busy) return;
+    if (!text) return void ($("driver-note-error").textContent = "Escreva ou toque em uma dica pronta.");
+    state.busy = true;
+    $("driver-note-save").disabled = true;
+    try {
+      await request("driver_note_save", "POST", { stop_id: stop.id, text });
+      $("driver-note-dialog").close();
+      await refresh();
+      toast("Dica salva para as próximas entregas.");
+    } catch (error) {
+      $("driver-note-error").textContent = friendlyError(error.message);
+    } finally {
+      state.busy = false;
+      $("driver-note-save").disabled = false;
+    }
+  }
+
+  async function deleteNote(noteId, stopId) {
+    if (!window.confirm("Apagar esta dica?")) return;
+    await act(async () => { await request("driver_note_delete", "POST", { stop_id: stopId, note_id: noteId }); await refresh(); });
+  }
+
+  const AUDIO_MAX_SECONDS = 30;
+  const recorder = { media: null, stream: null, chunks: [], timer: 0, started: 0, blob: null, seconds: 0 };
+  function audioTimerText(seconds) { return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"); }
+  function stopStream() { if (recorder.stream) recorder.stream.getTracks().forEach((track) => track.stop()); recorder.stream = null; }
+
+  function openAudio(stopId) {
+    const { stop } = findStop(stopId);
+    if (!stop) return;
+    state.dialogStop = stop;
+    $("driver-audio-title").textContent = orderName(stop) + " · " + addressLines(stop).main;
+    recorder.blob = null; recorder.seconds = 0;
+    $("driver-audio-timer").textContent = "0:00";
+    $("driver-audio-record").textContent = "🎙️ Gravar";
+    $("driver-audio-record").hidden = false;
+    $("driver-audio-preview").hidden = true;
+    $("driver-audio-save").hidden = true;
+    $("driver-audio-error").textContent = "";
+    $("driver-audio-dialog").showModal();
+  }
+
+  async function toggleRecording() {
+    const button = $("driver-audio-record");
+    if (recorder.media && recorder.media.state === "recording") { recorder.media.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      $("driver-audio-error").textContent = "Este celular não permite gravar pelo navegador. Escreva a dica.";
+      return;
+    }
+    try {
+      recorder.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (_) {
+      $("driver-audio-error").textContent = "Permita o microfone para gravar.";
+      return;
+    }
+    const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((type) => MediaRecorder.isTypeSupported?.(type)) || "";
+    recorder.chunks = [];
+    recorder.media = new MediaRecorder(recorder.stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
+    recorder.media.ondataavailable = (event) => { if (event.data && event.data.size) recorder.chunks.push(event.data); };
+    recorder.media.onstop = () => {
+      window.clearInterval(recorder.timer);
+      stopStream();
+      recorder.seconds = Math.max(1, Math.round((Date.now() - recorder.started) / 1000));
+      recorder.blob = new Blob(recorder.chunks, { type: recorder.media.mimeType || mime || "audio/webm" });
+      const preview = $("driver-audio-preview");
+      if (preview.src) URL.revokeObjectURL(preview.src);
+      preview.src = URL.createObjectURL(recorder.blob);
+      preview.hidden = false;
+      $("driver-audio-save").hidden = false;
+      button.textContent = "🎙️ Gravar de novo";
+    };
+    recorder.started = Date.now();
+    recorder.media.start();
+    button.textContent = "⏹ Parar";
+    $("driver-audio-preview").hidden = true;
+    $("driver-audio-save").hidden = true;
+    $("driver-audio-error").textContent = "";
+    recorder.timer = window.setInterval(() => {
+      const seconds = Math.round((Date.now() - recorder.started) / 1000);
+      $("driver-audio-timer").textContent = audioTimerText(Math.min(seconds, AUDIO_MAX_SECONDS));
+      if (seconds >= AUDIO_MAX_SECONDS && recorder.media.state === "recording") recorder.media.stop();
+    }, 250);
+  }
+
+  async function saveAudio() {
+    const stop = state.dialogStop;
+    if (!stop || !recorder.blob || state.busy) return;
+    state.busy = true;
+    $("driver-audio-save").disabled = true;
+    $("driver-audio-error").textContent = "Enviando…";
+    try {
+      const body = new FormData();
+      body.append("stop_id", stop.id);
+      body.append("audio", recorder.blob, "dica." + (recorder.blob.type.includes("mp4") ? "m4a" : "webm"));
+      body.append("duration_seconds", String(Math.min(recorder.seconds, AUDIO_MAX_SECONDS)));
+      await send("driver_note_audio", { method: "POST", body });
+      $("driver-audio-dialog").close();
+      await refresh();
+      toast("Áudio salvo para as próximas entregas.");
+    } catch (error) {
+      $("driver-audio-error").textContent = friendlyError(error.message);
+    } finally {
+      state.busy = false;
+      $("driver-audio-save").disabled = false;
     }
   }
 
@@ -713,6 +851,10 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     if (button.dataset.openFail) openFail(button.dataset.openFail);
     if (button.dataset.openAddress) openAddress(button.dataset.openAddress);
     if (button.dataset.openPay) openPay(button.dataset.openPay);
+    if (button.dataset.openNote) openNote(button.dataset.openNote);
+    if (button.dataset.openAudio) openAudio(button.dataset.openAudio);
+    if (button.dataset.noteDel) deleteNote(button.dataset.noteDel, button.dataset.noteStop);
+    if (button.dataset.noteChip) { const box = $("driver-note-text"); box.value = (box.value ? box.value.replace(/[ .]*$/, ". ") : "") + button.dataset.noteChip; }
     if (button.dataset.focus) {
       state.focusStopId = button.dataset.focus;
       render();
@@ -731,6 +873,10 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   $("driver-address-photo-save").addEventListener("click", saveFacade);
   $("driver-address-photo-remove").addEventListener("click", removeFacade);
   $("driver-pay-form").addEventListener("submit", confirmPay);
+  $("driver-note-form").addEventListener("submit", saveNote);
+  $("driver-audio-record").addEventListener("click", toggleRecording);
+  $("driver-audio-save").addEventListener("click", saveAudio);
+  $("driver-audio-dialog").addEventListener("close", () => { if (recorder.media && recorder.media.state === "recording") recorder.media.stop(); stopStream(); window.clearInterval(recorder.timer); });
   $("driver-location-capture").addEventListener("click", captureLocation);
   $("driver-location-save").addEventListener("click", saveLocation);
   $("driver-location-mode").addEventListener("change", syncAddress);
