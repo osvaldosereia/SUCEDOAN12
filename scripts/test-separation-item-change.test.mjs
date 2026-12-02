@@ -26,3 +26,11 @@ test("banco: a correção trava ao concluir a separação, reativa o produto e d
   assert.match(sql, /set status = 'reserved'/);
   assert.match(sql, /grant execute on function public\.ops2_admin_change_order_separation_item_v1/);
 });
+
+test("separação: cards verticais, foto grande, quantidade em destaque e botões empilhados", () => {
+  const css = readFileSync("site/admin/orders-admin.css", "utf8");
+  assert.match(css, /\.separation-sheet \.separation-item \{\s*display: flex; flex-direction: column;/);
+  assert.match(css, /\.separation-sheet \.separation-item-quantity b \{ font-size: 2\.2rem;/);
+  assert.match(css, /\.separation-sheet \.separation-item-actions \{\s*display: grid; grid-template-columns: 1fr;/);
+  assert.match(ui, /Quantidade <b>/);
+});

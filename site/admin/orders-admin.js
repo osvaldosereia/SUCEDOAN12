@@ -458,7 +458,7 @@
         : "";
       return "<article class='separation-item " + cardClass + "'>" +
         "<img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
-        "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade: " + esc(item.quantity) + "</span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
+        "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade <b>" + esc(item.quantity) + "</b></span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
         "<div class='separation-item-actions'>" +
           separationButton(item, "separated", "Confirmar produto encontrado", "OK", "Encontrado", done, hasSeparator) +
           separationButton(item, "missing", "Confirmar produto não encontrado", "X", "Não encontrado", done, hasSeparator) +
