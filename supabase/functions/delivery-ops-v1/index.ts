@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
-import { sendTemplateViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
+import { sendTemplateViaMeta, sendTextViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import { routeEta, roundEtaMinutes } from "../_shared/delivery-eta-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
@@ -1651,6 +1651,66 @@ async function driverEta(driver: JsonRecord, input: JsonRecord) {
   return { eta_minutes: roundEtaMinutes(route.seconds), distance_km: Math.round((route.meters / 1000) * 10) / 10, source: route.source, channel: chosen.channel };
 }
 
+// Pedido de localização ao cliente, sem sair do app: usa o número com a conversa mais recente (janela de 24 h aberta).
+// Sem janela aberta não dá para mandar texto livre: o app abre o WhatsApp do entregador como reserva.
+async function locationRequestTarget(order: JsonRecord) {
+  const filters: string[] = [];
+  const customerId = uuid(order.customer_id);
+  if (customerId) filters.push("customer_id.eq." + customerId);
+  const orderConversation = uuid(order.conversation_id);
+  if (orderConversation) filters.push("id.eq." + orderConversation);
+  const phone = clean(order.phone_e164, 32);
+  if (/^\+?\d{10,15}$/.test(phone)) filters.push("wa_contact_e164.eq." + (phone.startsWith("+") ? phone : "+" + phone));
+  if (!filters.length) return null;
+  const since = new Date(Date.now() - 23.5 * 60 * 60 * 1000).toISOString();
+  const rows = await db.from("conversations").select("id,whatsapp_account_id,wa_contact_e164,last_inbound_at")
+    .or(filters.join(",")).gte("last_inbound_at", since).order("last_inbound_at", { ascending: false }).limit(5);
+  if (rows.error) throw rows.error;
+  for (const row of rows.data || []) {
+    const accountId = uuid(row.whatsapp_account_id);
+    if (!accountId || !/^\+?\d{10,15}$/.test(String(row.wa_contact_e164 || ""))) continue;
+    const account = await db.from("whatsapp_accounts").select("id,phone_e164,phone_number_id,is_active,slug").eq("id", accountId).maybeSingle();
+    if (account.error || !account.data?.is_active || !/^\d{5,30}$/.test(String(account.data.phone_number_id || ""))) continue;
+    const channel = channelForWhatsappAccount(account.data) as Channel | null;
+    if (channel) return { account: account.data, channel, conversation_id: String(row.id), to: String(row.wa_contact_e164) };
+  }
+  return null;
+}
+
+async function driverAskLocation(driver: JsonRecord, input: JsonRecord) {
+  const stopId = uuid(input.stop_id);
+  if (!stopId) throw new ApiFailure("invalid_stop");
+  if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) throw new ApiFailure("meta_transport_not_configured", 503);
+  const { order } = await activeDriverStop(driver, stopId);
+  const stopRow = await db.from("ops_delivery_stops").select("proof_metadata").eq("id", stopId).maybeSingle();
+  if (stopRow.error) throw stopRow.error;
+  const previous = Date.parse(String(asObject(asObject(stopRow.data?.proof_metadata)).location_requested_at || ""));
+  if (Number.isFinite(previous) && Date.now() - previous < 10 * 60 * 1000) return { requested: true, duplicate: true };
+  const target = await locationRequestTarget(order);
+  if (!target) return { requested: false, manual: true, reason: "outside_window" };
+  const code = clean(order.order_number || order.public_code, 30);
+  const text = `Olá! Aqui é da Dona Antônia. Para o entregador chegar certinho${code ? " com o pedido " + code : ""}, pode nos enviar a sua localização? Toque no clipe (📎) › Localização › Enviar localização atual. Obrigado! 😊`;
+  let sent: any;
+  try {
+    sent = await sendTextViaMeta({ accessToken: META_TOKEN, phoneNumberId: String(target.account.phone_number_id), toE164: target.to, text, graphVersion: META_VERSION, timeoutMs: 15000 });
+  } catch (error: any) {
+    if (error instanceof MetaTransportError && error.uncertain === true) throw new ApiFailure("meta_send_uncertain", 409);
+    return { requested: false, manual: true, reason: clean(error instanceof MetaTransportError ? error.code : "meta_send_error", 80) };
+  }
+  const acceptedAt = new Date().toISOString();
+  try {
+    await db.from("whatsapp_messages_v1").insert({
+      conversation_id: target.conversation_id, whatsapp_account_id: target.account.id, customer_id: order.customer_id || null,
+      direction: "outbound", message_type: "text", provider: "meta", provider_message_id: sent.providerMessageId, text_body: text,
+      status_current: "accepted", sender_kind: "automation", sent_at: acceptedAt,
+      metadata: { source: "delivery_location_request", order_id: order.id, stop_id: stopId },
+    });
+    await db.from("conversations").update({ last_outbound_at: acceptedAt, updated_at: acceptedAt }).eq("id", target.conversation_id);
+  } catch (error) { console.error("location_request_persist", jsonError(error)); }
+  try { await mergeStopProof(stopId, { location_requested_at: acceptedAt, location_requested_channel: target.channel }); } catch (error) { console.error("location_request_mark", jsonError(error)); }
+  return { requested: true, channel: target.channel };
+}
+
 async function persistNotificationMessage(order: JsonRecord, account: JsonRecord, providerMessageId: string, templateName: string, notificationId: string) {
   const conversationId = uuid(order.conversation_id);
   const acceptedAt = new Date().toISOString();
@@ -1829,7 +1889,7 @@ async function handle(req: Request) {
     input = { ...input, ...await req.json().catch(() => ({})) };
   }
   const action = clean(input.action, 48);
-  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta", "driver_note_save", "driver_note_audio", "driver_note_delete"]);
+  const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta", "driver_note_save", "driver_note_audio", "driver_note_delete", "driver_ask_location"]);
   try {
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
@@ -1843,6 +1903,7 @@ async function handle(req: Request) {
       if (action === "driver_upload_address_photo") return respond(req, await driverUploadAddressPhoto(session.driver, input));
       if (action === "driver_upload_proof_photo") return respond(req, await driverUploadProofPhoto(session.driver, input));
       if (action === "driver_start_run") return respond(req, { ok: true, ...(await driverStartRun(session.driver, input)) });
+      if (action === "driver_ask_location") return respond(req, { ok: true, ...(await driverAskLocation(session.driver, input)) });
       if (action === "driver_note_save") return respond(req, { ok: true, ...(await driverNoteSave(session.driver, input)) });
       if (action === "driver_note_audio") return respond(req, { ok: true, ...(await driverNoteAudio(session.driver, input)) });
       if (action === "driver_note_delete") return respond(req, { ok: true, ...(await driverNoteDelete(session.driver, input)) });

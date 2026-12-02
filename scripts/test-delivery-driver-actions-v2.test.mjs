@@ -47,3 +47,12 @@ test("iniciar entrega: calcula o tempo pelo trajeto e o aviso sai pelo número d
   assert.match(app, /Avisar o cliente/);
   assert.match(app, /driver_eta/);
 });
+
+test("pedir localização sai pelo app, pelo número com conversa aberta mais recente, com reserva manual", () => {
+  assert.match(server, /action === "driver_ask_location"/);
+  assert.match(server, /\.order\("last_inbound_at", \{ ascending: false \}\)/);
+  assert.match(server, /sendTextViaMeta\(\{ accessToken: META_TOKEN, phoneNumberId: String\(target\.account\.phone_number_id\), toE164: target\.to/);
+  assert.match(server, /return \{ requested: false, manual: true, reason: "outside_window" \}/);
+  assert.match(app, /data-ask-location/);
+  assert.match(app, /Fora da janela de 24 h\. Abrindo o seu WhatsApp/);
+});
