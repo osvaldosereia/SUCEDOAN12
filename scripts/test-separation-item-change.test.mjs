@@ -34,3 +34,11 @@ test("separação: cards verticais, foto grande, quantidade em destaque e botõe
   assert.match(css, /\.separation-sheet \.separation-item-actions \{\s*display: grid; grid-template-columns: 1fr;/);
   assert.match(ui, /Quantidade <b>/);
 });
+
+test("separação: etiqueta grande no meio da foto e botão clicado apagado", () => {
+  const css = readFileSync("site/admin/orders-admin.css", "utf8");
+  assert.match(ui, /function separationStamp\(/);
+  for (const text of ["SEPARADO ✓", "NÃO ENCONTRADO", "SUBSTITUÍDO"]) assert.ok(ui.includes(text));
+  assert.match(css, /\.separation-stamp \{\s*position: absolute; left: 50%; top: 50%/);
+  assert.match(css, /button\.is-current:disabled \{ opacity: \.38;/);
+});

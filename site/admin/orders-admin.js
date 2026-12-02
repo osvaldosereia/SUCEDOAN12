@@ -423,6 +423,14 @@
       (current ? " aria-pressed='true' class='is-current'" : "") + (blocked ? " disabled" : "") + ">" + icon + "<span class='separation-action-label'> · " + label + "</span></button>";
   }
 
+  // Etiqueta grande no meio da foto depois que o produto é conferido.
+  function separationStamp(item) {
+    if (item.state === "separated") return "<span class='separation-stamp is-separated'>SEPARADO ✓</span>";
+    if (item.state === "missing") return "<span class='separation-stamp is-missing'>NÃO ENCONTRADO</span>";
+    if (item.state === "substituted") return "<span class='separation-stamp is-substituted'>SUBSTITUÍDO</span>";
+    return "";
+  }
+
   function renderSeparation() {
     const separation = state.separation;
     if (!separation) return;
@@ -457,7 +465,7 @@
         ? "<div class='separation-replacement-search'><label for='replacement-product-query-" + esc(item.id) + "'>Buscar produto substituto</label><input id='replacement-product-query-" + esc(item.id) + "' type='search' autocomplete='off' data-ean-camera-input data-replacement-query='" + esc(item.id) + "' value='" + esc(state.replacementSearch.query || "") + "' placeholder='Nome, marca, SKU, GTIN ou EAN'><div class='replacement-results' data-replacement-results='" + esc(item.id) + "' role='listbox' aria-label='Produtos disponíveis'>Digite pelo menos 2 caracteres.</div></div>"
         : "";
       return "<article class='separation-item " + cardClass + "'>" +
-        "<img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
+        "<div class='separation-photo'><img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" + separationStamp(item) + "</div>" +
         "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade <b>" + esc(item.quantity) + "</b></span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
         "<div class='separation-item-actions'>" +
           separationButton(item, "separated", "Confirmar produto encontrado", "OK", "Encontrado", done, hasSeparator) +
