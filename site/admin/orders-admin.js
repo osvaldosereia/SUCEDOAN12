@@ -413,6 +413,16 @@
     return separation.items.filter((item) => item.state === "missing").reduce((sum, item) => sum + Number(item.line_total || 0), 0);
   }
 
+  // Produto já conferido pode ser corrigido (Encontrado <-> Não encontrado). Substituir só vale para produto ainda pendente.
+  function separationButton(item, target, aria, icon, label, done, hasSeparator) {
+    const current = (target === "separated" && item.state === "separated")
+      || (target === "missing" && item.state === "missing")
+      || (target === "substituted" && item.state === "substituted");
+    const blocked = state.busy || !hasSeparator || current || (target === "substituted" && done);
+    return "<button type='button' data-separation-item='" + esc(item.id) + "' data-separation-state='" + target + "' aria-label='" + esc(aria) + "'" +
+      (current ? " aria-pressed='true' class='is-current'" : "") + (blocked ? " disabled" : "") + ">" + icon + "<span class='separation-action-label'> · " + label + "</span></button>";
+  }
+
   function renderSeparation() {
     const separation = state.separation;
     if (!separation) return;
@@ -449,7 +459,10 @@
       return "<article class='separation-item " + cardClass + "'>" +
         "<img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
         "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade: " + esc(item.quantity) + "</span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
-        "<div class='separation-item-actions'><button type='button' data-separation-item='" + esc(item.id) + "' data-separation-state='separated' aria-label='Confirmar produto encontrado' " + (state.busy || done || !hasSeparator ? "disabled" : "") + ">OK<span class='separation-action-label'> · Encontrado</span></button><button type='button' data-separation-item='" + esc(item.id) + "' data-separation-state='missing' aria-label='Confirmar produto não encontrado' " + (state.busy || done || !hasSeparator ? "disabled" : "") + ">X<span class='separation-action-label'> · Não encontrado</span></button><button type='button' data-separation-item='" + esc(item.id) + "' data-separation-state='substituted' aria-label='Substituir produto' " + (state.busy || done || !hasSeparator ? "disabled" : "") + ">↔<span class='separation-action-label'> · Substituir</span></button></div>" +
+        "<div class='separation-item-actions'>" +
+          separationButton(item, "separated", "Confirmar produto encontrado", "OK", "Encontrado", done, hasSeparator) +
+          separationButton(item, "missing", "Confirmar produto não encontrado", "X", "Não encontrado", done, hasSeparator) +
+          separationButton(item, "substituted", "Substituir produto", "↔", "Substituir", done, hasSeparator) + "</div>" +
         replacementSearch +
       "</article>";
     }).join("");
@@ -620,6 +633,8 @@
       $("separation-message").textContent = "Selecione o separador antes de conferir os produtos.";
       return;
     }
+    const previous = separation.items.find((row) => String(row.id) === String(id));
+    const wasChecked = Boolean(previous && ["separated", "missing", "substituted"].includes(previous.state));
     state.busy = true;
     renderSeparation();
     $("separation-message").textContent = "Salvando conferência…";
@@ -628,13 +643,14 @@
         order_id: separation.orderId,
         order_item_id: id,
         state: itemState,
+        change: wasChecked,
         expected_order_updated_at: separation.orderUpdatedAt,
         separator_key: separation.separatorKey
       });
       await loadSeparation(separation.orderId, { preserveScroll: true });
       $("separation-message").textContent = itemState === "separated"
-        ? "Produto marcado como encontrado."
-        : "Produto marcado como não encontrado e inativado na vitrine.";
+        ? (wasChecked ? "Corrigido: produto encontrado." : "Produto marcado como encontrado.")
+        : (wasChecked ? "Corrigido: produto não encontrado." : "Produto marcado como não encontrado e inativado na vitrine.");
     } catch (error) {
       $("separation-message").textContent = error.message || "Não foi possível salvar a conferência.";
       try { await loadSeparation(separation.orderId, { preserveScroll: true }); } catch (_) {}

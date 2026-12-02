@@ -2500,6 +2500,24 @@ async function setOrderSeparationItem(input: any) {
   if (!id || !itemId || !state || (state === "substituted" && !replacementProductId) || !expected || !SEPARATOR_KEYS.has(separatorKey)) {
     return { error: "invalid_separation_update", status: 400, message: "Não foi possível conferir este produto. Atualize a separação." };
   }
+  // Corrigir uma conferência já feita (Encontrado <-> Não encontrado), inclusive desfazendo substituição.
+  if (input.change === true && state !== "substituted") {
+    const changed = await db.rpc("ops2_admin_change_order_separation_item_v1", {
+      p_order_id: id, p_order_item_id: itemId, p_new_state: state, p_expected_order_updated_at: expected, p_separator_key: separatorKey,
+    });
+    if (changed.error) throw changed.error;
+    if (changed.data?.ok !== true) {
+      const code = String(changed.data?.error || "separation_change_failed");
+      const messages: Record<string, string> = {
+        stale_order_version: "A separação mudou em outra tela. Atualize e tente novamente.",
+        separation_already_completed: "A separação já foi concluída. Não dá mais para mudar.",
+        replacement_stock_already_consumed: "O estoque deste pedido já foi aplicado. Atualize a separação.",
+        item_not_checked_yet: "Este produto ainda não foi conferido.",
+      };
+      return { error: code, status: 409, message: messages[code] || "Não foi possível mudar este produto. Atualize a separação." };
+    }
+    return { update: changed.data };
+  }
   const result = await db.rpc("ops2_admin_set_order_separation_item_v1", {
     p_order_id: id,
     p_order_item_id: itemId,
