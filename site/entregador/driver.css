@@ -146,3 +146,5 @@ button, input, select, textarea { font: inherit; }
 .driver-note-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .driver-audio-timer { font-size: 40px; font-weight: 800; text-align: center; margin: 8px 0; }
 #driver-audio-preview { width: 100%; margin: 10px 0; }
+button.driver-quick-btn { border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+button.driver-quick-btn:disabled { opacity: .6; cursor: default; }

@@ -14,7 +14,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
   const state = {
     token: "", driver: null, runs: [], busy: false, focusStopId: "",
     dialogStop: null, locationCapture: null, photos: {}, previews: {},
-    toastTimer: 0, notifiedStops: new Set(), rescheduled: {}, eta: {},
+    toastTimer: 0, notifiedStops: new Set(), rescheduled: {}, eta: {}, askedLocation: {},
   };
 
   // ---------- acesso e chamadas ----------
@@ -203,7 +203,9 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
       ${notesBlock(stop)}
       <div class="driver-quick">
         ${maps ? `<a class="driver-quick-btn is-primary" href="${esc(maps)}" target="_blank" rel="noopener"><b>🧭</b>Abrir no Maps</a>`
-          : phone ? `<a class="driver-quick-btn is-primary" href="${esc(askLocationHref(stop))}" target="_blank" rel="noopener"><b>📍</b>Pedir localização</a>` : ""}
+          : phone ? (state.askedLocation[stop.id]
+            ? `<button class="driver-quick-btn" type="button" disabled><b>✓</b>Localização pedida</button>`
+            : `<button class="driver-quick-btn is-primary" type="button" data-ask-location="${esc(stop.id)}"><b>📍</b>Pedir localização</button>`) : ""}
         ${waze ? `<a class="driver-quick-btn" href="${esc(waze)}" target="_blank" rel="noopener"><b>🚗</b>Waze</a>` : ""}
         ${phone ? `<a class="driver-quick-btn" href="tel:+${esc(phone)}"><b>📞</b>Ligar</a>` : ""}
         ${phone ? `<a class="driver-quick-btn" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener"><b>💬</b>WhatsApp</a>` : ""}
@@ -362,6 +364,31 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     return `<div class="driver-eta is-confirm"><p class="driver-eta-note"><strong>${esc(note)}</strong></p>
       <select data-eta-stop="${esc(stop.id)}" aria-label="Previsão de chegada">${options}</select>
       <button class="driver-button driver-button-success" type="button" data-notify="${esc(stop.id)}">Avisar o cliente</button></div>`;
+  }
+
+  // Pede a localização pelo número com a conversa mais recente; fora da janela de 24 h abre o WhatsApp do entregador.
+  async function askLocation(stopId, button) {
+    const { stop } = findStop(stopId);
+    if (!stop || state.busy) return;
+    button.disabled = true;
+    state.busy = true;
+    try {
+      const result = await request("driver_ask_location", "POST", { stop_id: stopId });
+      if (result.requested) {
+        state.askedLocation[stopId] = true;
+        toast(result.duplicate ? "Já pedimos a localização há pouco." : "Pedido enviado ao cliente" + (result.channel ? " pelo número " + result.channel : "") + ". Quando ele responder, toque em ↻ para atualizar.");
+        render();
+      } else {
+        toast("Fora da janela de 24 h. Abrindo o seu WhatsApp para pedir.");
+        window.open(askLocationHref(stop), "_blank", "noopener");
+        button.disabled = false;
+      }
+    } catch (error) {
+      toast(friendlyError(error.message), true);
+      button.disabled = false;
+    } finally {
+      state.busy = false;
+    }
   }
 
   async function startEta(stopId) {
@@ -845,6 +872,7 @@ import { compressPhoto } from "./driver-photo.mjs?v=1";
     if (button.dataset.closeDialog !== undefined) button.closest("dialog")?.close();
     if (button.dataset.startRun) startRun(button.dataset.startRun);
     if (button.dataset.sort) sortStop(button.dataset.run, button.dataset.stopId, button.dataset.sort);
+    if (button.dataset.askLocation) askLocation(button.dataset.askLocation, button);
     if (button.dataset.startEta) startEta(button.dataset.startEta);
     if (button.dataset.notify) notify(button.dataset.notify, button);
     if (button.dataset.openDeliver) openDeliver(button.dataset.openDeliver);
