@@ -433,3 +433,7 @@
 .order-fiscal-status.is-ok{border-color:#cfe5d6;background:#eef7f1}.order-fiscal-status.is-ok strong{color:#2f7d4a}
 .order-fiscal-status.is-pending{border-color:#efe0b5;background:#fff8e6}.order-fiscal-status.is-pending strong{color:#7a5a00}
 .order-fiscal-status.is-attention{border-color:#f0c9c4;background:#fdf0ee}.order-fiscal-status.is-attention strong{color:#b3261e}
+.separation-item-actions button.is-current:disabled { opacity: 1; color: #fff; border-color: transparent; }
+.separation-item-actions button.is-current[data-separation-state="separated"] { background: #267a44; }
+.separation-item-actions button.is-current[data-separation-state="missing"] { background: #b6362b; }
+.separation-item-actions button.is-current[data-separation-state="substituted"] { background: #2f6fa8; }
