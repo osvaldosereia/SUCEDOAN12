@@ -5,6 +5,7 @@ import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMe
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { ANA_DRY_RUN_INSTRUCTIONS, ANA_DRY_RUN_SCHEMA, buildAnaDryRunInput, normalizeAnaDryRunResult, isSimpleAnaGreeting } from "../_shared/ana-policy-v1.mjs";
 import { shippingLabelInfo } from "../_shared/shipping-label-v1.mjs";
+import { MALE_VOICES, DEFAULT_VOICE_NAME, DEFAULT_VOICE_MODEL, VOICE_SAMPLE_TEXT, synthesizeSample } from "../_shared/ana-voice-v1.mjs";
 import { ANA_SWITCHES, isSwitchKey, effectiveSwitchMode } from "../_shared/ana-switches-v1.mjs";
 import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage } from "../_shared/ana-admin-config-v1.mjs";
 import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalog-context-v1.mjs";
@@ -5117,6 +5118,32 @@ async function whatsappAnaPauseChannel(input: any) {
   };
 }
 
+async function anaVoiceGet() {
+  const row = await db.from("whatsapp_ana_settings_v1").select("value").eq("key", "ANA_VOICE_NAME").maybeSingle();
+  if (row.error) throw row.error;
+  const fromAdmin = String(row.data?.value || "");
+  const known = MALE_VOICES.some((voice: any) => voice.key === fromAdmin);
+  const current = known ? fromAdmin : (Deno.env.get("ANA_VOICE_NAME") || DEFAULT_VOICE_NAME);
+  return { current, voices: MALE_VOICES, sample_text: VOICE_SAMPLE_TEXT };
+}
+
+async function anaVoiceSample(input: any) {
+  const voice = String(input?.voice || "");
+  if (!MALE_VOICES.some((item: any) => item.key === voice)) return { error: "invalid_voice", status: 400 };
+  const key = await anaOpenAiKey();
+  const result = await synthesizeSample({ apiKey: key, voice, model: Deno.env.get("ANA_VOICE_MODEL") || DEFAULT_VOICE_MODEL });
+  if (!result.ok) return { error: String(result.error || "voice_sample_failed"), status: 502, message: "Não foi possível gerar o exemplo agora." };
+  return { voice, mime: "audio/mpeg", audio_base64: result.audio_base64 };
+}
+
+async function anaVoiceSet(input: any) {
+  const voice = String(input?.voice || "");
+  if (!MALE_VOICES.some((item: any) => item.key === voice)) return { error: "invalid_voice", status: 400 };
+  const saved = await db.from("whatsapp_ana_settings_v1").upsert({ key: "ANA_VOICE_NAME", value: voice, updated_at: new Date().toISOString() });
+  if (saved.error) throw saved.error;
+  return await anaVoiceGet();
+}
+
 async function anaSwitchesList() {
   const rows = await db.from("whatsapp_ana_switches_v1").select("feature,mode,updated_at");
   if (rows.error) throw rows.error;
@@ -6080,6 +6107,9 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "whatsapp_ana_pause_channel") result = await whatsappAnaPauseChannel(input);
     else if (req.method === "POST" && action === "whatsapp_ana_admin_status") result = await whatsappAnaAdminStatus();
     else if (req.method === "POST" && action === "whatsapp_ana_switches") result = await anaSwitchesList();
+    else if (req.method === "POST" && action === "whatsapp_ana_voice") result = await anaVoiceGet();
+    else if (req.method === "POST" && action === "whatsapp_ana_voice_sample") result = await anaVoiceSample(input);
+    else if (req.method === "POST" && action === "whatsapp_ana_voice_set") result = await anaVoiceSet(input);
     else if (req.method === "POST" && action === "whatsapp_ana_switch_set") result = await anaSwitchSet(input);
     else if (req.method === "POST" && action === "customer_search_name") result = await customerSearchName(input);
     else if (req.method === "POST" && action === "customer_addresses_list") result = await customerAddressesList(input);

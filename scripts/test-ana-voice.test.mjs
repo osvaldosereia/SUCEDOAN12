@@ -32,13 +32,13 @@ test("só vira áudio resposta curta; voz aceita só as da lista", () => {
   assert.equal(canSpeak(""), false);
   assert.equal(canSpeak("a".repeat(601)), false);
   assert.equal(voiceName("SAGE"), "sage");
-  assert.equal(voiceName("inventada"), "sage");
+  assert.equal(voiceName("inventada"), "cedar");
   assert.match(narrationInput("Olá!"), /<texto>\nOlá!\n<\/texto>/);
   assert.equal(isOggOpus(oggBytes()), true);
   assert.equal(isOggOpus(new Uint8Array(200)), false);
 });
 
-test("gera a voz com gpt-audio-1.5, voz sage, formato opus", async () => {
+test("gera a voz com gpt-audio-1.5, voz masculina cedar, formato opus", async () => {
   let call;
   const fetchFn = async (url, init) => { call = { url, headers: init.headers, body: JSON.parse(init.body) }; return new Response(JSON.stringify({ choices: [{ message: { audio: { data: b64(oggBytes()) } } }] }), { status: 200 }); };
   const result = await synthesizeVoice({ apiKey: "sk-test", text: "Olá! Tudo bem?", fetchFn });
@@ -48,7 +48,7 @@ test("gera a voz com gpt-audio-1.5, voz sage, formato opus", async () => {
   assert.equal(call.headers.Authorization, "Bearer sk-test");
   assert.equal(call.body.model, "gpt-audio-1.5");
   assert.deepEqual(call.body.modalities, ["text", "audio"]);
-  assert.equal(call.body.audio.voice, "sage");
+  assert.equal(call.body.audio.voice, "cedar");
   assert.equal(call.body.audio.format, "opus");
 });
 
@@ -82,4 +82,22 @@ test("transporte: mensagem de voz leva voice:true só quando pedido", async () =
   await sendMediaViaMeta(base);
   assert.equal(bodies[0].audio.voice, true);
   assert.equal(bodies[1].audio.voice, undefined);
+});
+
+import { MALE_VOICES, synthesizeSample, VOICE_SAMPLE_TEXT } from "../supabase/functions/_shared/ana-voice-v1.mjs";
+test("Admin: cinco vozes masculinas e exemplo em mp3 (toca em qualquer navegador)", async () => {
+  assert.deepEqual(MALE_VOICES.map((voice) => voice.key), ["cedar", "ash", "echo", "verse", "ballad"]);
+  let body;
+  const fetchFn = async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify({ choices: [{ message: { audio: { data: "QUJD" } } }] }), { status: 200 }); };
+  const result = await synthesizeSample({ apiKey: "k", voice: "ash", fetchFn });
+  assert.deepEqual([result.ok, result.voice, result.audio_base64], [true, "ash", "QUJD"]);
+  assert.equal(body.audio.format, "mp3");
+  assert.equal(body.audio.voice, "ash");
+  assert.match(body.messages[0].content, new RegExp(VOICE_SAMPLE_TEXT.slice(0, 20)));
+  assert.equal((await synthesizeSample({ apiKey: "", voice: "ash" })).error, "missing_openai_api_key");
+});
+
+test("instrução de fala pede atendente brasileiro de verdade, sem tom de locutor", () => {
+  assert.match(narrationInput("Oi"), /atendente brasileiro de verdade/);
+  assert.match(narrationInput("Oi"), /sem voz de locutor/);
 });

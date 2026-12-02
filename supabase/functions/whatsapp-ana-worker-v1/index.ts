@@ -247,7 +247,9 @@ async function trySendVoice(db:any,job:any,meta:{accessToken:string,graphVersion
     if(voiceMode(mode)==='off'||!canSpeak(text))return {sent:false,reason:'voice_off'};
     const conversation=await db.from('conversations').select('wa_contact_e164').eq('id',job.conversation_id).maybeSingle();
     if(!voiceAllowed({mode,phone:conversation.data?.wa_contact_e164,testNumbers:Deno.env.get('ANA_VOICE_TEST_NUMBERS')||''}))return {sent:false,reason:'voice_not_allowed'};
-    const voice=await synthesizeVoice({apiKey,text,model:Deno.env.get('ANA_VOICE_MODEL')||DEFAULT_VOICE_MODEL,voice:Deno.env.get('ANA_VOICE_NAME')||DEFAULT_VOICE_NAME});
+    let chosenVoice='';
+    try{const row=await db.from('whatsapp_ana_settings_v1').select('value').eq('key','ANA_VOICE_NAME').maybeSingle();if(!row.error&&row.data?.value)chosenVoice=String(row.data.value)}catch(_){}
+    const voice=await synthesizeVoice({apiKey,text,model:Deno.env.get('ANA_VOICE_MODEL')||DEFAULT_VOICE_MODEL,voice:chosenVoice||Deno.env.get('ANA_VOICE_NAME')||DEFAULT_VOICE_NAME});
     if(!voice.ok)return {sent:false,reason:voice.error};
     const prepared=await db.rpc('ops2_ana_begin_live_audio_send_v1',{p_job_id:job.id,p_text:text});
     if(prepared.error||prepared.data?.ok!==true)return {sent:false,reason:prepared.data?.error||'voice_gate_closed'};
