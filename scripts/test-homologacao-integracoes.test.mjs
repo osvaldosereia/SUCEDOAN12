@@ -189,6 +189,7 @@ function integrationFixture(t, options = {}) {
           completion.metadata.stock_applied = true;
           return result({ ok: true });
         case "ops_sync_delivery_stop_v1": return result({ ok: true });
+        case "print_jobs_enqueue_v1": return result(2);
         case "ops2_mark_order_separation_completion_v2":
           Object.assign(completion, { phase: args.p_phase, completed_at: updatedAt });
           Object.assign(completion.metadata, args.p_metadata);

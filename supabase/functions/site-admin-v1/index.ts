@@ -2926,6 +2926,9 @@ async function completeOrderSeparation(input: any) {
       recovery_scheduled: true };
   }
 
+  // Fila de impressão: a estação (computador da loja) imprime a etiqueta e o pedido.
+  try { await db.rpc("print_jobs_enqueue_v1", { p_order_id: id, p_source: "separation" }); } catch {}
+
   const fiscalTask = runSeparationFiscalIntegration(id).catch(async (error) => {
     const reason = clean((error as Error)?.message || error, 300);
     await openSeparationFiscalAttention(id, "order_post_separation_integration_pending",
@@ -2954,6 +2957,22 @@ async function completeOrderSeparation(input: any) {
     fiscal_integration: integrationsResult?.fiscal_integration || null,
     customer_notification: integrationsResult?.customer_notification || null,
   };
+}
+
+async function printJobsClaim(input: any) {
+  const station = clean(input.station, 60) || "estacao";
+  const claimed = await db.rpc("print_jobs_claim_v1", { p_station: station, p_limit: Number(input.limit) || 6 });
+  if (claimed.error) throw claimed.error;
+  return { jobs: (claimed.data || []).map((row: any) => ({ id: row.id, order_id: row.order_id, kind: row.kind, attempts: row.attempts })) };
+}
+
+async function printJobsFinish(input: any) {
+  const id = uuid(input.id);
+  const status = clean(input.status, 12);
+  if (!id || !["done", "failed"].includes(status)) return { error: "invalid_print_job", status: 400 };
+  const result = await db.rpc("print_jobs_finish_v1", { p_id: id, p_status: status, p_error: clean(input.error, 200) || null });
+  if (result.error) throw result.error;
+  return { ok: result.data === true };
 }
 
 async function markOrderDelivered(input: any) {
@@ -6163,6 +6182,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_set_separator") result = await setOrderSeparator(input);
     else if (req.method === "POST" && action === "order_separation_item") result = await setOrderSeparationItem(input);
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
+    else if (req.method === "POST" && action === "print_jobs_claim") result = await printJobsClaim(input);
+    else if (req.method === "POST" && action === "print_jobs_finish") result = await printJobsFinish(input);
     else if (req.method === "POST" && action === "order_cancel") result = await cancelSiteOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_mark_delivered") result = await markOrderDelivered(input);
     else return json(req, { ok: false, error: "action_invalid" }, 400);
