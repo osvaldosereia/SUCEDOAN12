@@ -672,20 +672,27 @@
     }
   }
 
-  // Imprime direto (sem abrir o pedido): "label" = etiquetas 10x15, "ticket" = pedido 80 mm, "both" = os dois.
+  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 80 mm. Lança erro se não conseguir.
+  async function printKinds(orderId, kinds) {
+    const thermal = window.DonaThermalPrint;
+    if (!thermal) throw new Error("Impressão direta indisponível. Atualize a página (Ctrl+F5).");
+    if (kinds.some((kind) => !thermal.isConfigured(kind))) throw new Error("Escolha as impressoras em \"Impressoras\" antes de imprimir.");
+    const detail = await api("GET", "order_detail", { order_id: orderId });
+    const order = detail.order || {};
+    const info = { number: orderNumber(order), createdAt: date(order.created_at), delivery: scheduledDate(order), payment: paymentName(order) };
+    if (kinds.includes("label")) await window.DonaOrderLabels.printDirect(detail);
+    if (kinds.includes("ticket")) await thermal.printTicket(detail, info);
+  }
+
+  // Botões da lista: imprimem sem abrir o pedido.
   async function printOrderDocs(orderId, which, button) {
     const thermal = window.DonaThermalPrint;
-    if (!thermal) { toast("Impressão direta indisponível. Atualize a página (Ctrl+F5)."); return; }
     const kinds = which === "both" ? ["label", "ticket"] : [which];
-    if (kinds.some((kind) => !thermal.isConfigured(kind))) { toast("Escolha as impressoras em \"Impressoras\" antes de imprimir."); thermal.openSettings(); return false; }
+    if (thermal && kinds.some((kind) => !thermal.isConfigured(kind))) { toast("Escolha as impressoras em \"Impressoras\" antes de imprimir."); thermal.openSettings(); return false; }
     const original = button ? button.textContent : "";
     if (button) { button.disabled = true; button.textContent = "Imprimindo…"; }
     try {
-      const detail = await api("GET", "order_detail", { order_id: orderId });
-      const order = detail.order || {};
-      const info = { number: orderNumber(order), createdAt: date(order.created_at), delivery: scheduledDate(order), payment: paymentName(order) };
-      if (kinds.includes("label")) await window.DonaOrderLabels.printDirect(detail);
-      if (kinds.includes("ticket")) await thermal.printTicket(detail, info);
+      await printKinds(orderId, kinds);
       if (button) button.textContent = "Enviado ✓";
       return true;
     } catch (error) {
@@ -696,6 +703,39 @@
       if (button) window.setTimeout(() => { button.disabled = false; button.textContent = original; }, 1500);
     }
   }
+
+  // Estação de impressão: este computador imprime sozinho tudo que a fila pedir (separação concluída em qualquer aparelho).
+  const STATION_KEY = "dona-print-station-v1";
+  const stationState = { timer: null, busy: false };
+  function stationEnabled() { try { return localStorage.getItem(STATION_KEY) === "on"; } catch { return false; } }
+  async function stationTick() {
+    if (stationState.busy || !stationEnabled()) return;
+    const app = $("admin-app");
+    if (!app || app.hidden) return;
+    stationState.busy = true;
+    try {
+      const claim = await api("POST", "print_jobs_claim", { station: "loja", limit: 6 });
+      for (const job of claim.jobs || []) {
+        try {
+          await printKinds(job.order_id, [job.kind]);
+          await api("POST", "print_jobs_finish", { id: job.id, status: "done" });
+        } catch (error) {
+          try { await api("POST", "print_jobs_finish", { id: job.id, status: "failed", error: error instanceof Error ? error.message : "falha" }); } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // sem sessão ou sem rede: tenta de novo no próximo ciclo
+    } finally {
+      stationState.busy = false;
+    }
+  }
+  function syncStation() {
+    if (stationState.timer) { window.clearInterval(stationState.timer); stationState.timer = null; }
+    if (stationEnabled()) { stationState.timer = window.setInterval(stationTick, 5000); stationTick(); }
+  }
+  window.addEventListener("dona-print-station-changed", syncStation);
+  window.addEventListener("storage", (event) => { if (event.key === STATION_KEY) syncStation(); });
+  syncStation();
 
   async function completeSeparation() {
     const separation = state.separation;
@@ -713,11 +753,7 @@
       state.separation = null;
       toast("Separação confirmada. Total atualizado para " + money(applied.final_total ?? (result.prepared && result.prepared.final_total) ?? result.total ?? separation.order.total ?? 0) + ".");
       setStage("expedition");
-      // Separação concluída: imprime a etiqueta e o pedido sozinho, se as duas impressoras estiverem configuradas neste computador.
-      const thermal = window.DonaThermalPrint;
-      if (thermal?.isConfigured("label") && thermal.isConfigured("ticket")) {
-        printOrderDocs(separation.orderId, "both").then((done) => { if (done) toast("Etiqueta e pedido enviados para a impressora."); });
-      }
+      // A etiqueta e o pedido entram na fila de impressão no servidor; a estação da loja imprime.
     } catch (error) {
       $("separation-message").textContent = error.message || "Não foi possível concluir a separação.";
       try { await loadSeparation(separation.orderId); } catch (_) {}

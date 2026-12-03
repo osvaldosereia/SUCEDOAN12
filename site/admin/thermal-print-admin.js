@@ -167,11 +167,17 @@
       <p class="admin-muted">Instale e abra o QZ Tray neste computador (qz.io). Depois escolha qual impressora imprime cada coisa. Vale só para este navegador.</p>
       <label class="labels-count">Etiqueta da cesta (10x15 cm)<select id="thermal-label-printer"></select></label>
       <label class="labels-count">Pedido (80 mm de largura)<select id="thermal-ticket-printer"></select></label>
+      <label class="labels-count thermal-station"><span><input id="thermal-station" type="checkbox"> Este computador é a <strong>estação de impressão</strong></span><small class="admin-muted">Deixe o Admin aberto aqui. Quando qualquer pessoa concluir uma separação, em qualquer aparelho, a etiqueta e o pedido saem sozinhos nas impressoras acima.</small></label>
       <p id="thermal-status" class="form-message" role="status" aria-live="polite"></p>
       <footer class="orders-dialog-actions"><button id="thermal-save" class="button button-primary" type="button">Salvar</button><button id="thermal-test-label" class="button button-outline" type="button">Testar etiqueta</button><button id="thermal-test-ticket" class="button button-outline" type="button">Testar pedido</button><button class="button button-outline" type="button" data-thermal-close>Fechar</button></footer></div>`;
     document.body.appendChild(dialog);
     dialog.addEventListener("click", (event) => { if (event.target === dialog || event.target.closest("[data-thermal-close]")) dialog.close(); });
-    $("thermal-save").addEventListener("click", () => { writeConfig({ label: $("thermal-label-printer").value, ticket: $("thermal-ticket-printer").value }); status("Impressoras salvas."); });
+    $("thermal-save").addEventListener("click", () => {
+      writeConfig({ label: $("thermal-label-printer").value, ticket: $("thermal-ticket-printer").value });
+      try { localStorage.setItem("dona-print-station-v1", $("thermal-station").checked ? "on" : "off"); } catch { /* sem armazenamento */ }
+      window.dispatchEvent(new Event("dona-print-station-changed"));
+      status($("thermal-station").checked ? "Salvo. Esta é a estação de impressão: deixe o Admin aberto." : "Impressoras salvas.");
+    });
     $("thermal-test-label").addEventListener("click", () => test("label"));
     $("thermal-test-ticket").addEventListener("click", () => test("ticket"));
     return dialog;
@@ -202,6 +208,7 @@
     const config = readConfig();
     fillSelect($("thermal-label-printer"), config.label ? [config.label] : [], config.label);
     fillSelect($("thermal-ticket-printer"), config.ticket ? [config.ticket] : [], config.ticket);
+    try { $("thermal-station").checked = localStorage.getItem("dona-print-station-v1") === "on"; } catch { $("thermal-station").checked = false; }
     status("Procurando impressoras…");
     dialog.showModal();
     try {
