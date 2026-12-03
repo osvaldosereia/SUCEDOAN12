@@ -209,5 +209,15 @@
     dialog.showModal();
   }
 
-  window.DonaOrderLabels = { open, drawLabel, buildPdf, phonePretty, describe };
+  // Impressão direta, sem janela: uma etiqueta por volume do pedido.
+  async function printDirect(detail) {
+    const data = describe(detail);
+    const total = Math.min(12, Math.max(1, Math.round(Number(detail?.label?.volumes) || 1)));
+    const pages = [];
+    for (let v = 1; v <= total; v += 1) pages.push(drawLabel(data, v, total));
+    await window.DonaThermalPrint.printLabels(pages);
+    return total;
+  }
+
+  window.DonaOrderLabels = { printDirect, open, drawLabel, buildPdf, phonePretty, describe };
 })();

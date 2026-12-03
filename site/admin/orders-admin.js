@@ -244,6 +244,7 @@
       const deleteAction = cancelable
         ? "<button class='button button-outline order-delete' type='button' data-order-delete='" + esc(order.id) + "'" + (state.deletingOrderId === order.id ? " disabled" : "") + ">Excluir</button>"
         : "";
+      const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta 10x15</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
       const phone = order.phone_e164 || order.phone || "";
       const sourcePhone = order.source_whatsapp_phone_e164 || "";
       const sourceChannel = order.source_whatsapp_channel || "";
@@ -279,7 +280,7 @@
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + conversationAction + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -671,6 +672,31 @@
     }
   }
 
+  // Imprime direto (sem abrir o pedido): "label" = etiquetas 10x15, "ticket" = pedido 80 mm, "both" = os dois.
+  async function printOrderDocs(orderId, which, button) {
+    const thermal = window.DonaThermalPrint;
+    if (!thermal) { toast("Impressão direta indisponível. Atualize a página (Ctrl+F5)."); return; }
+    const kinds = which === "both" ? ["label", "ticket"] : [which];
+    if (kinds.some((kind) => !thermal.isConfigured(kind))) { toast("Escolha as impressoras em \"Impressoras\" antes de imprimir."); thermal.openSettings(); return false; }
+    const original = button ? button.textContent : "";
+    if (button) { button.disabled = true; button.textContent = "Imprimindo…"; }
+    try {
+      const detail = await api("GET", "order_detail", { order_id: orderId });
+      const order = detail.order || {};
+      const info = { number: orderNumber(order), createdAt: date(order.created_at), delivery: scheduledDate(order), payment: paymentName(order) };
+      if (kinds.includes("label")) await window.DonaOrderLabels.printDirect(detail);
+      if (kinds.includes("ticket")) await thermal.printTicket(detail, info);
+      if (button) button.textContent = "Enviado ✓";
+      return true;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Não foi possível imprimir.");
+      if (button) button.textContent = original;
+      return false;
+    } finally {
+      if (button) window.setTimeout(() => { button.disabled = false; button.textContent = original; }, 1500);
+    }
+  }
+
   async function completeSeparation() {
     const separation = state.separation;
     if (!separation || state.busy) return;
@@ -687,6 +713,11 @@
       state.separation = null;
       toast("Separação confirmada. Total atualizado para " + money(applied.final_total ?? (result.prepared && result.prepared.final_total) ?? result.total ?? separation.order.total ?? 0) + ".");
       setStage("expedition");
+      // Separação concluída: imprime a etiqueta e o pedido sozinho, se as duas impressoras estiverem configuradas neste computador.
+      const thermal = window.DonaThermalPrint;
+      if (thermal?.isConfigured("label") && thermal.isConfigured("ticket")) {
+        printOrderDocs(separation.orderId, "both").then((done) => { if (done) toast("Etiqueta e pedido enviados para a impressora."); });
+      }
     } catch (error) {
       $("separation-message").textContent = error.message || "Não foi possível concluir a separação.";
       try { await loadSeparation(separation.orderId); } catch (_) {}
@@ -718,6 +749,7 @@
       return;
     }
     if (button.dataset.orderOpen) openOrder(button.dataset.orderOpen);
+    if (button.dataset.orderPrint) printOrderDocs(button.dataset.orderPrintId, button.dataset.orderPrint, button);
     if (button.dataset.orderConfirm) confirmOrder(button.dataset.orderConfirm);
     if (button.dataset.orderSeparate) openSeparation(button.dataset.orderSeparate);
     if (button.dataset.orderDeliveryOpen) window.DonaDeliveryAdmin?.openForOrder(button.dataset.orderDeliveryOpen);
