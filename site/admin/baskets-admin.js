@@ -314,6 +314,29 @@
     option.metadata = metadata;
   }
 
+  // Substituto: quando o produto padrão acaba, o site coloca este no lugar e o Admin avisa no celular.
+  function setOptionSubstitute(option, productId) {
+    const metadata = { ...(option.metadata || {}) };
+    if (productId) metadata.substitute_product_id = String(productId);
+    else delete metadata.substitute_product_id;
+    option.metadata = metadata;
+  }
+
+  function substituteMarkup(type, key, option, name) {
+    if (!optionIsIncluded(option)) return "";
+    const current = String(option?.metadata?.substitute_product_id || "");
+    const choices = (type.options || []).filter((other) => String(other.product_id) !== String(option.product_id));
+    if (!choices.length) return '<small class="basket-option-substitute is-missing">Sem substituto: adicione outro produto a esta sessão.</small>';
+    const valid = choices.some((other) => String(other.product_id) === current);
+    return '<label class="basket-option-substitute' + (valid ? "" : " is-missing") + '"><span>Se acabar, entra:</span>' +
+      '<select data-option-substitute="' + esc(key) + '" data-product-id="' + esc(option.product_id) + '" aria-label="Produto que substitui ' + esc(name) + ' quando acabar">' +
+      '<option value=""' + (valid ? "" : " selected") + '>Escolha o substituto</option>' +
+      choices.map((other) => {
+        const id = String(other.product_id);
+        return '<option value="' + esc(id) + '"' + (valid && id === current ? " selected" : "") + '>' + esc(optionProduct(other).name || "Produto") + '</option>';
+      }).join("") + '</select></label>';
+  }
+
   function aisleSelectMarkup(type, key) {
     if (!Array.isArray(state.aisles)) return "";
     const current = String(type.aisle_key || "");
@@ -331,6 +354,7 @@
       (type.options || []).map((option) => [
         String(option.product_id),
         optionRole(option),
+        String(option?.metadata?.substitute_product_id || ""),
         Object.entries(option.quantities || {})
           .map(([basketId, quantity]) => [String(basketId).toLowerCase(), Number(quantity || 0)])
           .filter(([, quantity]) => quantity !== 0)
@@ -385,7 +409,7 @@
         '<td class="basket-grid-product-cell"><div class="basket-grid-product">' + productImageMarkup(product, "basket-grid-option-photo") +
           '<div class="basket-grid-option-copy"><strong>' + esc(name) + '</strong><span>' + esc(brand || "Marca e SKU não informados") + '</span>' +
           '<small><b>' + money(price) + '</b> / un. · ' + esc(stock) + esc(physical) + ' · ' + esc(costText(product)) + '</small>' +
-          '<small class="basket-option-status ' + status.className + '">' + status.text + '</small></div></div></td>' +
+          '<small class="basket-option-status ' + status.className + '">' + status.text + '</small>' + substituteMarkup(type, key, option, name) + '</div></div></td>' +
         roleCell + quantityCells +
         '<td class="basket-grid-actions-cell"><button class="text-button product-edit-mini" type="button" data-edit-product="' + esc(productId) + '">Editar</button>' +
           '<button class="text-button danger-text" type="button" data-remove-option="true" data-type-key="' + esc(key) + '" data-product-id="' + esc(productId) + '" aria-label="Remover ' + esc(name) + ' da sessão">Remover</button></td>' +
@@ -1979,7 +2003,8 @@
     $("admin-baskets").addEventListener("change", (event) => {
       const aisleKey = event.target.dataset.typeAisle;
       const roleKey = event.target.dataset.optionRole;
-      const key = aisleKey || roleKey;
+      const substituteKey = event.target.dataset.optionSubstitute;
+      const key = aisleKey || roleKey || substituteKey;
       if (!key) return;
       const type = findType(key);
       if (!type) return;
@@ -1991,6 +2016,12 @@
       }
       const option = (type.options || []).find((row) => String(row.product_id) === String(event.target.dataset.productId || ""));
       if (!option) return;
+      if (substituteKey) {
+        setOptionSubstitute(option, event.target.value);
+        event.target.closest(".basket-option-substitute")?.classList.toggle("is-missing", !event.target.value);
+        markDirty();
+        return;
+      }
       setOptionRole(option, event.target.value);
       const row = event.target.closest(".basket-grid-option");
       if (row) {

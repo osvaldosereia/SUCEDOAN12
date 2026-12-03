@@ -34,7 +34,7 @@ function quantityOf(value) {
 
 // A versão ignora cestas com quantidade zero: criar uma cesta nova não muda a versão
 // das sessões em que ela ainda não tem nada. O corredor da sessão e o papel de cada
-// produto no site ("leve" ou "oculto"; "troca" é o padrão) também entram na versão.
+// produto no site ("leve" ou "oculto"; "troca" é o padrão) e o substituto de cada produto também entram na versão.
 export function basketGridTypeVersion(type) {
   const title = String(type?.title ?? "").trim();
   const options = (Array.isArray(type?.options) ? type.options : []).map((option) => {
@@ -45,7 +45,8 @@ export function basketGridTypeVersion(type) {
       .map(([basketId, quantity]) => basketId + "=" + quantity)
       .join(",");
     const role = String(option?.metadata?.site_role || "");
-    return lowerId(option?.product_id) + ":" + quantities + (role && role !== "troca" ? "#" + role : "");
+    const substitute = lowerId(option?.metadata?.substitute_product_id);
+    return lowerId(option?.product_id) + ":" + quantities + (role && role !== "troca" ? "#" + role : "") + (substitute ? ">" + substitute : "");
   });
   const aisle = String(type?.aisle_key ?? "").trim();
   return hashText(title + "|" + options.join(";") + (aisle ? "|aisle=" + aisle : ""));
