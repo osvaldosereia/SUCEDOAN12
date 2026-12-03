@@ -131,7 +131,7 @@
     dialog = document.createElement("dialog");
     dialog.id = "order-labels-dialog";
     dialog.className = "orders-dialog";
-    dialog.innerHTML = `<div class="orders-dialog-panel"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
+    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
       <p id="order-labels-note" class="admin-muted"></p>
       <label class="labels-count">Quantidade de volumes <input id="order-labels-count" type="number" min="1" max="12" step="1" inputmode="numeric"></label>
       <p id="order-labels-status" class="form-message" role="status" aria-live="polite"></p>

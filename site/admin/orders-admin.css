@@ -499,3 +499,9 @@
   .separation-stamp { font-size: 1.55rem; padding: 8px 14px; }
   .separation-stamp.is-missing { font-size: 1.3rem; }
 }
+
+.orders-heading-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.orders-dialog-body .labels-count { display: grid; gap: 6px; margin: 8px 0; font-weight: 700; }
+.orders-dialog-body .labels-count input,
+.orders-dialog-body .labels-count select { width: 100%; max-width: 360px; min-height: 42px; padding: 8px 10px; border: 1px solid #d8cbc7; border-radius: 9px; background: #fff; color: #302521; font: inherit; }
+.orders-dialog-body > .admin-muted { margin: 0 0 10px; }

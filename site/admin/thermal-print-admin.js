@@ -163,7 +163,7 @@
     dialog = document.createElement("dialog");
     dialog.id = "thermal-printers-dialog";
     dialog.className = "orders-dialog";
-    dialog.innerHTML = `<div class="orders-dialog-panel"><header class="orders-dialog-heading"><div><p class="eyebrow">Impressão direta · QZ Tray</p><h2>Impressoras</h2></div><button class="icon-button" type="button" data-thermal-close aria-label="Fechar">×</button></header>
+    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Impressão direta · QZ Tray</p><h2>Impressoras</h2></div><button class="icon-button" type="button" data-thermal-close aria-label="Fechar">×</button></header>
       <p class="admin-muted">Instale e abra o QZ Tray neste computador (qz.io). Depois escolha qual impressora imprime cada coisa. Vale só para este navegador.</p>
       <label class="labels-count">Etiqueta da cesta (10x15 cm)<select id="thermal-label-printer"></select></label>
       <label class="labels-count">Pedido (80 mm de largura)<select id="thermal-ticket-printer"></select></label>

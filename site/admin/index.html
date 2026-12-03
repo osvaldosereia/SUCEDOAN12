@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="ana-switches-admin.css?v=1">
   <link rel="stylesheet" href="builder-categories-admin.css?v=1">
   <link rel="stylesheet" href="whatsapp-campaign-report.css?v=1">
-  <link rel="stylesheet" href="orders-admin.css?v=21">
+  <link rel="stylesheet" href="orders-admin.css?v=22">
   <link rel="stylesheet" href="delivery-admin.css?v=16">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
@@ -38,8 +38,8 @@
   <script src="receipts-admin.js?v=1" defer></script>
   <script src="ana-switches-admin.js?v=1" defer></script>
   <script src="ana-voice-admin.js?v=1" defer></script>
-  <script src="labels-admin.js?v=3" defer></script>
-  <script src="thermal-print-admin.js?v=1" defer></script>
+  <script src="labels-admin.js?v=4" defer></script>
+  <script src="thermal-print-admin.js?v=2" defer></script>
   <script src="builder-categories-admin.js?v=1" defer></script>
   <script src="orders-admin.js?v=26" defer></script>
   <script type="module" src="delivery-admin.js?v=19"></script>
@@ -424,7 +424,7 @@
       </section>
 
       <section class="admin-view" data-panel="orders" hidden>
-        <div class="section-title orders-heading"><div><h2>Pedidos</h2><p>Confirme os novos pedidos, faça a separação e acompanhe a expedição.</p></div><button id="orders-reload" class="button button-outline" type="button">Atualizar</button></div>
+        <div class="section-title orders-heading"><div><h2>Pedidos</h2><p>Confirme os novos pedidos, faça a separação e acompanhe a expedição.</p></div><div class="orders-heading-actions"><button id="orders-printers-open" class="button button-outline" type="button">Impressoras</button><button id="orders-reload" class="button button-outline" type="button">Atualizar</button></div></div>
         <nav class="orders-tabs" aria-label="Etapas dos pedidos">
           <button class="orders-tab active" type="button" data-order-stage="new">NOVO</button>
           <button class="orders-tab" type="button" data-order-stage="separating">SEPARAR</button>
@@ -698,7 +698,7 @@
       <header class="orders-dialog-heading"><div><p class="eyebrow">Detalhes do pedido</p><h2 id="order-detail-title">Pedido</h2></div><button class="icon-button" type="button" data-orders-close="order-detail-dialog" aria-label="Fechar">×</button></header>
       <div id="order-detail-summary" class="order-detail-summary"></div>
       <div id="order-detail-items" class="order-detail-items"></div>
-      <footer class="orders-dialog-actions"><button id="order-labels-open" class="button button-primary" type="button" hidden>Etiquetas 10x15</button><button id="order-ticket-print" class="button button-primary" type="button" hidden>Imprimir pedido 80 mm</button><button id="orders-printers-open" class="button button-outline" type="button">Impressoras</button><button class="button button-outline" type="button" data-orders-close="order-detail-dialog">Fechar</button></footer>
+      <footer class="orders-dialog-actions"><button id="order-labels-open" class="button button-primary" type="button" hidden>Etiquetas 10x15</button><button id="order-ticket-print" class="button button-primary" type="button" hidden>Imprimir pedido 80 mm</button><button class="button button-outline" type="button" data-orders-close="order-detail-dialog">Fechar</button></footer>
     </section>
   </dialog>
 
