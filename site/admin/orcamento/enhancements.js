@@ -45,7 +45,7 @@ function renderMultiplierView(){
   const unit=baseFinalTotal(),total=unit*generalMultiplier;
 
   if(multiplierUnitValue)multiplierUnitValue.textContent=formatBRL(unit);
-  if(multiplierTotalValue)multiplierTotalValue.textContent=formatBRL(total);
+  if(multiplierTotalValue&&document.activeElement!==multiplierTotalValue)multiplierTotalValue.value=total.toFixed(2).replace('.',',');
 
   if(summaryBasketCountRow){
     const value=summaryBasketCountRow.querySelector('strong');
@@ -109,14 +109,29 @@ function installMultiplier(){
     <button class="btn btn-primary" type="button" id="applyGeneralMultiplier">Aplicar</button>
     <div class="quote-multiplier-values">
       <div><span>Valor de 1 cesta</span><strong id="quoteMultiplierUnitValue">R$ 0,00</strong></div>
-      <div><span>Total do orçamento</span><strong id="quoteMultiplierTotalValue">R$ 0,00</strong></div>
-    </div>`;
+      <div class="quote-multiplier-total-field"><label for="quoteMultiplierTotalInput">Total do orçamento</label><input id="quoteMultiplierTotalInput" inputmode="decimal" autocomplete="off" value="0,00" aria-label="Valor total do orçamento para todas as cestas"></div>
+    </div>
+    <small class="quote-multiplier-hint">Digite o valor total das cestas e o valor de 1 cesta é recalculado (total ÷ quantidade).</small>`;
 
   itemEditor.parentElement.insertBefore(box,itemEditor);
   multiplierInput=$('quoteGeneralMultiplier');
   multiplierUnitValue=$('quoteMultiplierUnitValue');
-  multiplierTotalValue=$('quoteMultiplierTotalValue');
+  multiplierTotalValue=$('quoteMultiplierTotalInput');
 
+  const applyTotal=()=>{
+    const total=parseMoney(multiplierTotalValue.value);
+    const unit=Math.round(total/generalMultiplier*100)/100;
+    const manual=$('manualTotal');
+    if(!manual)return;
+    manual.value=unit.toFixed(2).replace('.',',');
+    manual.dispatchEvent(new Event('input',{bubbles:true}));
+    manual.dispatchEvent(new Event('change',{bubbles:true}));
+    setDirty(true);
+    multiplierTotalValue.value=(unit*generalMultiplier).toFixed(2).replace('.',',');
+    queueRender();
+  };
+  multiplierTotalValue.addEventListener('change',applyTotal);
+  multiplierTotalValue.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();applyTotal();}});
   const apply=()=>setMultiplier(multiplierInput.value,{markDirty:true});
   $('applyGeneralMultiplier')?.addEventListener('click',apply);
   multiplierInput.addEventListener('keydown',event=>{
