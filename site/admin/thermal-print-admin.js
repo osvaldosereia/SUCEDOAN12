@@ -131,9 +131,9 @@
     return canvas;
   }
 
-  function ticketData(detail) {
+  function ticketData(detail, givenInfo) {
     const order = detail?.order || {};
-    const info = window.__donaOrderPrintInfo || {};
+    const info = givenInfo || window.__donaOrderPrintInfo || {};
     const describe = window.DonaOrderLabels?.describe?.(detail) || {};
     const items = (Array.isArray(detail?.items) ? detail.items : []).map((item) => ({
       name: String(item.name || "Produto"), quantity: Number(item.quantity || 0), total: Number(item.line_total ?? Number(item.unit_price || 0) * Number(item.quantity || 0)),
@@ -149,9 +149,9 @@
     };
   }
 
-  async function printTicket(detail) {
+  async function printTicket(detail, info) {
     if (!detail?.order) throw new Error("Abra um pedido antes de imprimir.");
-    const canvas = drawTicket(ticketData(detail));
+    const canvas = drawTicket(ticketData(detail, info));
     const heightMm = Math.round(canvas.height / DPI * 25.4 * 10) / 10;
     return printCanvases("ticket", [canvas], { widthMm: 80, heightMm });
   }

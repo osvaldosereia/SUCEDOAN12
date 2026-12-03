@@ -505,3 +505,5 @@
 .orders-dialog-body .labels-count input,
 .orders-dialog-body .labels-count select { width: 100%; max-width: 360px; min-height: 42px; padding: 8px 10px; border: 1px solid #d8cbc7; border-radius: 9px; background: #fff; color: #302521; font: inherit; }
 .orders-dialog-body > .admin-muted { margin: 0 0 10px; }
+.order-print-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.order-print-actions .button { flex: 1 1 auto; min-height: 36px; padding: 6px 10px; font-size: .8rem; white-space: nowrap; }
