@@ -152,7 +152,7 @@ test("sair apaga a sessão, avisa o servidor e recarrega a página", async () =>
   await signIn(env);
   await env.el("admin-logout").handlers.click();
   assert.equal(env.storage.has("dona-antonia-admin-user-session-v1"), false);
-  assert.ok(env.state.calls.some((c) => c.url.endsWith("/auth/v1/logout")));
+  assert.ok(env.state.calls.some((c) => c.url.endsWith("/auth/v1/logout?scope=local")));
   assert.equal(env.state.reloads, 1);
 });
 
