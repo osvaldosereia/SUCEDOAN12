@@ -14,8 +14,10 @@ async function stockBreakdownMap(ids:string[]){
       db.from("products").select("id,stock").in("id",batch),
       db.from("basket_locked_component_stock_v1").select("product_id,basket_locked_quantity").in("product_id",batch)
     ]);
-    if(products.error)throw products.error;if(locks.error)throw locks.error;
-    const lockedById=new Map((locks.data||[]).map((x:any)=>[String(x.product_id),Math.max(0,Number(x.basket_locked_quantity||0))]));
+    if(products.error)throw products.error;
+    // A view de bloqueio de cestas foi aposentada; sem ela, nada fica bloqueado (antes derrubava toda a listagem com 500).
+    if(locks.error&&!/basket_locked_component_stock_v1|schema cache|does not exist/i.test(String(locks.error.message||"")))throw locks.error;
+    const lockedById=new Map((locks.error?[]:(locks.data||[])).map((x:any)=>[String(x.product_id),Math.max(0,Number(x.basket_locked_quantity||0))]));
     for(const p of products.data||[]){
       const base=Math.max(0,Number(p.stock||0)),locked=Number(lockedById.get(String(p.id))||0);
       out.set(String(p.id),{physical_stock:base,effective_stock:base,basket_locked:locked,
@@ -256,8 +258,8 @@ async function basketKitProductIds(){
     db.from("basket_templates").select("id").eq("is_active",true),
     db.from("basket_kit_templates").select("id").eq("is_active",true)
   ]);
-  if(b.error)throw b.error;if(k.error)throw k.error;
-  const basketIds=(b.data||[]).map((x:any)=>x.id),kitIds=(k.data||[]).map((x:any)=>x.id);
+  if(b.error)throw b.error;if(k.error&&!/basket_kit_template|schema cache|does not exist/i.test(String(k.error.message||"")))throw k.error;
+  const basketIds=(b.data||[]).map((x:any)=>x.id),kitIds=(k.error?[]:(k.data||[])).map((x:any)=>x.id);
   const out=new Set<string>();
   if(basketIds.length){
     const bi=await db.from("basket_template_items").select("id,product_id").in("basket_id",basketIds).limit(10000);
@@ -284,11 +286,13 @@ async function productOperationalMetaMap(ids:string[]){
     db.from("product_inventory_lots").select("product_id,expiration_date,quantity_on_hand,quantity_reserved,status").in("product_id",clean),
     db.from("basket_kit_template_items").select("product_id,kit_template_id").in("product_id",clean)
   ]);
-  if(lots.error)throw lots.error;if(items.error)throw items.error;
+  if(lots.error)throw lots.error;
+  // Tabelas de kits legados foram aposentadas: sem elas, não há kits vinculados (antes derrubava a listagem com 500).
+  const kitsGone=Boolean(items.error&&/basket_kit_template|schema cache|does not exist/i.test(String(items.error.message||"")));if(items.error&&!kitsGone)throw items.error;
   for(const l of lots.data||[]){const pid=String(l.product_id||"");const o=out.get(pid);if(!o||String(l.status||"")!=="active")continue;const available=Number(l.quantity_on_hand||0)-Number(l.quantity_reserved||0);if(available<=0)continue;o.active_lot_count+=1;if(l.expiration_date&&(!o.next_expiration_date||String(l.expiration_date)<String(o.next_expiration_date)))o.next_expiration_date=String(l.expiration_date)}
-  const kitIds=[...new Set((items.data||[]).map((x:any)=>String(x.kit_template_id||"")).filter(Boolean))];let kits:any[]=[];if(kitIds.length){const kr=await db.from("basket_kit_templates").select("id,name,kind,is_active,basket_id").in("id",kitIds);if(kr.error)throw kr.error;kits=kr.data||[]}
+  const kitIds=[...new Set((kitsGone?[]:(items.data||[])).map((x:any)=>String(x.kit_template_id||"")).filter(Boolean))];let kits:any[]=[];if(kitIds.length){const kr=await db.from("basket_kit_templates").select("id,name,kind,is_active,basket_id").in("id",kitIds);if(kr.error)throw kr.error;kits=kr.data||[]}
   const kitMap=new Map(kits.map((k:any)=>[String(k.id),k]));
-  for(const x of items.data||[]){const o=out.get(String(x.product_id||"")),k:any=kitMap.get(String(x.kit_template_id||""));if(!o||!k)continue;if(!o.linked_kits.some((z:any)=>String(z.id)===String(k.id)))o.linked_kits.push({id:k.id,basket_id:k.basket_id||null,name:k.name||"Kit",kind:k.kind||null,active:k.is_active!==false})}
+  for(const x of (kitsGone?[]:(items.data||[]))){const o=out.get(String(x.product_id||"")),k:any=kitMap.get(String(x.kit_template_id||""));if(!o||!k)continue;if(!o.linked_kits.some((z:any)=>String(z.id)===String(k.id)))o.linked_kits.push({id:k.id,basket_id:k.basket_id||null,name:k.name||"Kit",kind:k.kind||null,active:k.is_active!==false})}
   for(const o of out.values())o.linked_kits.sort((a:any,b:any)=>String(a.name||"").localeCompare(String(b.name||""),"pt-BR"));
   return out;
 }
