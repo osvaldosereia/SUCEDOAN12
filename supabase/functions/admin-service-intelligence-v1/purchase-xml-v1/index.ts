@@ -38,11 +38,14 @@ async function auth(r:Request){
   return {ok:true,internal:false,user_id:u.data.user.id,role:a.data.role||"viewer"};
 }
 async function reserve(){const q=await sb.rpc("reserve_bling_hub_rate_slot_v2",{});if(q.error)throw new Error("rate_slot_failed");const ms=Math.max(0,Number(q.data||0));if(ms)await sleep(ms)}
+async function cachedToken():Promise<string>{try{const c=await sb.rpc("get_bling_access_token_cache_v1");return clean(c.data?.token,5000)}catch{return ""}}
 async function oauth(){
+  const hit=await cachedToken();if(hit)return hit;
   const owner=crypto.randomUUID();
   const lk=await sb.rpc("claim_bling_hub_oauth_lock_v2",{p_owner:owner,p_ttl_seconds:90});
   if(lk.error||lk.data!==true)throw new Error("oauth_busy");
   try{
+    const again=await cachedToken();if(again)return again;
     const q=await sb.rpc("get_bling_api_credentials_v1");
     if(q.error)throw new Error("credentials_lookup_failed");
     const id=clean(q.data?.client_id,500),secret=clean(q.data?.client_secret,500),refresh=clean(q.data?.refresh_token,5000);
@@ -60,6 +63,7 @@ async function oauth(){
       const s=await sb.rpc("set_bling_api_refresh_token_v1",{p_refresh_token:String(last.d.refresh_token)});
       if(s.error)throw new Error("refresh_token_persist_failed");
     }
+    try{await sb.rpc("set_bling_access_token_cache_v1",{p_token:String(last.d.access_token),p_expires_in:Number(last.d.expires_in)||3600})}catch{}
     return String(last.d.access_token);
   }finally{await sb.rpc("release_bling_hub_oauth_lock_v2",{p_owner:owner})}
 }
