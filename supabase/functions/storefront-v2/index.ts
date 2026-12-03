@@ -126,6 +126,8 @@ async function moldDetail(basketId:string,compositionNumber:number,selections:an
         const productId=String(option.product_id);
         rows.push({product_id:productId,quantity});
         baselineProductIds.add(productId);
+        const substituteId=uid(option?.metadata?.substitute_product_id);
+        if(substituteId&&substituteId!==productId)baselineProductIds.add(substituteId);
       }
     });
     baselineByPosition.set(positionId,rows);
@@ -180,7 +182,15 @@ async function moldDetail(basketId:string,compositionNumber:number,selections:an
     }else if(requestedRow){
       rawSelectedOptions=[{product_id:fallbackId,quantity:requestedRow.quantity??0}];
     }else{
-      rawSelectedOptions=(baselineByPosition.get(positionId)||[]).slice();
+      rawSelectedOptions=(baselineByPosition.get(positionId)||[]).map((row:any)=>{
+        // Padrão acabou: entra o substituto escolhido no Admin, se ele estiver disponível.
+        const stockOf=(id:string)=>products.get(id)?.is_active===true?Math.max(0,Number(available.get(id)||0)):0;
+        if(stockOf(row.product_id)>=row.quantity)return row;
+        const own=linkedOptions.find((option:any)=>String(option.product_id)===row.product_id);
+        const substituteId=uid(own?.metadata?.substitute_product_id);
+        const linkedSubstitute=substituteId&&linkedOptions.some((option:any)=>String(option.product_id)===substituteId);
+        return linkedSubstitute&&stockOf(substituteId)>=row.quantity?{product_id:substituteId,quantity:row.quantity}:row;
+      });
       if(!rawSelectedOptions.length){
         const firstActive=linkedOptions.find((option:any)=>products.get(String(option.product_id))?.is_active===true);
         rawSelectedOptions=[{product_id:String(firstActive?.product_id||fallbackId),quantity:0}];

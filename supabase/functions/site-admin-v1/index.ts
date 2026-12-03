@@ -1427,6 +1427,12 @@ async function basketGridSave(input: any, context: BasketGridSaveContext = {}) {
       if (!["troca", "leve", "ambos", "oculto"].includes(String(metadata.site_role))) delete metadata.site_role;
       optionInputs.push({ product_id: productId, metadata });
     }
+    // Substituto: outro produto da mesma sessão que entra no lugar quando este acabar.
+    for (const option of optionInputs) {
+      const substituteId = uuid(option.metadata.substitute_product_id);
+      if (substituteId && substituteId !== option.product_id && productIds.has(substituteId)) option.metadata.substitute_product_id = substituteId;
+      else delete option.metadata.substitute_product_id;
+    }
     if (!optionInputs.length) return { status: 400, error: "basket_grid_session_products_required", message: "Cada sessão precisa ter ao menos um produto cadastrado." };
 
     const legacyDefault = uuid(type?.default_product_id)
