@@ -353,8 +353,11 @@
       const order = result.order || {};
       state.currentOrder = order;
       window.__donaOrderDetail = result;
+      window.__donaOrderPrintInfo = { number: orderNumber(order), createdAt: date(order.created_at), delivery: scheduledDate(order), payment: paymentName(order) };
       const labelsButton = $("order-labels-open");
       if (labelsButton) labelsButton.hidden = false;
+      const ticketButton = $("order-ticket-print");
+      if (ticketButton) ticketButton.hidden = false;
       $("order-detail-title").textContent = "Pedido " + orderNumber(order);
       $("order-detail-summary").innerHTML =
         "<div><span>Cliente</span><strong>" + esc(customerName(order)) + "</strong></div>" +

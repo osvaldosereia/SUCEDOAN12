@@ -151,12 +151,23 @@
     const status = $("order-labels-status");
     status.textContent = "Montando etiquetas…";
     try {
+      if (print && window.DonaThermalPrint?.isConfigured("label")) {
+        const pages = [];
+        for (let v = 1; v <= total; v += 1) pages.push(drawLabel(current.data, v, total));
+        try {
+          await window.DonaThermalPrint.printLabels(pages);
+          status.textContent = total + " etiqueta(s) enviada(s) para a impressora.";
+          return;
+        } catch (error) {
+          status.textContent = (error instanceof Error ? error.message : "Falha na impressão direta.") + " Abrindo o PDF no lugar…";
+        }
+      }
       const pdf = await buildPdf(current.data, total);
       const url = URL.createObjectURL(pdf);
       if (print) {
         const win = window.open(url, "_blank");
         if (!win) throw new Error("O navegador bloqueou a janela. Permita pop-ups ou use Baixar PDF.");
-        status.textContent = "Etiquetas abertas. Escolha a impressora térmica e o papel 10x15.";
+        status.textContent = "Etiquetas abertas. Escolha a impressora térmica e o papel 10x15 (ou configure a impressão direta em Pedidos › Impressoras).";
       } else {
         const link = document.createElement("a");
         link.href = url; link.download = `etiquetas-${current.data.number}.pdf`;
@@ -169,18 +180,25 @@
     }
   }
 
-  function open(detail) {
+  function describe(detail) {
     const order = detail?.order || {};
     const label = detail?.label || { volumes: 1, basket_names: [], extra_products: 0 };
     const number = String(order.order_number || order.public_code || String(order.id || "").slice(0, 8)).toUpperCase();
-    current = { data: {
+    return {
       number,
       name: customerName(order),
       phone: phonePretty(order.phone_e164 || order.phone || ""),
       address: addressText(order),
       reference: referenceText(order),
       basket: (label.basket_names || []).join(" + "),
-    } };
+    };
+  }
+
+  function open(detail) {
+    const order = detail?.order || {};
+    const label = detail?.label || { volumes: 1, basket_names: [], extra_products: 0 };
+    const number = describe(detail).number;
+    current = { data: describe(detail) };
     const dialog = ensureDialog();
     $("order-labels-title").textContent = "Etiquetas · pedido " + number;
     $("order-labels-note").textContent = label.basket_names?.length
@@ -191,5 +209,5 @@
     dialog.showModal();
   }
 
-  window.DonaOrderLabels = { open, drawLabel, buildPdf, phonePretty };
+  window.DonaOrderLabels = { open, drawLabel, buildPdf, phonePretty, describe };
 })();
