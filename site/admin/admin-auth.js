@@ -160,13 +160,29 @@
       return nativeFetch(input, init);
     }
     const source = init && init.headers ? init.headers : (input && input.headers) || undefined;
-    const headers = new Headers(source);
-    headers.delete("x-admin-code");
-    headers.set("authorization", "Bearer " + token);
-    if (typeof Request !== "undefined" && input instanceof Request) {
-      return nativeFetch(new Request(input, { ...(init || {}), headers }));
+    const send = (accessToken) => {
+      const headers = new Headers(source);
+      headers.delete("x-admin-code");
+      headers.set("authorization", "Bearer " + accessToken);
+      if (typeof Request !== "undefined" && input instanceof Request) {
+        return nativeFetch(new Request(input, { ...(init || {}), headers }));
+      }
+      return nativeFetch(input, { ...(init || {}), headers });
+    };
+    const response = await send(token);
+    if (response.status !== 401 || !session) return response;
+    // 401 com sessão salva: renova o token uma vez e repete. Se a sessão foi encerrada
+    // (por exemplo, ao sair em outro aparelho), volta para a tela de entrada em vez de falhar em cada botão.
+    try {
+      session.expiresAt = 0;
+      const renewed = await freshAccessToken();
+      if (!renewed) { window.location.reload(); return response; }
+      const retry = await send(renewed);
+      if (retry.status === 401) { clearUserSession(); window.location.reload(); }
+      return retry;
+    } catch (_) {
+      return response;
     }
-    return nativeFetch(input, { ...(init || {}), headers });
   };
 
   window.DonaAdminAuth = {
@@ -248,12 +264,13 @@
     clearUserSession();
     if (token) {
       try {
-        await nativeFetch(supabaseUrl + "/auth/v1/logout", {
+        await nativeFetch(supabaseUrl + "/auth/v1/logout?scope=local", {
           method: "POST",
           headers: { apikey: publishableKey, Authorization: "Bearer " + token },
         });
       } catch (_) {
         // Sair no aparelho já foi feito; encerrar no servidor é um extra.
+        // scope=local: sair aqui não derruba o login dos outros aparelhos da mesma conta.
       }
     }
     window.location.reload();
