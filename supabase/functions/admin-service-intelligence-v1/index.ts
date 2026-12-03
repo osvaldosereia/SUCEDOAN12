@@ -1030,6 +1030,11 @@ async function blingOauthCallback(sb:any,req:Request){
     return redirect("error","token_exchange_failed");
   }
   const saved=await sb.rpc("set_bling_api_refresh_token_v1",{p_refresh_token:refresh});if(saved.error)throw saved.error;
+  try{
+    const access=clean(data?.access_token,5000);
+    if(access)await sb.rpc("set_bling_access_token_cache_v1",{p_token:access,p_expires_in:Number(data?.expires_in)||3600});
+    else await sb.rpc("clear_bling_access_token_cache_v1");
+  }catch{}
   const now=new Date().toISOString();
   await sb.rpc("merge_bling_hub_runtime_metadata_v2",{p_patch:{oauth_exchange_v1:{expires_at:null,consumed_at:now,last_result:"success",nonce_sha256:null}}});
   await sb.from("bling_hub_runtime_v2").update({last_oauth_check_at:now,last_oauth_ok_at:now,last_oauth_error:null,updated_at:now}).eq("id",1);
@@ -5875,7 +5880,22 @@ async function blingHubReserveSlot(sb:any){
   const wait=Math.max(0,Number(q.data||0));
   if(wait)await sleep(wait);
 }
+// O Bling devolve um refresh token novo a cada renovação; renovar a cada chamada multiplica o risco de perder o token.
+// Por isso o access token (válido por horas) fica em cache no cofre e só é renovado perto de vencer.
+async function blingCachedAccessToken(sb:any):Promise<string>{
+  try{
+    const cached=await sb.rpc("get_bling_access_token_cache_v1");
+    return clean(cached.data?.token,5000);
+  }catch{return ""}
+}
+function blingOauthErrorText(parsed:any){
+  const e=parsed?.error;
+  const text=typeof e==="string"?e:clean(e?.type||e?.message||e?.description,120);
+  return clean(text||parsed?.error_description||parsed?.message,120);
+}
 async function blingHubOauth(sb:any){
+  const cachedToken=await blingCachedAccessToken(sb);
+  if(cachedToken)return cachedToken;
   const owner=crypto.randomUUID();
   // Other workers share the same rotating refresh token. Wait for the
   // distributed lock instead of classifying an ordinary overlap as failure.
@@ -5889,6 +5909,9 @@ async function blingHubOauth(sb:any){
   }
   if(!lockAcquired)throw new Error("oauth_busy");
   try{
+    // Outro processo pode ter renovado enquanto esperávamos a trava.
+    const renewed=await blingCachedAccessToken(sb);
+    if(renewed)return renewed;
     const c=await sb.rpc("get_bling_api_credentials_v1");
     if(c.error)throw new Error("credentials_lookup_failed");
     const clientId=clean(c.data?.client_id,500),clientSecret=clean(c.data?.client_secret,500),refreshToken=clean(c.data?.refresh_token,5000);
@@ -5911,7 +5934,7 @@ async function blingHubOauth(sb:any){
       try{parsed=raw?JSON.parse(raw):{}}catch{}
       response=attempt;
       data=parsed;
-      lastCode=clean(parsed?.error||parsed?.error_description,120);
+      lastCode=blingOauthErrorText(parsed);
       if(attempt.ok&&clean(parsed?.access_token,5000))break;
       if(![403,404,405].includes(attempt.status))break;
     }
@@ -5926,6 +5949,7 @@ async function blingHubOauth(sb:any){
       if(save.error)throw new Error("refresh_token_persist_failed");
     }
     await sb.from("bling_hub_runtime_v2").update({last_oauth_ok_at:new Date().toISOString(),last_oauth_error:null,updated_at:new Date().toISOString()}).eq("id",1);
+    try{await sb.rpc("set_bling_access_token_cache_v1",{p_token:clean(data.access_token,5000),p_expires_in:Number(data?.expires_in)||3600})}catch{}
     return clean(data.access_token,5000);
   }finally{
     await sb.rpc("release_bling_hub_oauth_lock_v2",{p_owner:owner});
