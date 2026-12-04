@@ -103,9 +103,18 @@ html.kb-open .atend-page #admin-app { top: var(--app-top, 0px); bottom: auto; he
 .msg.local { opacity: .75; }
 .send-alert { flex: none; background: #fdecea; color: #8a1c13; font-size: .84rem; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .send-alert button { border: 0; border-radius: 14px; background: #8a1c13; color: #fff; padding: 6px 12px; font-weight: 700; }
-.quick { flex: none; display: flex; gap: 7px; padding: 7px 10px 2px; overflow-x: auto; white-space: nowrap; background: #f0f2f5; scrollbar-width: none; }
-.quick::-webkit-scrollbar { display: none; }
-.quick button { border: 1px solid #d1d7db; background: #fff; border-radius: 16px; padding: 7px 12px; font-size: .85rem; color: #0b5b3a; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.quick { flex: none; display: flex; flex-direction: column; max-height: 55%; background: #f0f2f5; border-top: 1px solid var(--wa-line); box-shadow: 0 -4px 14px #0000001a; }
+.quick-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 4px 14px; font-size: .92rem; color: var(--wa-ink); }
+.quick-head span { display: flex; align-items: center; gap: 4px; }
+.quick-head button { border: 0; background: transparent; color: var(--wa-green); font-weight: 700; font-size: .85rem; padding: 6px 8px; }
+.quick-head button[data-quick-close] { color: var(--wa-mute); font-size: 1.5rem; line-height: 1; padding: 2px 10px; }
+.quick-list { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; display: grid; gap: 6px; padding: 4px 10px 8px; }
+.quick-card { display: flex; align-items: stretch; background: #fff; border: 1px solid #e0e5e8; border-radius: 12px; overflow: hidden; }
+.quick-pick { flex: 1; min-width: 0; display: grid; gap: 3px; text-align: left; border: 0; background: transparent; padding: 9px 4px 9px 12px; color: inherit; }
+.quick-pick b { font-size: .92rem; color: #0b5b3a; }
+.quick-pick span { font-size: .86rem; line-height: 1.35; color: var(--wa-ink); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.quick-card.open .quick-pick span { display: block; -webkit-line-clamp: unset; line-clamp: unset; overflow: visible; }
+.quick-more { flex: none; width: 40px; border: 0; border-left: 1px solid #eef1f3; background: transparent; color: var(--wa-mute); font-size: 1.1rem; }
 .file-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #f0f2f5; border-top: 1px solid var(--wa-line); }
 .file-bar img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
 .file-bar span { flex: 1; min-width: 0; font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

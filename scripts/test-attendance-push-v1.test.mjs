@@ -121,3 +121,13 @@ test("tela do atendimento: ocupa a área visível (top/bottom 0), sem min-height
   assert.match(js, /classList\.toggle\("kb-open", keyboard\)/);
   assert.match(js, /data-menu="fullscreen"/);
 });
+
+test("respostas prontas: painel que sobe com título e começo do texto, com ⌄ para ver tudo", () => {
+  const js = readFileSync(new URL("../site/admin/atendimento.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../site/admin/atendimento.css", import.meta.url), "utf8");
+  assert.match(js, /class="quick-pick" data-quick=/);
+  assert.match(js, /data-qx/);
+  assert.match(js, /data-quick-close/);
+  assert.match(css, /\.quick-pick span \{[^}]*-webkit-line-clamp: 3/);
+  assert.match(css, /\.quick-card\.open \.quick-pick span/);
+});

@@ -717,7 +717,9 @@
   }
   function renderQuick() {
     const host = $("quick");
-    host.innerHTML = quickList().map((reply, i) => `<button type="button" data-quick="${i}">${esc(reply.title)}</button>`).join("");
+    // Painel que sobe acima do campo de escrever: cada resposta mostra o título e o começo do texto (toque em ⌄ para ver tudo).
+    const cards = quickList().map((reply, i) => `<div class="quick-card"><button type="button" class="quick-pick" data-quick="${i}"><b>${esc(reply.title)}</b><span>${esc(reply.body)}</span></button><button type="button" class="quick-more" data-qx aria-label="Ver o texto completo" aria-expanded="false">⌄</button></div>`).join("");
+    host.innerHTML = `<div class="quick-head"><b>Respostas prontas</b><span><button type="button" data-quick-manage>Gerenciar</button><button type="button" data-quick-close aria-label="Fechar">×</button></span></div><div class="quick-list">${cards}</div>`;
   }
   function quickSheet() {
     const rows = quickList().map((reply, i) => `<div class="qr-item"><span><b>${esc(reply.title)}</b><small>${esc(reply.body.slice(0, 90))}${reply.body.length > 90 ? "…" : ""}</small></span><button type="button" data-qr-del="${i}" aria-label="Apagar">×</button></div>`).join("");
@@ -890,6 +892,10 @@
   $("send-alert").addEventListener("click", (event) => { if (event.target.closest("[data-check-send]")) void checkSend(); });
   $("file-bar").addEventListener("click", (event) => { if (event.target.closest("[data-remove-file]")) { state.file = null; state.pendingMedia = null; renderFileBar(); syncComposer(); } });
   $("quick").addEventListener("click", (event) => {
+    if (event.target.closest("[data-quick-close]")) { state.quickShown = false; syncComposer(); return; }
+    if (event.target.closest("[data-quick-manage]")) { state.quickShown = false; syncComposer(); quickSheet(); return; }
+    const more = event.target.closest("[data-qx]");
+    if (more) { const card = more.closest(".quick-card"); const open = card.classList.toggle("open"); more.setAttribute("aria-expanded", String(open)); more.textContent = open ? "⌃" : "⌄"; return; }
     const button = event.target.closest("[data-quick]");
     if (!button) return;
     const text = (quickList()[Number(button.dataset.quick)] || {}).body || "";
