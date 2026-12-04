@@ -131,3 +131,10 @@ test("respostas prontas: painel que sobe com título e começo do texto, com ⌄
   assert.match(css, /\.quick-pick span \{[^}]*-webkit-line-clamp: 3/);
   assert.match(css, /\.quick-card\.open \.quick-pick span/);
 });
+
+test("concluir separação: saldo insuficiente diz qual produto está com o estoque errado", () => {
+  const fn = readFileSync(new URL("../supabase/functions/site-admin-v1/index.ts", import.meta.url), "utf8");
+  assert.match(fn, /separation_stock_below_zero:\(\[0-9a-f-\]\{36\}\)/);
+  assert.match(fn, /Corrija o estoque desse produto em Produtos/);
+  assert.match(fn, /throw applied\.error;/);
+});
