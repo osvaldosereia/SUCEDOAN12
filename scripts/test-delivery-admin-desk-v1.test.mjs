@@ -4,15 +4,14 @@ import test from "node:test";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-test("a aba Entregas do Admin é só a busca por código e o cadastro dos entregadores", () => {
+test("a aba Entregas do Admin é só a busca por código (sem cadastro de entregadores)", () => {
   const html = read("site/admin/index.html");
   const start = html.indexOf('data-panel="delivery"');
   const end = html.indexOf('data-panel="instagram"');
   const panel = html.slice(start, end);
   assert.match(panel, /id="delivery-desk-root"/);
-  assert.match(panel, /id="delivery-team-section"/);
-  assert.match(panel, /id="delivery-driver-form"/);
-  for (const gone of ["delivery-route-plan", "delivery-routes-list", "delivery-driver-tabs", "delivery-depot", "delivery-suggest-routes"]) {
+  for (const gone of ["delivery-team-section", "delivery-driver-form", "delivery-driver-list", "delivery-admin-action-status", "Entregadores", "Cadastro e link do app",
+    "delivery-route-plan", "delivery-routes-list", "delivery-driver-tabs", "delivery-depot", "delivery-suggest-routes"]) {
     assert.ok(!panel.includes(gone), gone + " não existe mais");
   }
   assert.ok(!html.includes("delivery-address-dialog"));
@@ -25,9 +24,11 @@ test("Admin monta a mesma mesa do app do entregador, com o código do Admin", ()
   assert.match(js, /import\("\.\.\/entregador\/order-desk\.js\?v=\d+"\)/);
   assert.match(js, /mountOrderDesk\(\$\("delivery-desk-root"\), \{ call, upload \}\)/);
   assert.match(js, /"x-admin-code": window\.DonaAdminAuth\?\.getCode\?\.\(\)/);
-  assert.match(js, /send\("admin_team", \{ method: "GET" \}\)/);
   assert.match(js, /window\.DonaDeliveryAdmin = \{ load \}/);
-  assert.ok(js.split("\n").length < 260, "o arquivo ficou pequeno");
+  for (const gone of ["admin_team", "issue_driver_access", "revoke_driver_access", "driver_save", "delivery-driver", "delivery-team"]) assert.ok(!js.includes(gone), gone + " saiu da tela");
+  assert.ok(js.split("\n").length < 80, "o arquivo ficou pequeno");
+  const css = read("site/admin/delivery-admin.css");
+  for (const gone of [".delivery-driver", ".delivery-team", ".delivery-active-toggle", ".delivery-form-actions"]) assert.ok(!css.includes(gone), gone + " saiu dos estilos");
 });
 
 test("lista de pedidos: sem seleção de entregador e sem atalho de entrega; pedidos que voltaram ficam fora da expedição", () => {

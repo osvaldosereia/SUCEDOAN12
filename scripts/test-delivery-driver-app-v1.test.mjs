@@ -34,9 +34,11 @@ test("delivery-ops exposes the delivery desk actions and the driver link actions
   assert.match(edge, /customer_absent: "Cliente ausente"/);
 });
 
-test("admin can issue and revoke the driver app link", () => {
+test("o Admin não mostra mais o cadastro de entregadores; o servidor segue sabendo emitir e encerrar o link do app", () => {
   const admin = read("site/admin/delivery-admin.js");
-  assert.match(admin, /call\("issue_driver_access"/);
-  assert.match(admin, /call\("revoke_driver_access"/);
-  assert.match(admin, /link\.hash = "token=" \+ result\.token/);
+  assert.ok(!/issue_driver_access|revoke_driver_access|admin_team|driver_save/.test(admin));
+  assert.ok(!read("site/admin/index.html").includes("delivery-team-section"));
+  const edge = read("supabase/functions/delivery-ops-v1/index.ts");
+  assert.match(edge, /"issue_driver_access"\) return respond/);
+  assert.match(edge, /"revoke_driver_access"\) return respond/);
 });

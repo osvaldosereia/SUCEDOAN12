@@ -32,13 +32,41 @@ export function isEggName(name) {
 }
 export const hasEggs = (items) => (Array.isArray(items) ? items : []).some((item) => isEggName(item?.name));
 
+// Foto do produto para o entregador conferir o pedido: a que o cliente viu ao comprar (metadata.image_url)
+// ou, na falta dela, a do cadastro do produto. Só endereço https; qualquer outra coisa vira "sem foto".
+const IMAGE_URL = /^https:\/\/[^\s"'<>]{4,580}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const safeImageUrl = (value) => { const url = String(value ?? '').trim(); return IMAGE_URL.test(url) ? url : ''; };
+
+// Produtos cuja foto não veio no pedido e precisa ser buscada no cadastro.
+export function productIdsMissingImage(allItems) {
+  const ids = new Set();
+  for (const row of Array.isArray(allItems) ? allItems : []) {
+    if (safeImageUrl(row?.metadata?.image_url)) continue;
+    for (const id of [row?.product_id, row?.metadata?.selected_product_id]) if (UUID.test(String(id ?? ''))) ids.add(String(id).toLowerCase());
+  }
+  return [...ids];
+}
+
+export function itemImageUrl(row, productImages = null) {
+  const own = safeImageUrl(row?.metadata?.image_url);
+  if (own) return own;
+  const byId = productImages instanceof Map ? productImages : new Map();
+  for (const id of [row?.product_id, row?.metadata?.selected_product_id]) {
+    const url = safeImageUrl(byId.get(String(id ?? '').toLowerCase()));
+    if (url) return url;
+  }
+  return '';
+}
+
 // Lista de produtos do pedido: se há itens dentro da cesta, a linha da cesta some e ficam os produtos.
-export function visibleItems(allItems) {
+// Cada produto sai com a foto (image_url, ou null quando não há).
+export function visibleItems(allItems, productImages = null) {
   const rows = Array.isArray(allItems) ? allItems : [];
   const hasComponents = rows.some((row) => ['basket_mold_component', 'basket_component'].includes(String(row?.metadata?.history_kind || '')));
   return rows
     .filter((row) => !(hasComponents && ['basket_mold', 'basket'].includes(String(row?.metadata?.history_kind || ''))))
-    .map((row) => ({ name: String(row?.name_snapshot || row?.name || 'Produto'), quantity: Number(row?.quantity) || 0 }));
+    .map((row) => ({ name: String(row?.name_snapshot || row?.name || 'Produto'), quantity: Number(row?.quantity) || 0, image_url: itemImageUrl(row, productImages) || null }));
 }
 
 const dayMs = 86400000;

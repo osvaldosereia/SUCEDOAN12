@@ -43,6 +43,15 @@
 .odesk-money strong { font-size: 1.8rem; font-weight: 950; }
 .odesk-money small { grid-column: 1 / -1; color: var(--od-muted); font-size: .95rem; }
 .odesk-hint { margin: 0; color: var(--od-muted); }
+.odesk-locator { display: grid; gap: 6px; }
+.odesk-locnote { margin: 0; text-align: center; color: var(--od-muted); font-size: .92rem; }
+.odesk-locnote.is-missing { color: var(--od-bad); font-weight: 800; }
+.odesk-btn-stack { flex-direction: column; gap: 2px; }
+.odesk-btn-stack small { font-size: .85rem; font-weight: 600; opacity: .85; }
+.odesk-locate { display: grid; gap: 10px; }
+.odesk-locate .odesk-dtext, .odesk-locate .odesk-error { margin: 0; }
+.odesk-locate .odesk-hint { text-align: center; }
+.odesk-reading { margin: 0; font-size: 1.15rem; font-weight: 800; text-align: center; }
 .odesk-actions { display: grid; gap: 10px; margin-top: 4px; }
 .odesk-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .odesk-notes { border-top: 1px solid var(--od-line); padding-top: 10px; }
@@ -68,6 +77,14 @@
 .odesk-error { color: var(--od-bad); font-weight: 700; margin: 8px 0 0; min-height: 1.2em; }
 .odesk-items { list-style: none; padding: 0; margin: 0; max-height: 60vh; overflow: auto; display: grid; gap: 6px; }
 .odesk-items li { padding: 8px 10px; background: #f6f1e9; border-radius: 10px; }
+.odesk-items.is-photos { grid-template-columns: 1fr 1fr; gap: 8px; max-height: 68vh; }
+.odesk-items.is-photos > li:not(.odesk-item) { grid-column: 1 / -1; }
+.odesk-items.is-photos > li.odesk-item { display: grid; align-content: start; gap: 6px; padding: 6px; background: #f6f1e9; border-radius: 12px; min-width: 0; }
+.odesk-item-photo { position: relative; aspect-ratio: 1 / 1; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: #fff; }
+.odesk-item-photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.odesk-item-nophoto { font-size: 2.8rem; opacity: .35; }
+.odesk-item-qty { position: absolute; top: 6px; left: 6px; display: grid; place-items: center; min-width: 2.5rem; height: 2.5rem; padding: 0 .6rem; border-radius: 999px; background: var(--od-brand); color: #fff; font-size: 1.35rem; font-weight: 900; line-height: 1; box-shadow: 0 1px 5px #00000040; }
+.odesk-item-name { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: .78rem; line-height: 1.25; }
 .odesk-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .odesk-chips button { border: 1px solid var(--od-brand); color: var(--od-brand); background: #fff; border-radius: 999px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
 .odesk-field { display: block; font-weight: 800; margin: 8px 0 12px; }

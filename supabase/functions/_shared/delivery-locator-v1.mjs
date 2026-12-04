@@ -50,17 +50,18 @@ export function streetMentioned(evidence, address) {
   return Boolean(text) && text.includes(street);
 }
 
-// Pin mais recente do cliente para este pedido: mesma conversa ou mesmo cliente,
-// enviado pelo cliente, nos 30 dias antes do pedido ou depois dele, e ainda não
-// usado em outro pedido.
+// Pin mais recente do cliente para este pedido: mesma conversa (a do pedido ou qualquer
+// conversa com o mesmo celular, em order.conversation_ids) ou mesmo cliente, enviado pelo
+// cliente, nos 30 dias antes do pedido ou depois dele, e ainda não usado em outro pedido.
 export function pickLocatorEvidence(order, evidences, now = new Date()) {
   const created = Date.parse(order?.created_at || "") || now.getTime();
   const oldest = created - LOCATOR_MAX_AGE_DAYS * 86400000;
+  const phoneConversations = Array.isArray(order?.conversation_ids) ? order.conversation_ids : [];
   const candidates = (Array.isArray(evidences) ? evidences : []).filter((row) => {
     if (!validPoint(row?.latitude, row?.longitude)) return false;
     if (row.direction && row.direction !== "inbound") return false;
     if (row.order_id && row.order_id !== order?.id) return false;
-    const sameConversation = row.conversation_id && row.conversation_id === order?.conversation_id;
+    const sameConversation = row.conversation_id && (row.conversation_id === order?.conversation_id || phoneConversations.includes(row.conversation_id));
     const sameCustomer = row.customer_id && row.customer_id === order?.customer_id;
     if (!sameConversation && !sameCustomer) return false;
     const at = Date.parse(row.captured_at || "");

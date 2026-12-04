@@ -20,8 +20,8 @@
   <link rel="stylesheet" href="builder-categories-admin.css?v=1">
   <link rel="stylesheet" href="whatsapp-campaign-report.css?v=1">
   <link rel="stylesheet" href="orders-admin.css?v=25">
-  <link rel="stylesheet" href="../entregador/order-desk.css?v=1">
-  <link rel="stylesheet" href="delivery-admin.css?v=17">
+  <link rel="stylesheet" href="../entregador/order-desk.css?v=2">
+  <link rel="stylesheet" href="delivery-admin.css?v=18">
   <link rel="stylesheet" href="postsale-admin.css?v=1">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
@@ -45,7 +45,7 @@
   <script src="labels-manage-admin.js?v=1" defer></script>
   <script src="builder-categories-admin.js?v=1" defer></script>
   <script src="orders-admin.js?v=30" defer></script>
-  <script type="module" src="delivery-admin.js?v=20"></script>
+  <script type="module" src="delivery-admin.js?v=21"></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
   <script src="order-message-admin.js?v=4" defer></script>
   <script src="separation-message-admin.js?v=5" defer></script>
@@ -458,24 +458,6 @@
           <div><h2>Entregas</h2><p>Digite o código do pedido para ver a entrega.</p></div>
         </div>
         <div id="delivery-desk-root" class="delivery-desk-root"></div>
-
-        <details id="delivery-team-section" class="delivery-admin-section delivery-team-management">
-          <summary>
-            <span><strong>Entregadores</strong><small>Cadastro e link do app de cada um</small></span>
-            <span class="delivery-team-toggle" aria-hidden="true">＋</span>
-          </summary>
-          <div class="delivery-team-content">
-            <form id="delivery-driver-form" class="delivery-driver-form">
-              <input id="delivery-driver-id" type="hidden">
-              <label>Nome<input id="delivery-driver-name" maxlength="120" autocomplete="name" required></label>
-              <label>WhatsApp (para enviar o link)<input id="delivery-driver-phone" type="tel" inputmode="tel" maxlength="32" placeholder="(65) 90000-0000"></label>
-              <label class="delivery-active-toggle"><input id="delivery-driver-active" type="checkbox" checked><span>Entregador ativo</span></label>
-              <div class="delivery-form-actions"><button id="delivery-driver-cancel" class="button button-outline" type="button" hidden>Cancelar edição</button><button id="delivery-driver-save" class="button button-primary" type="submit">Cadastrar entregador</button></div>
-            </form>
-            <div id="delivery-driver-list" class="delivery-driver-list"></div>
-          </div>
-        </details>
-        <p id="delivery-admin-action-status" class="form-message" role="status" aria-live="polite"></p>
       </section>
 
       <section class="admin-view postsale-view" data-panel="postsale" hidden>
