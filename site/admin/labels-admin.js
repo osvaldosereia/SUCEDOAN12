@@ -76,11 +76,13 @@
   })();
 
   // Desenha o rodapé e devolve até onde o conteúdo de cima pode descer.
-  function drawVolumeFooter(ctx) {
+  function drawVolumeFooter(ctx, accents = false) {
     const { boxH, gap, boxW, boxTop, captionY } = FOOTER;
     const margin = 60;
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    if (accents) ctx.fillStyle = INK.brand;
     ctx.font = `800 44px ${FONT}`; ctx.fillText("VOLUMES", margin, captionY);
+    ctx.fillStyle = "#000";
     ctx.lineWidth = 5;
     ctx.font = `700 52px ${FONT}`; ctx.textAlign = "center";
     for (let n = 1; n <= VOLUME_BOXES; n += 1) {
@@ -98,8 +100,16 @@
   // centralizada com 10 mm de folga em cima e embaixo, que a impressora a jato de tinta precisa para não cortar a borda.
   const A5 = { w: 1748, h: 2480, ptW: Math.round(148 * MM * 100) / 100, ptH: Math.round(210 * MM * 100) / 100 };
   const A5_CONTENT_H = Math.round(190 / 25.4 * 300);
+  // Na folha A5 (impressora colorida) a etiqueta leva alguns detalhes coloridos (faixa ciano/magenta/amarelo/vinho no topo,
+  // linhas e títulos coloridos). Servem para a impressora usar um pouco de cada tinta e os bicos não entupirem por falta de uso.
+  const INK = { cyan: "#00aeef", magenta: "#ec008c", yellow: "#f5b800", brand: "#7e3029" };
+  function drawAccentBand(ctx) {
+    const margin = 60, inner = PX_W - margin * 2, gap = 8, w = (inner - gap * 3) / 4;
+    [INK.cyan, INK.magenta, INK.yellow, INK.brand].forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect(margin + i * (w + gap), 22, w, 12); });
+    ctx.fillStyle = "#000";
+  }
   function onA5(draw) {
-    const page = draw(A5_CONTENT_H / PX_H);
+    const page = draw(A5_CONTENT_H / PX_H, true);
     const sheet = document.createElement("canvas");
     sheet.width = A5.w; sheet.height = A5.h;
     const ctx = sheet.getContext("2d");
@@ -109,7 +119,7 @@
   }
   const paperOf = () => (window.DonaThermalPrint?.paperOf?.("label") === "a5" ? "a5" : "10x15");
 
-  function drawLabel(data, scale = 1) {
+  function drawLabel(data, scale = 1, accents = false) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(PX_W * scale); canvas.height = Math.round(PX_H * scale);
     const ctx = canvas.getContext("2d");
@@ -118,11 +128,15 @@
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
     const margin = 60, inner = PX_W - margin * 2;
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PX_W - 28, PX_H - 28);
-    const contentBottom = drawVolumeFooter(ctx);
+    const contentBottom = drawVolumeFooter(ctx, accents);
+    if (accents) drawAccentBand(ctx);
+    const color = (value) => { if (accents) ctx.fillStyle = value; };
 
     // topo: pedido, o maior possível na largura
+    color(INK.brand);
     ctx.font = `700 38px ${FONT}`; ctx.fillText("PEDIDO", margin, 44);
     ctx.font = `700 32px ${FONT}`; ctx.textAlign = "right"; ctx.fillText("Dona Antônia", PX_W - margin, 48); ctx.textAlign = "left";
+    color("#000");
     let size = 220;
     do { ctx.font = `900 ${size}px ${FONT}`; size -= 6; } while (ctx.measureText(data.number).width > inner && size > 80);
     ctx.fillText(data.number, margin, 84);
@@ -133,12 +147,12 @@
       for (const line of fitLines(ctx, data.basket, inner, 2)) { ctx.fillText(line, margin, y); y += 48; }
       y += 6;
     }
-    ctx.fillRect(margin, y, inner, 4); y += 22;
+    color(INK.magenta); ctx.fillRect(margin, y, inner, 4); color("#000"); y += 22;
 
     ctx.font = `800 60px ${FONT}`;
     for (const line of fitLines(ctx, data.name, inner, 2)) { ctx.fillText(line, margin, y); y += 70; }
     ctx.font = `800 56px ${FONT}`; ctx.fillText(data.phone, margin, y + 4); y += 80;
-    ctx.fillRect(margin, y, inner, 4); y += 22;
+    color(INK.cyan); ctx.fillRect(margin, y, inner, 4); color("#000"); y += 22;
 
     // endereço e referência ocupam o que sobrar até o rodapé, sem encostar nele
     ctx.font = `600 40px ${FONT}`;
@@ -189,7 +203,7 @@
   // As etiquetas são todas iguais: desenha uma vez e repete nas páginas.
   async function buildPdf(data, total) {
     const a5 = paperOf() === "a5";
-    const jpeg = await toJpeg(a5 ? onA5((scale) => drawLabel(data, scale)) : drawLabel(data));
+    const jpeg = await toJpeg(a5 ? onA5((scale, accents) => drawLabel(data, scale, accents)) : drawLabel(data));
     return pdfFromPages(Array.from({ length: total }, () => jpeg), a5 ? { ptW: A5.ptW, ptH: A5.ptH, pxW: A5.w, pxH: A5.h } : undefined);
   }
 
@@ -224,7 +238,7 @@
     try {
       if (print && window.DonaThermalPrint?.isConfigured("label")) {
         try {
-          await window.DonaThermalPrint.printLabels((scale) => drawLabel(data, scale), total);
+          await window.DonaThermalPrint.printLabels((scale, accents) => drawLabel(data, scale, accents), total);
           setStatus(total + " etiqueta(s) enviada(s) para a impressora.");
           return true;
         } catch (error) {
@@ -290,9 +304,9 @@
   async function printDirect(detail, count) {
     const data = describe(detail);
     const total = clampCount(count ?? detail?.label?.volumes);
-    await window.DonaThermalPrint.printLabels((scale) => drawLabel(data, scale), total);
+    await window.DonaThermalPrint.printLabels((scale, accents) => drawLabel(data, scale, accents), total);
     return total;
   }
 
-  window.DonaOrderLabels = { onA5, A5, printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
+  window.DonaOrderLabels = { onA5, A5, INK, drawAccentBand, printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
 })();

@@ -111,3 +111,13 @@ test("gravação de áudio só usa formatos que o WhatsApp aceita", () => {
   assert.match(html, /id="btn-mic"/);
   assert.match(html, /id="rec-bar"/);
 });
+
+test("tela do atendimento: ocupa a área visível (top/bottom 0), sem min-height de 100vh que empurra o campo para baixo da barra", () => {
+  const css = readFileSync(new URL("../site/admin/atendimento.css", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../site/admin/atendimento.js", import.meta.url), "utf8");
+  assert.match(css, /\.atend-page #admin-app \{ position: fixed; top: 0; left: 0; right: 0; bottom: 0; height: auto; min-height: 0; \}/);
+  assert.doesNotMatch(css, /height: (100vh|var\(--app-h, 100dvh\))/);
+  assert.match(css, /html\.kb-open \.atend-page #admin-app/);
+  assert.match(js, /classList\.toggle\("kb-open", keyboard\)/);
+  assert.match(js, /data-menu="fullscreen"/);
+});
