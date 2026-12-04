@@ -329,7 +329,14 @@
     const address = String(loc?.address || message.text_body || "").trim();
     return `<div class="loc"><div class="map">📍</div><div class="n"><b>${esc(loc?.name || "Localização")}</b>${address ? `<span>${esc(address)}</span>` : ""}${ok ? `<a href="https://maps.google.com/?q=${encodeURIComponent(lat + "," + lng)}" target="_blank" rel="noopener noreferrer">Abrir no mapa</a>` : ""}</div></div>`;
   }
+  function noteHtml(message) {
+    const stamp = asDate(message.message_at);
+    const lines = String(message.text_body || "").split("\n");
+    const [title, ...rest] = lines;
+    return `<article class="note-card" data-id="${esc(message.id)}"><b>${esc(title || "Aviso")}</b><div>${rest.map((line) => `<p>${esc(line)}</p>`).join("")}</div><span class="meta">Só a equipe vê${stamp ? " · " + hhmm(stamp) : ""}</span></article>`;
+  }
   function bubbleHtml(message, local) {
+    if (message.direction === "internal") return noteHtml(message);
     const type = String(message.message_type || "").toLowerCase();
     const out = message.direction === "outbound";
     let body;
@@ -393,7 +400,7 @@
     state.msgBusy = true;
     const cursor = older ? state.before : null;
     try {
-      const data = await request("whatsapp_conversation_messages", { conversation_id: id, before_created_at: cursor?.created_at || "", before_id: cursor?.id || "" });
+      const data = await request("whatsapp_conversation_messages", { conversation_id: id, before_created_at: cursor?.created_at || "", before_id: cursor?.id || "", include_notes: true });
       if (state.selectedId !== id) return;
       state.conv = Object.assign({}, state.conv || {}, data.conversation || {});
       const incoming = Array.isArray(data.messages) ? data.messages : [];
