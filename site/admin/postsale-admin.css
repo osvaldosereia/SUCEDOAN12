@@ -1,0 +1,43 @@
+/* Aba Pós-venda: relatório compacto das compras de cada dia do mês. */
+.postsale-view{display:grid;gap:12px;min-width:0}
+.postsale-bar{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:10px;max-width:420px}
+.postsale-bar strong{text-align:center;color:#302521;font-size:1.1rem}
+.postsale-bar strong::first-letter{text-transform:uppercase}
+.postsale-bar .button{min-height:44px;padding:0;font-size:1.5rem;line-height:1}
+.postsale-bar .button:disabled{opacity:.4}
+.postsale-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.postsale-summary>div{display:grid;gap:2px;padding:10px 12px;border:1px solid #e8dfdc;border-radius:12px;background:#fff}
+.postsale-summary strong{color:#7e3029;font-size:1.05rem}
+.postsale-summary span{color:#75645f;font-size:.78rem}
+.postsale-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:8px}
+.postsale-tools input,.postsale-tools select{min-width:0;min-height:44px;padding:8px 12px;border:1px solid #d9ccc7;border-radius:10px;background:#fff;color:#302521;font:inherit}
+.postsale-days-actions{display:flex;gap:16px}
+.postsale-link{padding:4px 0;border:0;background:none;color:#7e3029;font:inherit;font-size:.85rem;font-weight:700;text-decoration:underline;cursor:pointer}
+.postsale-days{display:grid;gap:8px;min-width:0}
+.postsale-day{border:1px solid #e8dfdc;border-radius:12px;background:#fff;overflow:hidden}
+.postsale-day>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 14px;cursor:pointer;list-style:none}
+.postsale-day>summary::-webkit-details-marker{display:none}
+.postsale-day>summary::before{content:"▸";color:#7e3029;font-size:.9rem;margin-right:2px;transition:transform .15s}
+.postsale-day[open]>summary::before{transform:rotate(90deg)}
+.postsale-day-name{flex:1 1 auto;color:#302521;font-weight:800;text-transform:capitalize}
+.postsale-day-meta{color:#75645f;font-size:.85rem}
+.postsale-day-meta strong{color:#302521}
+.postsale-list{margin:0;padding:0;list-style:none;border-top:1px solid #efe6e2}
+.postsale-row{display:grid;gap:6px;padding:10px 14px;border-bottom:1px solid #f3ece9}
+.postsale-row:last-child{border-bottom:0}
+.postsale-main{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.postsale-name{color:#302521;font-size:1rem;overflow-wrap:anywhere}
+.postsale-value{color:#302521;font-weight:800;white-space:nowrap}
+.postsale-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:.8rem;color:#75645f}
+.postsale-code{font-weight:800;color:#7e3029;letter-spacing:.03em}
+.postsale-chip{padding:2px 8px;border-radius:999px;background:#f1ece9;color:#51443f;font-weight:700}
+.postsale-chip.is-first{background:#fff1d6;color:#8a5a00}
+.postsale-chip.is-yes{background:#e6f3ea;color:#276a3d}
+.postsale-chip.is-no{background:#fbe9e7;color:#a13a2f}
+.postsale-actions{display:flex;flex-wrap:wrap;gap:6px}
+.postsale-actions .button{min-height:40px;padding:6px 12px;font-size:.82rem;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:640px){
+  .postsale-tools{grid-template-columns:minmax(0,1fr)}
+  .postsale-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .postsale-actions .button{min-height:44px}
+}

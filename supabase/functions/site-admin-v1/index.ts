@@ -1,10 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { applyNormalizedSearch } from "../_shared/search-norm-v1.mjs";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { sendTextViaMeta, sendMediaViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { canonicalOutboundMetaMime, outboundMetaMaxBytes, validateOutboundMetaMediaContent, uploadMetaMedia, fetchMetaMediaInfo, fetchMetaMediaResponse, MetaMediaError } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { ANA_DRY_RUN_INSTRUCTIONS, ANA_DRY_RUN_SCHEMA, buildAnaDryRunInput, normalizeAnaDryRunResult, isSimpleAnaGreeting } from "../_shared/ana-policy-v1.mjs";
-import { shippingLabelInfo } from "../_shared/shipping-label-v1.mjs";
+import { shippingLabelInfo, labelSizeKey, DEFAULT_LABEL_VOLUMES } from "../_shared/shipping-label-v1.mjs";
 import { MALE_VOICES, DEFAULT_VOICE_NAME, DEFAULT_VOICE_MODEL, VOICE_SAMPLE_TEXT, synthesizeSample } from "../_shared/ana-voice-v1.mjs";
 import { ANA_SWITCHES, isSwitchKey, effectiveSwitchMode } from "../_shared/ana-switches-v1.mjs";
 import { validateAnaConfiguration, buildAnaRuntimeInstructions, routeAnaMessage } from "../_shared/ana-admin-config-v1.mjs";
@@ -165,9 +166,9 @@ async function customerLookup(input: any) {
 async function customerSearchName(input: any) {
   const name = clean(input.name, 120).replace(/[%_\\]/g, "").trim();
   if (name.length < 2) return { customers: [] };
-  const found = await db.from("customers")
+  const found = await applyNormalizedSearch(db.from("customers")
     .select("id,name,primary_whatsapp_e164,cpf_cnpj")
-    .eq("is_active", true).ilike("name", "%" + name + "%").order("name").limit(30);
+    .eq("is_active", true), name).order("name").limit(30);
   if (found.error) throw found.error;
   return { customers: (found.data || []).map((c: any) => ({
     id: c.id,
@@ -588,10 +589,7 @@ async function productSearch(input: any) {
         .not("offer_price", "is", null);
       if (status === "active") offerQuery = offerQuery.eq("is_active", true);
       if (status === "inactive") offerQuery = offerQuery.eq("is_active", false);
-      if (queryText) {
-        const pattern = `*${queryText}*`;
-        offerQuery = offerQuery.or(`name.ilike.${pattern},sku.ilike.${pattern},brand.ilike.${pattern},gtin.ilike.${pattern}`);
-      }
+      if (queryText) offerQuery = applyNormalizedSearch(offerQuery, queryText);
       const { data, error } = await offerQuery
         .order("is_active", { ascending: false })
         .order("name", { ascending: true })
@@ -635,11 +633,8 @@ async function productSearch(input: any) {
   if (status === "active") query = query.eq("is_active", true);
   if (status === "inactive") query = query.eq("is_active", false);
 
+  if (queryText) query = applyNormalizedSearch(query, queryText);
   const logicGroups: string[] = [];
-  if (queryText) {
-    const pattern = `*${queryText}*`;
-    logicGroups.push(`or(name.ilike.${pattern},sku.ilike.${pattern},brand.ilike.${pattern},gtin.ilike.${pattern})`);
-  }
   if (segment === "no_photo") logicGroups.push('or(image_url.is.null,image_url.eq."")');
   if (segment === "no_ean") logicGroups.push('or(gtin.is.null,gtin.eq."")');
   if (segment === "no_ncm") logicGroups.push('or(ncm.is.null,ncm.eq."")');
@@ -2382,6 +2377,33 @@ async function attachOrderFiscalStatus(orders: any[]) {
   return rows.map((order) => ({ ...order, fiscal_status: byOrder.get(uuid(order.id)) || null }));
 }
 
+// Pós-venda: quem comprou em cada dia do mês (relatório compacto do Admin). A consulta fica no banco.
+async function postsaleReport(input: any) {
+  const month = clean(input?.month, 7) || todayInCuiaba().slice(0, 7);
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!match || Number(match[1]) < 2020 || Number(match[1]) > 2100) return { error: "invalid_month", status: 400, message: "Mês inválido." };
+  const lastDay = new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate();
+  const from = `${match[1]}-${match[2]}-01`;
+  const to = `${match[1]}-${match[2]}-${String(lastDay).padStart(2, "0")}`;
+  const result = await db.rpc("ops_postsale_report_v1", { p_from: from, p_to: to });
+  if (result.error) throw result.error;
+  return { month: `${match[1]}-${match[2]}`, from, to, orders: Array.isArray(result.data?.orders) ? result.data.orders : [] };
+}
+
+// Pedido que saiu para entrega e voltou (cliente ausente etc.) fica em "Não entregues", não em "Expedição".
+async function attachOpenReturnCases(rows: any[]) {
+  const ids = rows.filter((order) => order.status === "out_for_delivery").map((order) => uuid(order.id)).filter(Boolean);
+  if (!ids.length) return rows;
+  const result = await db.from("order_delivery_return_cases")
+    .select("order_id,status,reason_label,failed_at").in("order_id", ids).neq("status", "closed");
+  if (result.error) {
+    console.error("order_return_cases", clean(result.error.message, 200));
+    return rows;
+  }
+  const byOrder = new Map((result.data || []).map((row: any) => [uuid(row.order_id), row]));
+  return rows.map((order) => byOrder.has(uuid(order.id)) ? { ...order, delivery_failure_case: byOrder.get(uuid(order.id)) } : order);
+}
+
 async function ordersList(input: any) {
   const stage = ["new", "separating", "expedition"].includes(input.stage) ? input.stage : "new";
   const statuses = stage === "new"
@@ -2396,7 +2418,8 @@ async function ordersList(input: any) {
     .order("created_at", { ascending: false })
     .limit(200);
   if (result.error) throw result.error;
-  return { orders: await attachOrderFiscalStatus(await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || [])))), stage };
+  const orders = await attachOrderFiscalStatus(await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || []))));
+  return { orders: stage === "expedition" ? await attachOpenReturnCases(orders) : orders, stage };
 }
 
 async function orderById(value: unknown): Promise<any> {
@@ -2435,7 +2458,74 @@ async function orderDetail(input: any) {
       sku: item.sku_snapshot || "",
     }));
   const [trackedOrder] = await attachOrderWhatsappNotices([order]);
-  return { order: trackedOrder, items, label: shippingLabelInfo(allItems) };
+  return { order: trackedOrder, items, label: shippingLabelInfo(allItems, await labelVolumeSettings()) };
+}
+
+// Volumes de cada tipo de cesta: o que o Admin salvou, ou os números de sempre quando não há nada salvo.
+async function labelVolumeSettings(): Promise<Record<string, number>> {
+  const result = await db.from("basket_label_volumes_v1").select("size_key,volumes");
+  if (result.error) {
+    console.error("label_volumes_load", clean(result.error.message, 200));
+    return { ...DEFAULT_LABEL_VOLUMES };
+  }
+  const saved = Object.fromEntries((result.data || []).map((row: any) => [String(row.size_key), Number(row.volumes)]));
+  return Object.keys(saved).length ? saved : { ...DEFAULT_LABEL_VOLUMES };
+}
+
+// Tipos de cesta com o número de volumes (etiquetas) de cada um: salvos + tipos ativos ainda sem número.
+async function labelVolumesGet() {
+  const [saved, types] = await Promise.all([
+    db.from("basket_label_volumes_v1").select("size_key,label,volumes"),
+    db.from("basket_admin_basket_types").select("name,sort_order,metadata").eq("is_active", true).order("sort_order", { ascending: true }),
+  ]);
+  if (saved.error) throw saved.error;
+  if (types.error) throw types.error;
+  const byKey = new Map<string, any>();
+  for (const type of types.data || []) {
+    if (type.metadata?.flow_v1?.enabled !== true) continue;
+    const key = labelSizeKey(type.name);
+    if (key.length < 2) continue;
+    byKey.set(key, { key, label: clean(type.name, 60), volumes: (DEFAULT_LABEL_VOLUMES as Record<string, number>)[key] || 1, order: Number(type.sort_order || 0) });
+  }
+  for (const row of saved.data || []) {
+    const key = String(row.size_key);
+    const base = byKey.get(key) || { key, label: clean(row.label, 60) || key, order: 1000 };
+    byKey.set(key, { ...base, volumes: Number(row.volumes) });
+  }
+  const list = [...byKey.values()].sort((a, b) => a.order - b.order || String(a.label).localeCompare(String(b.label), "pt-BR"));
+  return { types: list.map(({ key, label, volumes }) => ({ key, label, volumes })) };
+}
+
+async function labelVolumesSave(input: any) {
+  const list = Array.isArray(input.types) ? input.types.slice(0, 30) : [];
+  if (!list.length) return { error: "invalid_label_volumes", status: 400, message: "Nada para salvar." };
+  const known = new Map<string, string>((await labelVolumesGet()).types.map((type: any) => [type.key, type.label]));
+  const rows: any[] = [];
+  for (const entry of list) {
+    const key = clean(entry?.key, 40);
+    const volumes = Math.round(Number(entry?.volumes));
+    if (!known.has(key) || !Number.isFinite(volumes) || volumes < 1 || volumes > 6) {
+      return { error: "invalid_label_volumes", status: 400, message: "Use de 1 a 6 volumes por cesta." };
+    }
+    rows.push({ size_key: key, label: known.get(key), volumes, updated_at: new Date().toISOString() });
+  }
+  const saved = await db.from("basket_label_volumes_v1").upsert(rows, { onConflict: "size_key" });
+  if (saved.error) throw saved.error;
+  return await labelVolumesGet();
+}
+
+// Pedido pelo código completo (letras e números, sem diferenciar maiúscula), em qualquer etapa.
+async function orderFindByCode(input: any) {
+  const code = clean(input.code, 40);
+  if (code.replace(/[^A-Za-z0-9]/g, "").length < 3) return { error: "invalid_order_code", status: 400, message: "Digite o código completo do pedido." };
+  const found = await db.rpc("ops_desk_find_orders_v1", { p_code: code });
+  if (found.error) throw found.error;
+  const ids = (Array.isArray(found.data) ? found.data : []).map((value: unknown) => uuid(value)).filter(Boolean);
+  for (const id of ids) {
+    const detail = await orderDetail({ order_id: id });
+    if (!detail.error) return detail;
+  }
+  return { error: "order_not_found", status: 404, message: "Pedido não encontrado. Confira o código." };
 }
 
 
@@ -6176,7 +6266,11 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "extra_sections_reorder") result = await extraSectionsReorder(input);
     else if (req.method === "POST" && action === "basket_set_active") result = await basketSetActive(input, { operator: adminOperatorName(adminAccess) });
     else if (req.method === "GET" && action === "orders_list") result = await ordersList(input);
+    else if (req.method === "GET" && action === "postsale_report") result = await postsaleReport(input);
     else if (req.method === "GET" && action === "order_detail") result = await orderDetail(input);
+    else if (req.method === "GET" && action === "order_find") result = await orderFindByCode(input);
+    else if (req.method === "GET" && action === "label_volumes_get") result = await labelVolumesGet();
+    else if (req.method === "POST" && action === "label_volumes_save") result = await labelVolumesSave(input);
     else if (req.method === "GET" && action === "order_separation") result = await orderSeparation(input);
     else if (req.method === "POST" && action === "order_confirm") result = await confirmStorefrontOrder(input);
     else if (req.method === "POST" && action === "order_set_separator") result = await setOrderSeparator(input);

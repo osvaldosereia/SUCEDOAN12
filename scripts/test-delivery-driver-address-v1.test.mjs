@@ -50,9 +50,10 @@ test("facade photo validation accepts supported images up to the private bucket 
 
 test("the driver app keeps the token out of the URL and sends it only as a bearer header", async () => {
   const js = await readFile(new URL("../site/entregador/driver.js", import.meta.url), "utf8");
+  const desk = await readFile(new URL("../site/entregador/order-desk.js", import.meta.url), "utf8");
   assert.match(js, /authorization: "Bearer " \+ state\.token/);
   assert.match(js, /window\.history\.replaceState\(/);
-  assert.match(js, /compressPhoto\(file\)/);
+  assert.match(desk, /compressPhoto\(file\)/);
 });
 
 test("driver-only address RPCs and private photo metadata are restricted to the server role", async () => {

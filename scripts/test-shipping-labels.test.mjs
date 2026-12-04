@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { shippingLabelInfo } from "../supabase/functions/_shared/shipping-label-v1.mjs";
+import { DEFAULT_LABEL_VOLUMES, labelSizeKey, shippingLabelInfo } from "../supabase/functions/_shared/shipping-label-v1.mjs";
 
 const item = (name, kind, quantity = 1) => ({ name_snapshot: name, quantity, metadata: { history_kind: kind } });
 
@@ -35,5 +35,33 @@ test("Admin: botão Etiquetas 10x15 no pedido e PDF no tamanho 100x150 mm", () =
   const js = readFileSync("site/admin/labels-admin.js", "utf8");
   assert.match(js, /100 \* MM/);
   assert.match(js, /150 \* MM/);
-  assert.match(readFileSync("supabase/functions/site-admin-v1/index.ts", "utf8"), /label: shippingLabelInfo\(allItems\)/);
+  assert.match(readFileSync("supabase/functions/site-admin-v1/index.ts", "utf8"), /label: shippingLabelInfo\(allItems, await labelVolumeSettings\(\)\)/);
+});
+
+test("volumes editados no Admin valem para o tipo todo, com limite de 1 a 6", () => {
+  const volumes = { economica: 1, mini: 2, pequena: 4, media: 3, grande: 5 };
+  assert.equal(shippingLabelInfo([item("Pequena Completa", "basket_mold")], volumes).volumes, 4);
+  assert.equal(shippingLabelInfo([item("Pequena Koblenz", "basket_mold", 2)], volumes).volumes, 8);
+  assert.equal(shippingLabelInfo([item("Grande Só Alimento", "basket_mold")], volumes).volumes, 5);
+  assert.equal(shippingLabelInfo([item("Mini", "basket_mold")], { mini: 99 }).volumes, 6);
+  assert.equal(shippingLabelInfo([item("Mini", "basket_mold")], { mini: 0 }).volumes, 1);
+  assert.equal(shippingLabelInfo([item("Cesta Nova", "basket_mold")], volumes).volumes, 1);
+  assert.equal(shippingLabelInfo([item("Média", "basket_mold")], {}).volumes, 3, "sem configuração vale o padrão");
+  assert.equal(shippingLabelInfo([item("Média", "basket_mold")], null).volumes, 3);
+  assert.deepEqual(DEFAULT_LABEL_VOLUMES, { economica: 1, mini: 2, pequena: 2, media: 3, grande: 3 });
+  assert.equal(labelSizeKey("Média"), "media");
+  assert.equal(labelSizeKey("Cesta Família!"), "cestafamilia");
+});
+
+test("servidor: volumes por cesta no banco, só para o Admin, com busca de pedido pelo código", () => {
+  const server = readFileSync("supabase/functions/site-admin-v1/index.ts", "utf8");
+  assert.match(server, /action === "label_volumes_get"\) result = await labelVolumesGet\(\)/);
+  assert.match(server, /action === "label_volumes_save"\) result = await labelVolumesSave\(input\)/);
+  assert.match(server, /action === "order_find"\) result = await orderFindByCode\(input\)/);
+  assert.match(server, /volumes < 1 \|\| volumes > 6/);
+  const migration = readFileSync("supabase/migrations/20261204110000_basket_label_volumes_v1.sql", "utf8");
+  assert.match(migration, /create table if not exists public\.basket_label_volumes_v1/);
+  assert.match(migration, /enable row level security/);
+  assert.match(migration, /revoke all on public\.basket_label_volumes_v1 from public, anon, authenticated/);
+  for (const [key, volumes] of Object.entries(DEFAULT_LABEL_VOLUMES)) assert.match(migration, new RegExp(`'${key}', '[^']+', ${volumes}`));
 });

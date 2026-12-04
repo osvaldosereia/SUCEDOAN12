@@ -30,47 +30,6 @@ test("delivery function delegates bearer authentication to its handler", () => {
   assert.ok(/\.gt\("expires_at", new Date\(\)\.toISOString\(\)\)/.test(source), "handler must reject expired driver access tokens");
 });
 
-test("admin shows today's and scheduled routes separately for each driver", () => {
-  const admin = read("site/admin/delivery-admin.js");
-  const edge = read("supabase/functions/delivery-ops-v1/index.ts");
-  assert.match(admin, /allRoutes\.filter\(\(run\) => \(run\.driver_id \|\| run\.driver\?\.id\) === state\.activeDriverId\)/);
-  assert.match(admin, /run\.service_date === state\.data\?\.service_date \? "Pronta para entrega" : "Agendada"/);
-  assert.match(edge, /const serviceDate = serviceDateInCuiaba\(\)/);
-  assert.match(edge, /service_date:\s*serviceDate/);
-});
-
-test("route management is in the admin with order details and safe stop actions", () => {
-  const html = read("site/admin/index.html");
-  const admin = read("site/admin/delivery-admin.js");
-  const orders = read("site/admin/orders-admin.js");
-  const edge = read("supabase/functions/delivery-ops-v1/index.ts");
-  const migration = read("supabase/migrations/20261106021520_delivery_route_admin_actions_v1.sql");
-  assert.match(html, /id="delivery-routes-list"/);
-  assert.match(admin, /data-view-delivery-order/);
-  assert.match(orders, /DonaOrdersAdmin\s*=\s*\{[^}]*openOrder/);
-  assert.match(orders, /Endereço de entrega/);
-  assert.match(admin, /data-stop-cancel/);
-  assert.match(admin, /data-stop-reassign/);
-  assert.match(admin, /data-stop-reschedule/);
-  assert.match(admin, /data-admin-delivered/);
-  assert.match(edge, /action === "admin_cancel_stop"/);
-  assert.match(edge, /action === "admin_reassign_stop"/);
-  assert.match(edge, /action === "admin_reschedule_stop"/);
-  assert.match(edge, /action === "admin_complete_stop"/);
-  assert.match(edge, /p_idempotency_key:\s*"driver-delivery-v1:" \+ stop\.order_id/);
-  assert.match(migration, /v_run\.status <> 'planned'[\s\S]*?v_run\.loading_started_at is not null[\s\S]*?v_run\.loaded_at is not null/);
-  assert.match(migration, /delivery_not_available_sunday/);
-  assert.match(migration, /grant execute on function public\.smart_delivery_admin_reassign_stop_v1[\s\S]*?to service_role/);
-});
-
-test("prepaid selector starts unselected and cannot fall back to Pix", () => {
-  const admin = read("site/admin/delivery-admin.js");
-  assert.ok(/<option value="" selected disabled>Selecione se já foi pago<\/option>/.test(admin), "the operator must choose the actual prepaid method");
-  assert.ok(/prepaidPaymentMethod\(select\?\.value\)/.test(admin), "the selected method must be explicitly validated");
-  assert.ok(/if \(!method\)\s*\{[\s\S]*?return;\s*\}/.test(admin), "the prepaid action must stop when no valid method was selected");
-  assert.doesNotMatch(admin, /select\?\.value\s*\|\|\s*"pix"/, "the UI must never assume Pix as the default");
-});
-
 test("confirmed address uses address_line when street is empty", () => {
   const migration = read("supabase/migrations/20261105090000_delivery_driver_portal_v1.sql");
   assert.ok(

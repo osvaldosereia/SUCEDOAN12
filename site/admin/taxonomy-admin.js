@@ -72,10 +72,11 @@
       button.setAttribute("aria-selected", String(selected));
     }
     const termList = $("taxonomy-list");
-    const query = String($("taxonomy-search").value || "").trim().toLocaleLowerCase("pt-BR");
+    const plain = (value) => String(value == null ? "" : value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+    const query = plain($("taxonomy-search").value).trim();
     const terms = sorted(state.terms.filter(t => t.kind === state.kind && (
-      t.name.toLocaleLowerCase("pt-BR").includes(query) ||
-      (state.kind === "subcategory" && categoryName(t).toLocaleLowerCase("pt-BR").includes(query))
+      plain(t.name).includes(query) ||
+      (state.kind === "subcategory" && plain(categoryName(t)).includes(query))
     )));
     $("taxonomy-total").textContent = terms.length + " registros";
     if (!terms.length) {

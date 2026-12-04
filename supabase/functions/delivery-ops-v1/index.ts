@@ -1,8 +1,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
-import { sendTemplateViaMeta, sendTextViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
+import { sendTemplateViaMeta, sendTextViaMeta, sendInteractiveViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
+import {
+  FAIL_REASONS, codeLooksValid, dateLabelBr, firstName, hasEggs, mapsUrl, nextDayFor, nextNoticeText, phoneDisplay, phoneForCall,
+  thanksInteractive, thanksTemplateComponents, thanksTemplateName, thanksText, visibleItems,
+} from "../_shared/delivery-desk-v1.mjs";
 import { routeEta, roundEtaMinutes } from "../_shared/delivery-eta-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
 import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from "../_shared/delivery-notification-state-v1.mjs";
@@ -1115,6 +1119,35 @@ async function markPrepaid(input: JsonRecord) {
   return result.data || {};
 }
 
+async function adminTeam() {
+  const drivers = await db.from("delivery_drivers_v1")
+    .select("id,name,phone_e164,is_active")
+    .order("is_active", { ascending: false }).order("name", { ascending: true });
+  if (drivers.error) throw drivers.error;
+  const ids = (drivers.data || []).map((row: any) => row.id);
+  const access = ids.length
+    ? await db.from("delivery_driver_access_v1")
+      .select("driver_id,issued_at,expires_at,last_used_at")
+      .in("driver_id", ids).is("revoked_at", null)
+      .order("issued_at", { ascending: false })
+    : { data: [], error: null } as any;
+  if (access.error) throw access.error;
+  const now = Date.now();
+  const current = new Map<string, JsonRecord>();
+  for (const row of access.data || []) {
+    if (!current.has(row.driver_id) && Date.parse(row.expires_at) > now) current.set(row.driver_id, row);
+  }
+  return {
+    drivers: (drivers.data || []).map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      phone_e164: row.phone_e164 || null,
+      is_active: row.is_active === true,
+      access: current.get(row.id) || null,
+    })),
+  };
+}
+
 async function issueDriverAccess(input: JsonRecord) {
   const driverId = uuid(input.driver_id);
   if (!driverId) throw new ApiFailure("invalid_driver");
@@ -1869,6 +1902,435 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
   return { ok: true, status: "accepted", notification_id: notification.id, provider_message_id: sent.providerMessageId, eta_minutes: eta, conversation_log_saved: conversationLogSaved };
 }
 
+// ============================================================================
+// Mesa de entregas: o entregador digita o código do pedido e vê o cartão com tudo.
+// Vale para o app do entregador (link pessoal) e para a aba Entregas do Admin.
+// ============================================================================
+type DeskCaller = { kind: "driver" | "admin"; label: string; driver?: JsonRecord };
+const DESK_STATUS_LABELS: Record<string, string> = {
+  created: "Pedido novo", storefront_received: "Pedido novo", received: "Pedido novo", confirmed: "Em separação", processing: "Em separação",
+  ready: "Pronto para entrega", out_for_delivery: "Em entrega", delivered: "Entregue", cancelled: "Cancelado", returned: "Devolvido",
+};
+const DESK_PAYMENT_METHODS = ["pix", "cash", "credit_card", "food_card", "meal_card", "other"];
+
+async function deskCaller(req: Request): Promise<DeskCaller> {
+  const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (/^[A-Za-z0-9_-]{40,60}$/.test(bearer)) {
+    const session = await requireDriver(req);
+    return { kind: "driver", label: clean(session.driver.name, 80) || "Entregador", driver: session.driver };
+  }
+  await requireAdmin(req);
+  return { kind: "admin", label: "Admin" };
+}
+
+function deskRpcError(error: any) {
+  const text = clean(error?.message || error, 200);
+  const known = text.match(/(separation_not_completed|separation_stock_not_applied|separation_has_pending_items|order_not_ready_for_dispatch|order_not_out_for_delivery|order_not_in_delivery|delivery_return_open|payment_total_mismatch|payment_already_captured|invalid_payment_method|order_already_delivered|order_not_reschedulable|delivery_not_available_sunday|delivery_date_in_past|order_stock_consume_failed[a-z_:]*|dispatch_not_allowed|invalid_order_total)/);
+  return known ? known[1].replace(/:.*$/, "") : "delivery_desk_failed";
+}
+
+async function deskResolveOrder(input: JsonRecord): Promise<JsonRecord> {
+  let id = uuid(input.order_id);
+  if (!id) {
+    const code = clean(input.code, 40);
+    if (!codeLooksValid(code)) throw new ApiFailure("invalid_order_code", 400);
+    const found = await db.rpc("ops_desk_find_orders_v1", { p_code: code });
+    if (found.error) throw found.error;
+    const ids = (Array.isArray(found.data) ? found.data : []).map((value: unknown) => uuid(value)).filter(Boolean);
+    for (const candidate of ids) {
+      const rows = await ordersByIds([candidate]);
+      if (rows[0]) { id = candidate; break; }
+    }
+    if (!id) throw new ApiFailure("order_not_found", 404);
+  }
+  const [order] = await ordersByIds([id]);
+  if (!order) throw new ApiFailure("order_not_found", 404);
+  return order;
+}
+
+function deskCustomerName(order: JsonRecord) {
+  const customer = asObject(order.customer_snapshot);
+  const address = asObject(order.delivery_address);
+  return clean(customer.display_name || customer.name || customer.full_name || address.customer_name || address.recipient_name, 120);
+}
+
+// Se o cliente já mandou o pin no WhatsApp e ele ainda não foi ligado ao pedido, liga agora.
+async function deskAutoLocate(order: JsonRecord) {
+  const evidences = await locationEvidenceForOrders([order]);
+  const evidence: any = pickLocatorEvidence(order, evidences);
+  if (!evidence) return false;
+  const decision = decideLocator({ distanceM: null, streetMatch: streetMentioned(evidence, order.delivery_address) });
+  if (decision.action !== "confirm") return false;
+  await confirmLocation({ order_id: order.id, location_evidence_id: evidence.id }, "auto_whatsapp_pin");
+  return true;
+}
+
+async function deskCard(orderIn: JsonRecord) {
+  let order = orderIn;
+  if (["ready", "out_for_delivery"].includes(String(order.status)) && !order.delivery_location_evidence_id && order.customer_id) {
+    try {
+      if (await deskAutoLocate(order)) order = (await ordersByIds([order.id]))[0] || order;
+    } catch (error) { console.error("desk_auto_locate", jsonError(error)); }
+  }
+  const addressId = uuid(order.delivery_customer_address_id);
+  const evidenceId = uuid(order.delivery_location_evidence_id);
+  const [itemsQ, photoQ, addressQ, evidenceQ, caseQ, eventsQ, customerQ, notesQ] = await Promise.all([
+    db.from("order_items").select("name_snapshot,quantity,metadata").eq("order_id", order.id).order("created_at", { ascending: true }),
+    addressId ? db.from("customer_address_reference_photos_v1").select("storage_path,captured_at").eq("customer_address_id", addressId).order("captured_at", { ascending: false }).limit(1) : Promise.resolve({ data: [], error: null } as any),
+    addressId ? db.from("customer_addresses").select("latitude,longitude").eq("id", addressId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
+    evidenceId ? db.from("customer_location_evidence_v1").select("latitude,longitude").eq("id", evidenceId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
+    db.from("order_delivery_return_cases").select("reason_label,failed_at,status,attempt_number").eq("order_id", order.id).order("failed_at", { ascending: false }).limit(1),
+    db.from("delivery_desk_events_v1").select("kind,status,updated_at").eq("order_id", order.id),
+    order.customer_id ? db.from("customers").select("name,marketing_opt_in,marketing_consent_updated_at").eq("id", order.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
+    addressId ? db.from("customer_address_notes_v1").select("id,kind,text_body,storage_path,duration_seconds,created_at").eq("customer_address_id", addressId).order("created_at", { ascending: false }).limit(20) : Promise.resolve({ data: [], error: null } as any),
+  ]);
+  if (itemsQ.error) throw itemsQ.error;
+  const items = visibleItems(itemsQ.data || []);
+  let photo: JsonRecord | null = null;
+  const photoRow: any = (photoQ.data || [])[0];
+  if (photoRow?.storage_path) {
+    const signed = await db.storage.from("delivery-proof-v1").createSignedUrl(photoRow.storage_path, 3600);
+    if (!signed.error && signed.data?.signedUrl) photo = { url: signed.data.signedUrl, captured_at: photoRow.captured_at };
+  }
+  const notes: JsonRecord[] = [];
+  const keptNotes = notesToPrune(notesQ.error ? [] : notesQ.data || []);
+  const droppedIds = new Set(keptNotes.map((row: any) => row.id));
+  for (const row of (notesQ.error ? [] : notesQ.data || []).filter((row: any) => !droppedIds.has(row.id))) {
+    let audio_url: string | null = null;
+    if (row.kind === "audio" && row.storage_path) {
+      const signed = await db.storage.from("delivery-proof-v1").createSignedUrl(row.storage_path, 3600);
+      audio_url = signed.error ? null : signed.data?.signedUrl || null;
+      if (!audio_url) continue;
+    }
+    notes.push({ id: row.id, kind: row.kind, text: row.text_body || "", audio_url, duration_seconds: row.duration_seconds || null, created_at: row.created_at });
+  }
+  const point = evidenceQ.data?.latitude != null ? evidenceQ.data : addressQ.data;
+  const maps = mapsUrl(point?.latitude, point?.longitude);
+  const address = asObject(order.delivery_address);
+  const street = clean(address.street || address.address_line, 160);
+  const main = [street, clean(address.number, 20)].filter(Boolean).join(", ") || clean(address.raw_text || address.formatted_address, 200) || "Endereço não informado";
+  const sub = [clean(address.complement, 100), clean(address.neighborhood || address.district, 100), [clean(address.city, 80), clean(address.state, 4)].filter(Boolean).join(" - ")].filter(Boolean).join(" · ");
+  const paidAhead = order.delivery_paid_ahead === true;
+  const method = clean(paidAhead ? order.delivery_paid_ahead_method : order.payment_method, 30).toLowerCase();
+  const phoneRaw = clean(order.phone_e164 || address.phone, 32);
+  const caseRow: any = (caseQ.data || [])[0];
+  const openCase = caseRow && ["returning", "returned_review"].includes(String(caseRow.status)) ? caseRow : null;
+  const events = new Map((eventsQ.data || []).map((row: any) => [row.kind, row]));
+  const status = String(order.status || "");
+  const deliveryDate = deliveryDateForOrder(order) || "";
+  return {
+    order: {
+      id: order.id,
+      code: clean(order.order_number, 40),
+      status,
+      status_label: DESK_STATUS_LABELS[status] || status,
+      delivery_date: deliveryDate,
+      delivery_date_label: dateLabelBr(deliveryDate),
+      total: Number(order.total || 0),
+      total_label: formatMoney(order.total),
+      payment: { method, label: paymentLabel(method, paidAhead), paid_ahead: paidAhead },
+      customer_name: deskCustomerName(order) || clean(customerQ.data?.name, 120) || "Cliente",
+      phone_display: phoneDisplay(phoneRaw),
+      phone_call: phoneForCall(phoneRaw),
+      address: { main, sub, reference: clean(address.reference, 200) },
+      items,
+      item_count: items.length,
+      has_eggs: hasEggs(items),
+    },
+    photo,
+    maps_url: maps,
+    failure: openCase ? { label: clean(caseRow.reason_label, 120), at: caseRow.failed_at } : null,
+    can_act: ["ready", "out_for_delivery"].includes(status),
+    next_day: (() => { try { const date = nextDayFor(deliveryDate, serviceDateInCuiaba()); return { date, label: dateLabelBr(date) }; } catch { return null; } })(),
+    notice_at: events.get("next_notice")?.status === "accepted" ? events.get("next_notice")?.updated_at : null,
+    notes,
+  };
+}
+
+async function deskFind(_caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  return { card: await deskCard(order) };
+}
+
+async function deskPhoto(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  const photo = input.photo;
+  if (!photo || typeof photo.arrayBuffer !== "function") throw new ApiFailure("address_photo_required", 400);
+  let info;
+  try { info = validateAddressPhoto(photo); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const ensured = await db.rpc("ops_desk_ensure_order_address_v1", { p_order_id: order.id });
+  if (ensured.error) throw new ApiFailure(deskRpcError(ensured.error) === "delivery_desk_failed" ? "order_address_unavailable" : deskRpcError(ensured.error), 409);
+  const addressId = uuid(ensured.data);
+  if (!addressId) throw new ApiFailure("order_address_unavailable", 409);
+  const objectPath = `customer-addresses/${addressId}/desk-${order.id}/${crypto.randomUUID()}.${info.extension}`;
+  const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, new Uint8Array(await photo.arrayBuffer()), {
+    contentType: info.contentType, cacheControl: "31536000", upsert: false,
+  });
+  if (upload.error) throw new ApiFailure("address_photo_upload_failed", 502);
+  const saved = await db.from("customer_address_reference_photos_v1").insert({
+    customer_address_id: addressId, order_id: order.id, storage_path: objectPath, content_type: info.contentType,
+    size_bytes: info.sizeBytes, uploaded_by: caller.label,
+  }).select("id").single();
+  if (saved.error) {
+    await db.storage.from("delivery-proof-v1").remove([objectPath]);
+    throw new ApiFailure("address_photo_save_failed", 500);
+  }
+  // Fica só a foto mais nova do endereço.
+  const older = await db.from("customer_address_reference_photos_v1").select("id,storage_path").eq("customer_address_id", addressId).neq("id", saved.data.id);
+  if (!older.error && (older.data || []).length) {
+    await db.from("customer_address_reference_photos_v1").delete().in("id", older.data.map((row: any) => row.id));
+    await db.storage.from("delivery-proof-v1").remove(older.data.map((row: any) => row.storage_path).filter(Boolean));
+  }
+  return { saved: true };
+}
+
+async function deskSendText(order: JsonRecord, target: JsonRecord, text: string, source: string) {
+  let sent: any;
+  try {
+    sent = await sendTextViaMeta({ accessToken: META_TOKEN, phoneNumberId: String(target.account.phone_number_id), toE164: target.to, text, graphVersion: META_VERSION, timeoutMs: 15000 });
+  } catch (error: any) {
+    if (error instanceof MetaTransportError && error.uncertain === true) throw new ApiFailure("meta_send_uncertain", 409);
+    return { ok: false, reason: clean(error instanceof MetaTransportError ? error.code : "meta_send_error", 80) };
+  }
+  await deskPersistMessage(order, target, "text", sent.providerMessageId, text, source);
+  return { ok: true };
+}
+
+async function deskPersistMessage(order: JsonRecord, target: JsonRecord, type: string, providerMessageId: string, text: string, source: string) {
+  const at = new Date().toISOString();
+  try {
+    await db.from("whatsapp_messages_v1").insert({
+      conversation_id: target.conversation_id, whatsapp_account_id: target.account.id, customer_id: order.customer_id || null,
+      direction: "outbound", message_type: type, provider: "meta", provider_message_id: providerMessageId, text_body: text,
+      status_current: "accepted", sender_kind: "automation", sent_at: at, metadata: { source, order_id: order.id },
+    });
+    await db.from("conversations").update({ last_outbound_at: at, updated_at: at }).eq("id", target.conversation_id);
+  } catch (error) { console.error("desk_persist_message", jsonError(error)); }
+}
+
+async function deskTemplateApproved(accountId: string, name: string) {
+  const row = await db.from("whatsapp_templates_v1").select("status,category").eq("whatsapp_account_id", accountId).eq("name", name).eq("language", TEMPLATE_LANGUAGE).maybeSingle();
+  return !row.error && String(row.data?.status || "").toUpperCase() === "APPROVED";
+}
+
+async function deskEventRecent(orderId: string, kind: string, minutes: number) {
+  const row = await db.from("delivery_desk_events_v1").select("status,updated_at").eq("order_id", orderId).eq("kind", kind).maybeSingle();
+  if (row.error || !row.data) return false;
+  return row.data.status === "accepted" && Date.now() - Date.parse(String(row.data.updated_at)) < minutes * 60 * 1000;
+}
+async function deskEventSave(orderId: string, kind: string, status: string, detail = "") {
+  const now = new Date().toISOString();
+  const saved = await db.from("delivery_desk_events_v1").upsert({ order_id: orderId, kind, status, detail: detail || null, updated_at: now }, { onConflict: "order_id,kind" });
+  if (saved.error) console.error("desk_event_save", jsonError(saved.error));
+}
+
+// "Sua cesta é a próxima entrega": sai pelo número em que o cliente conversou por último.
+async function deskNoticeNext(caller: DeskCaller, input: JsonRecord) {
+  if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) throw new ApiFailure("meta_transport_not_configured", 503);
+  const order = await deskResolveOrder(input);
+  if (!["ready", "out_for_delivery"].includes(String(order.status))) throw new ApiFailure("order_not_ready_for_delivery", 409);
+  if (await deskEventRecent(order.id, "next_notice", 10)) return { sent: true, duplicate: true };
+  const name = deskCustomerName(order);
+  const text = nextNoticeText({ name, code: clean(order.order_number, 40) });
+  const target = await locationRequestTarget(order);
+  if (target) {
+    const result = await deskSendText(order, target, text, "delivery_desk_next");
+    if (result.ok) { await deskEventSave(order.id, "next_notice", "accepted", target.channel); return { sent: true, channel: target.channel }; }
+  }
+  // Fora das 24 h: modelo aprovado do número da conversa mais recente.
+  try {
+    const whatsapp = await noticeWhatsappAccount(order);
+    const setting = await db.from("order_separation_whatsapp_settings_v1").select("is_enabled,active_template_name")
+      .eq("notification_kind", "driver_next_stop").eq("channel", whatsapp.channel).maybeSingle();
+    const templateName = clean(setting.data?.active_template_name, 160);
+    const to = clean(order.phone_e164 || asObject(order.delivery_address).phone, 32);
+    if (setting.data?.is_enabled === true && templateName && to && await deskTemplateApproved(whatsapp.account.id, templateName)) {
+      const driverName = caller.driver ? clean(caller.driver.name, 120) : "nossa equipe";
+      const driverPhone = caller.driver ? phoneDisplay(clean(caller.driver.phone_e164, 32)) : phoneDisplay(clean(whatsapp.account.phone_e164, 32));
+      const variables = [clean(order.order_number, 30), "10", driverName, driverPhone || "(65) 98449-1018", formatMoney(order.total),
+        paymentLabel(order.delivery_paid_ahead ? order.delivery_paid_ahead_method : order.payment_method, order.delivery_paid_ahead === true)];
+      const sent: any = await sendTemplateViaMeta({
+        accessToken: META_TOKEN, phoneNumberId: String(whatsapp.account.phone_number_id), toE164: to, templateName, languageCode: TEMPLATE_LANGUAGE,
+        components: [{ type: "body", parameters: variables.map((value) => ({ type: "text", text: value })) }], graphVersion: META_VERSION, timeoutMs: 15000,
+      });
+      if (whatsapp.conversation_id) {
+        await deskPersistMessage(order, { account: whatsapp.account, conversation_id: whatsapp.conversation_id }, "template", sent.providerMessageId, text, "delivery_desk_next");
+      }
+      await deskEventSave(order.id, "next_notice", "accepted", whatsapp.channel);
+      return { sent: true, channel: whatsapp.channel, template: true };
+    }
+  } catch (error: any) {
+    if (error instanceof MetaTransportError && error.uncertain === true) throw new ApiFailure("meta_send_uncertain", 409);
+    console.error("desk_notice_next_template", jsonError(error));
+  }
+  return { sent: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
+}
+
+// Pedido de localização ao cliente (para o Maps), pelo número da conversa mais recente.
+async function deskAskLocation(_caller: DeskCaller, input: JsonRecord) {
+  if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) throw new ApiFailure("meta_transport_not_configured", 503);
+  const order = await deskResolveOrder(input);
+  if (await deskEventRecent(order.id, "location_request", 10)) return { requested: true, duplicate: true };
+  const target = await locationRequestTarget(order);
+  const code = clean(order.order_number, 30);
+  const text = `Olá! Aqui é da Dona Antônia. Para o entregador chegar certinho${code ? " com o pedido " + code : ""}, pode nos enviar a sua localização? Toque no clipe (📎) › Localização › Enviar localização atual. Obrigado! 😊`;
+  if (!target) return { requested: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
+  const result = await deskSendText(order, target, text, "delivery_location_request");
+  if (!result.ok) return { requested: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
+  await deskEventSave(order.id, "location_request", "accepted", target.channel);
+  return { requested: true, channel: target.channel };
+}
+
+// Agradecimento depois da entrega, com os botões "Sim, pode enviar" e "Agora não" para as promoções.
+async function deskThanks(order: JsonRecord) {
+  try {
+    if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) return;
+    const customer = order.customer_id
+      ? (await db.from("customers").select("name,marketing_consent_updated_at").eq("id", order.customer_id).maybeSingle()).data
+      : null;
+    if (customer?.marketing_consent_updated_at) return; // já respondeu antes: não pergunta de novo
+    const claim = await db.from("delivery_desk_events_v1").insert({ order_id: order.id, kind: "thanks", status: "sending" });
+    if (claim.error) { if (String(claim.error.code || "") !== "23505") console.error("desk_thanks_claim", jsonError(claim.error)); return; }
+    const name = deskCustomerName(order) || clean(customer?.name, 120);
+    const target = await locationRequestTarget(order);
+    if (target) {
+      try {
+        const sent: any = await sendInteractiveViaMeta({
+          accessToken: META_TOKEN, phoneNumberId: String(target.account.phone_number_id), toE164: target.to,
+          interactive: thanksInteractive({ name }), graphVersion: META_VERSION, timeoutMs: 15000,
+        });
+        await deskPersistMessage(order, target, "interactive", sent.providerMessageId, thanksText({ name }), "delivery_desk_thanks");
+        await deskEventSave(order.id, "thanks", "accepted", target.channel);
+        return;
+      } catch (error) { console.error("desk_thanks_interactive", jsonError(error)); }
+    }
+    const whatsapp = await noticeWhatsappAccount(order);
+    const templateName = thanksTemplateName(whatsapp.channel);
+    const to = clean(order.phone_e164 || asObject(order.delivery_address).phone, 32);
+    if (!to || !(await deskTemplateApproved(whatsapp.account.id, templateName))) { await deskEventSave(order.id, "thanks", "skipped", "template_unavailable"); return; }
+    const sent: any = await sendTemplateViaMeta({
+      accessToken: META_TOKEN, phoneNumberId: String(whatsapp.account.phone_number_id), toE164: to, templateName, languageCode: TEMPLATE_LANGUAGE,
+      components: thanksTemplateComponents(name), graphVersion: META_VERSION, timeoutMs: 15000,
+    });
+    if (whatsapp.conversation_id) await deskPersistMessage(order, { account: whatsapp.account, conversation_id: whatsapp.conversation_id }, "template", sent.providerMessageId, thanksText({ name }), "delivery_desk_thanks");
+    await deskEventSave(order.id, "thanks", "accepted", whatsapp.channel);
+  } catch (error) {
+    console.error("desk_thanks", jsonError(error));
+    await deskEventSave(order.id, "thanks", "failed", clean((error as any)?.code || (error as any)?.message, 120));
+  }
+}
+function deskBackground(task: Promise<unknown>) {
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(task); else void task;
+}
+
+async function deskDeliver(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  if (order.status === "delivered") return { delivered: true, already: true };
+  if (!["ready", "out_for_delivery"].includes(String(order.status))) throw new ApiFailure("order_not_ready_for_delivery", 409);
+  const paidAhead = order.delivery_paid_ahead === true;
+  const method = clean(paidAhead ? order.delivery_paid_ahead_method : input.method, 30).toLowerCase();
+  if (!DESK_PAYMENT_METHODS.includes(method)) throw new ApiFailure("payment_method_required", 400);
+  const result = await db.rpc("ops_desk_deliver_order_v1", { p_order_id: order.id, p_method: method, p_operator: caller.label });
+  if (result.error) throw new ApiFailure(deskRpcError(result.error), 409);
+  alertStoreDeliveredInBackground(order.id, order, method);
+  deskBackground(deskThanks(order));
+  return { delivered: true, payment_method: method };
+}
+
+async function deskFail(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  const reason = (FAIL_REASONS as Record<string, { code: string; label: string }>)[clean(input.reason, 40)];
+  if (!reason) throw new ApiFailure("failure_reason_required", 400);
+  if (!["ready", "out_for_delivery"].includes(String(order.status))) throw new ApiFailure("order_not_ready_for_delivery", 409);
+  const result = await db.rpc("ops_desk_register_failure_v1", {
+    p_order_id: order.id, p_reason_code: reason.code, p_reason_label: reason.label, p_note: clean(input.note, 300) || null, p_operator: caller.label,
+  });
+  if (result.error) throw new ApiFailure(deskRpcError(result.error), 409);
+  return { failed: true, reason: reason.label };
+}
+
+async function deskNextDay(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  if (["delivered", "cancelled"].includes(String(order.status))) throw new ApiFailure("order_not_reschedulable", 409);
+  const today = serviceDateInCuiaba();
+  const date = nextDayFor(deliveryDateForOrder(order) || "", today);
+  const result = await db.rpc("ops_desk_change_delivery_date_v1", { p_order_id: order.id, p_date: date, p_operator: caller.label });
+  if (result.error) throw new ApiFailure(deskRpcError(result.error), 409);
+  return { date, label: dateLabelBr(date) };
+}
+
+async function deskNoteAddress(order: JsonRecord) {
+  const ensured = await db.rpc("ops_desk_ensure_order_address_v1", { p_order_id: order.id });
+  const addressId = uuid(ensured.data);
+  if (ensured.error || !addressId) throw new ApiFailure("save_location_before_photo", 409);
+  return addressId;
+}
+
+async function deskNoteSave(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  let text: string;
+  try { text = validateNoteText(input.text); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const addressId = await deskNoteAddress(order);
+  const saved = await db.from("customer_address_notes_v1").insert({
+    customer_address_id: addressId, order_id: order.id, driver_id: caller.driver ? uuid(caller.driver.id) || null : null, kind: "text", text_body: text,
+  }).select("id").single();
+  if (saved.error) throw saved.error;
+  await pruneAddressNotes(addressId);
+  return { note_id: saved.data.id };
+}
+
+async function deskNoteAudio(caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  const audio: any = input.audio;
+  if (!audio || typeof audio.arrayBuffer !== "function") throw new ApiFailure("note_audio_required", 400);
+  let info;
+  try { info = validateNoteAudio(audio, input.duration_seconds); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const addressId = await deskNoteAddress(order);
+  const objectPath = `address-notes/${addressId}/${crypto.randomUUID()}.${info.extension}`;
+  const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, new Uint8Array(await audio.arrayBuffer()), { contentType: info.contentType, cacheControl: "31536000", upsert: false });
+  if (upload.error) throw new ApiFailure("note_audio_upload_failed", 502);
+  const saved = await db.from("customer_address_notes_v1").insert({
+    customer_address_id: addressId, order_id: order.id, driver_id: caller.driver ? uuid(caller.driver.id) || null : null, kind: "audio",
+    storage_path: objectPath, content_type: info.contentType, size_bytes: info.sizeBytes, duration_seconds: info.durationSeconds,
+  }).select("id").single();
+  if (saved.error) { await db.storage.from("delivery-proof-v1").remove([objectPath]); throw new ApiFailure("note_audio_save_failed", 500); }
+  await pruneAddressNotes(addressId);
+  return { note_id: saved.data.id };
+}
+
+async function deskNoteDelete(_caller: DeskCaller, input: JsonRecord) {
+  const order = await deskResolveOrder(input);
+  const noteId = uuid(input.note_id);
+  const addressId = uuid(order.delivery_customer_address_id);
+  if (!noteId || !addressId) throw new ApiFailure("invalid_note");
+  const note = await db.from("customer_address_notes_v1").select("id,storage_path").eq("id", noteId).eq("customer_address_id", addressId).maybeSingle();
+  if (note.error) throw note.error;
+  if (!note.data) throw new ApiFailure("note_not_found", 404);
+  const removed = await db.from("customer_address_notes_v1").delete().eq("id", noteId);
+  if (removed.error) throw removed.error;
+  if (note.data.storage_path) await db.storage.from("delivery-proof-v1").remove([note.data.storage_path]);
+  return { removed: true };
+}
+
+async function handleDeskAction(action: string, caller: DeskCaller, input: JsonRecord, method: string) {
+  if (action === "desk_me") return { who: caller.label, kind: caller.kind };
+  if (action === "desk_find") return await deskFind(caller, input);
+  if (method !== "POST") throw new ApiFailure("method_not_allowed", 405);
+  switch (action) {
+    case "desk_photo": return await deskPhoto(caller, input);
+    case "desk_notice_next": return await deskNoticeNext(caller, input);
+    case "desk_ask_location": return await deskAskLocation(caller, input);
+    case "desk_deliver": return await deskDeliver(caller, input);
+    case "desk_fail": return await deskFail(caller, input);
+    case "desk_next_day": return await deskNextDay(caller, input);
+    case "desk_note_save": return await deskNoteSave(caller, input);
+    case "desk_note_audio": return await deskNoteAudio(caller, input);
+    case "desk_note_delete": return await deskNoteDelete(caller, input);
+    default: throw new ApiFailure("action_not_allowed", 404);
+  }
+}
+
 async function handle(req: Request) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (!['GET', 'POST'].includes(req.method)) return respond(req, { ok: false, error: "method_not_allowed" }, 405);
@@ -1878,10 +2340,10 @@ async function handle(req: Request) {
 
   const url = new URL(req.url);
   let input: JsonRecord = Object.fromEntries(url.searchParams.entries());
-  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo", "driver_note_audio"].includes(clean(input.action, 48))) {
+  if (req.method === "POST" && ["driver_upload_address_photo", "admin_upload_address_photo", "driver_upload_proof_photo", "driver_note_audio", "desk_photo", "desk_note_audio"].includes(clean(input.action, 48))) {
     try {
       const form = await req.formData();
-      input = { ...input, stop_id: form.get("stop_id"), photo: form.get("photo"), audio: form.get("audio"), duration_seconds: form.get("duration_seconds") };
+      input = { ...input, stop_id: form.get("stop_id"), order_id: form.get("order_id") ?? input.order_id, code: form.get("code") ?? input.code, photo: form.get("photo"), audio: form.get("audio"), duration_seconds: form.get("duration_seconds") };
     } catch {
       return respond(req, { ok: false, error: "address_photo_required" }, 400);
     }
@@ -1891,6 +2353,10 @@ async function handle(req: Request) {
   const action = clean(input.action, 48);
   const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta", "driver_note_save", "driver_note_audio", "driver_note_delete", "driver_ask_location"]);
   try {
+    if (action.startsWith("desk_")) {
+      const caller = await deskCaller(req);
+      return respond(req, { ok: true, ...(await handleDeskAction(action, caller, input, req.method)) });
+    }
     if (driverActions.has(action)) {
       const session = await requireDriver(req);
       if (action === "driver_session") return respond(req, { ok: true, ...(await driverSession(session.driver)) });
@@ -1917,6 +2383,7 @@ async function handle(req: Request) {
     if (action === "admin_dashboard" && req.method === "GET") return respond(req, { ok: true, ...(await adminDashboard()) });
     if (action === "admin_delivery_history" && req.method === "GET") return respond(req, { ok: true, ...(await adminDeliveryHistory(clean(input.kind, 32))) });
     if (action === "admin_depot" && req.method === "GET") return respond(req, { ok: true, depot: await loadDepot() });
+    if (action === "admin_team" && req.method === "GET") return respond(req, { ok: true, ...(await adminTeam()) });
     if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);
     if (action === "depot_save") return respond(req, { ok: true, ...(await saveDepot(input)) });
     if (action === "driver_save") return respond(req, { ok: true, ...(await saveDriver(input)) });
