@@ -1437,6 +1437,20 @@ function kickWhatsappOrderOutbound(orderId:string){
   if(runtime?.waitUntil)runtime.waitUntil(task);else void task;
 }
 
+// Aviso ao cliente (WhatsApp) com o que mudou na edição do pedido e o novo total.
+function kickWhatsappOrderEditNotice(orderId:string,editVersion:number){
+  if(!orderId||!Number.isInteger(editVersion)||editVersion<1)return;
+  const task=fetch(`${SUPABASE_URL}/functions/v1/order-edit-notify-v1`,{
+    method:"POST",
+    headers:{"x-internal-key":KEY,"Content-Type":"application/json"},
+    body:JSON.stringify({order_id:orderId,edit_version:editVersion})
+  }).then(async response=>{
+    if(!response.ok)console.error("whatsapp_order_edit_notice_kick",response.status,txt(await response.text().catch(()=>""),180));
+  }).catch(error=>console.error("whatsapp_order_edit_notice_kick",txt((error as any)?.message,180)));
+  const runtime=(globalThis as any).EdgeRuntime;
+  if(runtime?.waitUntil)runtime.waitUntil(task);else void task;
+}
+
 type StockAdjustment={kind:"product"|"basket_mold";id:string;name:string;image_url?:string;action:"removed"|"reduced";requested:number;available:number;reason:string};
 async function reconcileOrderItemsForStock(rawItems:any[]){
   const adjusted:any[]=[],adjustedItems:StockAdjustment[]=[];
@@ -1635,6 +1649,7 @@ async function submit(req:Request,p:any){
     }catch(e){console.error("order_public_identity",txt((e as any)?.message,180))}
   }
   if(orderId&&ph&&!editOrderId)kickWhatsappOrderOutbound(orderId);
+  if(orderId&&ph&&editOrderId)kickWhatsappOrderEditNotice(orderId,Number(created.data?.edit_version||0));
   const customerStatus=customer?.registration_complete===true?"registered":"pending_registration";
   await recordOpsEvent(editOrderId?"order.edited":"order.received",editOrderId?"Pedido alterado pelo cliente antes da separação.":"Pedido recebido pelo site e aguardando confirmação.",orderId,{source:"vitrine",customer_status:customerStatus,payment_method:pay||null,delivery_date:deliveryDate||null,stock_reserved:created.data?.stock_reserved===true,reservation_timing:created.data?.reservation_timing||null,reservation_status:created.data?.reservation_status||null,papoai_conversation_linked:Boolean(papoaiLink?.linked),stock_adjustment:stockAdjustment,adjusted_items:adjustedItems},(editOrderId?"order-edited:"+orderId+":"+String(created.data?.edit_version||0):"order-received:"+orderId));
   const orderCode=publicOrderLink?.public_code||canonicalOrderNumber||created.data?.order_number||null;
