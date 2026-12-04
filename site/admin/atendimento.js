@@ -833,12 +833,22 @@
   }, POLL_MS);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("admin-app").hidden) void refreshNow(); });
 
-  // teclado do celular: ajusta a altura da tela para o campo de mensagem não ficar escondido
+  // Altura visível de verdade (sem as barras do navegador e acompanhando o teclado): o campo de escrever nunca fica escondido.
+  const fitHeight = () => {
+    const height = Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight);
+    if (height > 200) document.documentElement.style.setProperty("--app-h", height + "px");
+    if (window.scrollY) window.scrollTo(0, 0);
+  };
+  fitHeight();
+  window.addEventListener("resize", fitHeight);
+  window.addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
+  window.addEventListener("pageshow", fitHeight);
   if (window.visualViewport) {
-    const fit = () => { $("admin-app").style.height = window.visualViewport.height + "px"; window.scrollTo(0, 0); };
-    window.visualViewport.addEventListener("resize", fit);
-    window.visualViewport.addEventListener("scroll", () => window.scrollTo(0, 0));
+    window.visualViewport.addEventListener("resize", fitHeight);
+    window.visualViewport.addEventListener("scroll", fitHeight);
   }
+  document.addEventListener("dona-admin-ready", () => { fitHeight(); setTimeout(fitHeight, 400); });
+  $("draft").addEventListener("focus", () => setTimeout(fitHeight, 350));
 
   function start() {
     renderChips();
