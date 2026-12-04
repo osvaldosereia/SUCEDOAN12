@@ -244,7 +244,7 @@
       const deleteAction = cancelable
         ? "<button class='button button-outline order-delete' type='button' data-order-delete='" + esc(order.id) + "'" + (state.deletingOrderId === order.id ? " disabled" : "") + ">Excluir</button>"
         : "";
-      const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta 10x15</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
+      const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
       const phone = order.phone_e164 || order.phone || "";
       const sourcePhone = order.source_whatsapp_phone_e164 || "";
       const sourceChannel = order.source_whatsapp_channel || "";
@@ -655,7 +655,7 @@
     }
   }
 
-  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 10x15 (uma folha). Lança erro se não conseguir.
+  // Imprime direto: "label" = etiquetas, "ticket" = pedido (uma folha), em 10x15 ou A5 conforme "Impressoras". Lança erro se não conseguir.
   async function printKinds(orderId, kinds) {
     const thermal = window.DonaThermalPrint;
     if (!thermal) throw new Error("Impressão direta indisponível. Atualize a página (Ctrl+F5).");

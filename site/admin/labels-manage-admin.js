@@ -25,7 +25,7 @@
     dialog = document.createElement("dialog");
     dialog.id = "labels-manage-dialog";
     dialog.className = "orders-dialog";
-    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2>Etiquetas</h2></div><button class="icon-button" type="button" data-labels-manage-close aria-label="Fechar">×</button></header>
+    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta · impressão direta ou PDF</p><h2>Etiquetas</h2></div><button class="icon-button" type="button" data-labels-manage-close aria-label="Fechar">×</button></header>
       <div class="labels-manage-scroll">
         <section class="labels-manage-section">
           <h3>Etiqueta avulsa</h3>

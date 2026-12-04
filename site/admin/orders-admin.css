@@ -529,3 +529,9 @@
   .labels-manage-form { grid-template-columns: 1fr; }
   .labels-manage-actions .button { flex: 1 1 auto; }
 }
+
+.thermal-scroll { overflow: auto; min-height: 0; padding-right: 2px; }
+.thermal-guide { border: 1px solid #e8dfdc; border-radius: 12px; background: #faf6f4; padding: 10px 14px; margin: 0 0 12px; }
+.thermal-guide summary { cursor: pointer; font-weight: 800; color: #7e3029; }
+.thermal-guide ol { margin: 8px 0 10px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.4; }
+.thermal-guide a { color: #7e3029; }

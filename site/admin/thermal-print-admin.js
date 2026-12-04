@@ -1,19 +1,24 @@
 (() => {
   "use strict";
   // Impressão direta em impressora térmica (sem abrir a tela de impressão), via QZ Tray instalado no computador da loja.
-  // Duas impressoras (podem ser a mesma): etiqueta 10x15 cm (volumes da cesta) e pedido 10x15 cm (uma folha com entrega, pagamento e volumes).
-  // O nome de cada impressora é escolhido em "Impressoras" e fica guardado neste navegador.
+  // Duas impressoras (podem ser a mesma): etiqueta (volumes da cesta) e pedido (uma folha com entrega, pagamento e volumes).
+  // Cada uma sai em 10x15 cm (térmica) ou em folha A5 (Epson L1250 e parecidas, a jato de tinta).
+  // O nome de cada impressora e o papel são escolhidos em "Impressoras" e ficam guardados neste navegador.
   const QZ_SRC = "https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js";
   const STORE_KEY = "dona-thermal-printers-v1";
-  const DPI = 203;
+  const PAPERS = {
+    "10x15": { widthMm: 100, heightMm: 150, density: 203, colorType: "blackwhite", interpolation: "nearest-neighbor" },
+    a5: { widthMm: 148, heightMm: 210, density: 300, colorType: "grayscale", interpolation: "bicubic" },
+  };
   const FONT = '"Arial", "Helvetica", sans-serif';
   const $ = (id) => document.getElementById(id);
   const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
   // ---------- configuração ----------
   function readConfig() {
-    try { const value = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); return { label: String(value.label || ""), ticket: String(value.ticket || "") }; }
-    catch { return { label: "", ticket: "" }; }
+    const paper = (value) => (value === "a5" ? "a5" : "10x15");
+    try { const value = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); return { label: String(value.label || ""), ticket: String(value.ticket || ""), labelPaper: paper(value.labelPaper), ticketPaper: paper(value.ticketPaper) }; }
+    catch { return { label: "", ticket: "", labelPaper: "10x15", ticketPaper: "10x15" }; }
   }
   function writeConfig(config) { try { localStorage.setItem(STORE_KEY, JSON.stringify(config)); } catch { /* sem armazenamento: não guarda */ } }
 
@@ -48,19 +53,26 @@
 
   const pngBase64 = (canvas) => canvas.toDataURL("image/png").split(",")[1];
 
-  // Manda as páginas (canvas) direto para a impressora do tipo escolhido: "label" ou "ticket".
-  async function printCanvases(kind, canvases, size) {
-    const printer = readConfig()[kind];
+  const paperOf = (kind) => readConfig()[kind + "Paper"] || "10x15";
+
+  // Manda a página direto para a impressora do tipo escolhido: "label" ou "ticket".
+  // `draw(scale)` devolve o canvas 800x1200 da etiqueta/pedido; em A5 ele é refeito em alta resolução e centralizado na folha.
+  async function printPages(kind, draw, total = 1) {
+    const settings = readConfig();
+    const printer = settings[kind];
     if (!printer) throw new Error("Escolha a impressora em \"Impressoras\" antes de imprimir.");
+    const paper = PAPERS[settings[kind + "Paper"]] || PAPERS["10x15"];
+    const page = paper === PAPERS.a5 ? window.DonaOrderLabels.onA5(draw) : draw(1);
     const qz = await connect();
     const config = qz.configs.create(printer, {
-      units: "mm", size: { width: size.widthMm, height: size.heightMm }, margins: 0, density: DPI,
-      colorType: "blackwhite", interpolation: "nearest-neighbor", scaleContent: true, orientation: "portrait", copies: 1,
+      units: "mm", size: { width: paper.widthMm, height: paper.heightMm }, margins: 0, density: paper.density,
+      colorType: paper.colorType, interpolation: paper.interpolation, scaleContent: true, orientation: "portrait", copies: 1,
     });
-    await qz.print(config, canvases.map((canvas) => ({ type: "pixel", format: "image", flavor: "base64", data: pngBase64(canvas) })));
+    const data = pngBase64(page);
+    await qz.print(config, Array.from({ length: Math.max(1, total) }, () => ({ type: "pixel", format: "image", flavor: "base64", data })));
   }
 
-  async function printLabels(canvases) { return printCanvases("label", canvases, { widthMm: 100, heightMm: 150 }); }
+  async function printLabels(draw, total = 1) { return printPages("label", draw, total); }
 
   // ---------- pedido 10x15 cm ----------
   // Uma folha só, do mesmo tamanho da etiqueta (800x1200 px, ~203 dpi): dados da entrega, pagamento e total e, no rodapé,
@@ -179,10 +191,11 @@
   }
 
   // A folha pronta (canvas): borda, o conteúdo e o rodapé de volumes igual ao da etiqueta.
-  function drawTicket(data) {
+  function drawTicket(data, scale = 1) {
     const canvas = document.createElement("canvas");
-    canvas.width = PAGE_W; canvas.height = PAGE_H;
+    canvas.width = Math.round(PAGE_W * scale); canvas.height = Math.round(PAGE_H * scale);
     const ctx = canvas.getContext("2d");
+    if (scale !== 1) ctx.scale(scale, scale);
     const ops = layoutTicket(ctx, data);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PAGE_W, PAGE_H);
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top";
@@ -215,36 +228,67 @@
 
   async function printTicket(detail, info) {
     if (!detail?.order) throw new Error("Abra um pedido antes de imprimir.");
-    return printCanvases("ticket", [drawTicket(ticketData(detail, info))], { widthMm: 100, heightMm: 150 });
+    const ticket = ticketData(detail, info);
+    return printPages("ticket", (scale) => drawTicket(ticket, scale), 1);
   }
 
   // ---------- janela "Impressoras" ----------
+  const QZ_DOWNLOAD = "https://qz.io/download/";
   function ensureDialog() {
     let dialog = $("thermal-printers-dialog");
     if (dialog) return dialog;
     dialog = document.createElement("dialog");
     dialog.id = "thermal-printers-dialog";
     dialog.className = "orders-dialog";
+    const paperOptions = '<option value="10x15">Etiqueta térmica 10x15 cm</option><option value="a5">Folha A5 (Epson L1250)</option>';
     dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Impressão direta · QZ Tray</p><h2>Impressoras</h2></div><button class="icon-button" type="button" data-thermal-close aria-label="Fechar">×</button></header>
-      <p class="admin-muted">Instale e abra o QZ Tray neste computador (qz.io). Depois escolha qual impressora imprime cada coisa. Vale só para este navegador.</p>
-      <label class="labels-count">Etiqueta da cesta (10x15 cm)<select id="thermal-label-printer"></select></label>
-      <label class="labels-count">Pedido (10x15 cm)<select id="thermal-ticket-printer"></select></label>
+      <div class="thermal-scroll">
+      <details id="thermal-guide" class="thermal-guide" open>
+        <summary>Primeiro: programa que precisa ser instalado no computador</summary>
+        <p class="admin-muted">O navegador não consegue mandar direto para a impressora sozinho. Por isso este computador precisa do <strong>QZ Tray</strong> (gratuito), um programa pequeno que fica aberto perto do relógio do Windows e entrega a impressão.</p>
+        <ol>
+          <li><a href="${QZ_DOWNLOAD}" target="_blank" rel="noopener noreferrer"><strong>Baixar o QZ Tray</strong></a> (qz.io/download) e escolher <em>Windows</em>. Abra o arquivo baixado e clique em avançar até terminar.</li>
+          <li>Abra o <strong>QZ Tray</strong>. Um ícone aparece perto do relógio (canto da tela). Ele precisa ficar aberto para imprimir.</li>
+          <li>Na primeira vez, o QZ pergunta se confia neste site. Marque <strong>Remember this decision</strong> (lembrar) e clique <strong>Allow</strong> (permitir).</li>
+          <li><strong>Epson L1250:</strong> instale o driver pelo site da Epson (<a href="https://epson.com.br" target="_blank" rel="noopener noreferrer">epson.com.br</a> › Suporte › procure por L1250) e deixe a impressora ligada (USB ou Wi-Fi). Em <em>Impressoras e scanners › Epson L1250 › Preferências de impressão</em>, deixe o papel em <strong>A5</strong> e coloque as folhas A5 na bandeja.</li>
+          <li>Volte aqui, toque em <strong>Verificar conexão</strong>, escolha a impressora e salve.</li>
+        </ol>
+        <p><button id="thermal-check" class="button button-outline" type="button">Verificar conexão</button> <span id="thermal-qz-state" class="admin-muted" role="status" aria-live="polite"></span></p>
+      </details>
+      <label class="labels-count">Etiqueta da cesta · impressora<select id="thermal-label-printer"></select></label>
+      <label class="labels-count">Etiqueta da cesta · papel<select id="thermal-label-paper">${paperOptions}</select></label>
+      <label class="labels-count">Pedido · impressora<select id="thermal-ticket-printer"></select></label>
+      <label class="labels-count">Pedido · papel<select id="thermal-ticket-paper">${paperOptions}</select></label>
+      <p><button id="thermal-preset-epson" class="button button-outline" type="button">Usar a Epson L1250 em A5 para etiqueta e pedido</button></p>
       <label class="labels-count thermal-station"><span><input id="thermal-station" type="checkbox"> Este computador é a <strong>estação de impressão</strong></span><small class="admin-muted">Deixe o Admin aberto aqui. Quando qualquer pessoa concluir uma separação, em qualquer aparelho, a etiqueta e o pedido saem sozinhos nas impressoras acima.</small></label>
       <p id="thermal-status" class="form-message" role="status" aria-live="polite"></p>
+      </div>
       <footer class="orders-dialog-actions"><button id="thermal-save" class="button button-primary" type="button">Salvar</button><button id="thermal-test-label" class="button button-outline" type="button">Testar etiqueta</button><button id="thermal-test-ticket" class="button button-outline" type="button">Testar pedido</button><button class="button button-outline" type="button" data-thermal-close>Fechar</button></footer></div>`;
     document.body.appendChild(dialog);
     dialog.addEventListener("click", (event) => { if (event.target === dialog || event.target.closest("[data-thermal-close]")) dialog.close(); });
     $("thermal-save").addEventListener("click", () => {
-      writeConfig({ label: $("thermal-label-printer").value, ticket: $("thermal-ticket-printer").value });
+      saveFromForm();
       try { localStorage.setItem("dona-print-station-v1", $("thermal-station").checked ? "on" : "off"); } catch { /* sem armazenamento */ }
       window.dispatchEvent(new Event("dona-print-station-changed"));
       status($("thermal-station").checked ? "Salvo. Esta é a estação de impressão: deixe o Admin aberto." : "Impressoras salvas.");
     });
     $("thermal-test-label").addEventListener("click", () => test("label"));
     $("thermal-test-ticket").addEventListener("click", () => test("ticket"));
+    $("thermal-check").addEventListener("click", () => refreshPrinters());
+    $("thermal-preset-epson").addEventListener("click", () => {
+      const select = $("thermal-label-printer");
+      const epson = Array.from(select.options).map((option) => option.value).find((name) => /l1250/i.test(name));
+      if (!epson) { status("Não encontrei a Epson L1250 na lista. Instale o driver, deixe a impressora ligada e toque em Verificar conexão."); return; }
+      $("thermal-label-printer").value = epson; $("thermal-ticket-printer").value = epson;
+      $("thermal-label-paper").value = "a5"; $("thermal-ticket-paper").value = "a5";
+      status("Epson L1250 em A5 escolhida para etiqueta e pedido. Toque em Salvar e depois em Testar.");
+    });
     return dialog;
   }
   const status = (message) => { const el = $("thermal-status"); if (el) el.textContent = message; };
+  function saveFromForm() {
+    writeConfig({ label: $("thermal-label-printer").value, ticket: $("thermal-ticket-printer").value, labelPaper: $("thermal-label-paper").value, ticketPaper: $("thermal-ticket-paper").value });
+  }
   function fillSelect(select, printers, value) {
     const options = ['<option value="">Escolha a impressora</option>'].concat(printers.map((name) => `<option value="${name.replace(/"/g, "&quot;")}">${name.replace(/</g, "&lt;")}</option>`));
     select.innerHTML = options.join("");
@@ -252,36 +296,51 @@
   }
   async function test(kind) {
     try {
-      writeConfig({ label: $("thermal-label-printer").value, ticket: $("thermal-ticket-printer").value });
+      saveFromForm();
       status("Enviando teste…");
       if (kind === "label") {
         const data = { number: "TESTE", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", basket: "Cesta de teste" };
-        await printLabels([window.DonaOrderLabels.drawLabel(data)]);
+        await printLabels((scale) => window.DonaOrderLabels.drawLabel(data, scale), 1);
       } else {
-        await printCanvases("ticket", [drawTicket({ number: "TESTE", basket: "Cesta de teste", createdAt: "", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", delivery: "", payment: "Pix",
-          notes: "", totals: [["TOTAL", brl.format(43.7)]] })], { widthMm: 100, heightMm: 150 });
+        const data = { number: "TESTE", basket: "Cesta de teste", createdAt: "", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", delivery: "", payment: "Pix",
+          notes: "", totals: [["TOTAL", brl.format(43.7)]] };
+        await printPages("ticket", (scale) => drawTicket(data, scale), 1);
       }
       status("Teste enviado para a impressora.");
     } catch (error) { status(error instanceof Error ? error.message : "Não foi possível imprimir o teste."); }
+  }
+  async function refreshPrinters() {
+    const config = readConfig();
+    $("thermal-qz-state").textContent = "Procurando o QZ Tray…";
+    try {
+      const printers = await listPrinters();
+      const keepLabel = $("thermal-label-printer").value || config.label, keepTicket = $("thermal-ticket-printer").value || config.ticket;
+      fillSelect($("thermal-label-printer"), printers, keepLabel);
+      fillSelect($("thermal-ticket-printer"), printers, keepTicket);
+      $("thermal-qz-state").textContent = "QZ Tray conectado ✓ · " + printers.length + " impressora(s) encontrada(s).";
+      status(printers.length ? "" : "Nenhuma impressora encontrada no computador.");
+      $("thermal-guide").open = false;
+    } catch (error) {
+      $("thermal-qz-state").textContent = "Não conectou.";
+      $("thermal-guide").open = true;
+      status(error instanceof Error ? error.message : "Não foi possível falar com o QZ Tray.");
+    }
   }
   async function openSettings() {
     const dialog = ensureDialog();
     const config = readConfig();
     fillSelect($("thermal-label-printer"), config.label ? [config.label] : [], config.label);
     fillSelect($("thermal-ticket-printer"), config.ticket ? [config.ticket] : [], config.ticket);
+    $("thermal-label-paper").value = config.labelPaper; $("thermal-ticket-paper").value = config.ticketPaper;
     try { $("thermal-station").checked = localStorage.getItem("dona-print-station-v1") === "on"; } catch { $("thermal-station").checked = false; }
-    status("Procurando impressoras…");
+    $("thermal-qz-state").textContent = "";
+    status("");
     dialog.showModal();
-    try {
-      const printers = await listPrinters();
-      fillSelect($("thermal-label-printer"), printers, config.label);
-      fillSelect($("thermal-ticket-printer"), printers, config.ticket);
-      status(printers.length ? "" : "Nenhuma impressora encontrada no computador.");
-    } catch (error) { status(error instanceof Error ? error.message : "Não foi possível falar com o QZ Tray."); }
+    await refreshPrinters();
   }
 
   window.DonaThermalPrint = {
-    isConfigured: (kind) => !!readConfig()[kind], printLabels, printTicket, openSettings, drawTicket, layoutTicket, ticketData,
+    isConfigured: (kind) => !!readConfig()[kind], paperOf, printLabels, printTicket, openSettings, drawTicket, layoutTicket, ticketData,
   };
   document.addEventListener("click", async (event) => {
     if (event.target.closest("#orders-printers-open")) { openSettings(); return; }
