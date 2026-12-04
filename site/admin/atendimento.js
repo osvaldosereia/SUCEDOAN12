@@ -13,7 +13,8 @@
   const MAX_FILE = { image: 5, video: 16, audio: 16, document: 100 };
 
   // ---------- memória deste aparelho (só conveniência) ----------
-  const LS = { seen: "dona-atend-seen-v1", base: "dona-atend-base-v1", sound: "dona-atend-sound-v1", quick: "dona-atend-quick-v1" };
+  const PUSH_URL = base + "/functions/v1/attendance-push-v1";
+  const LS = { push: "dona-atend-push-v1", seen: "dona-atend-seen-v1", base: "dona-atend-base-v1", sound: "dona-atend-sound-v1", quick: "dona-atend-quick-v1" };
   const store = {
     get(name, fallback) { try { const raw = localStorage.getItem(name); return raw == null ? fallback : JSON.parse(raw); } catch (_) { return fallback; } },
     set(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); } catch (_) { /* sem armazenamento */ } },
@@ -451,6 +452,7 @@
     autosize();
   }
   function closeConversation() {
+    finishRecording(true);
     if (state.selectedId) state.drafts.set(state.selectedId, $("draft").value);
     state.selectedId = "";
     $("atend").classList.remove("in-chat");
@@ -466,15 +468,19 @@
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight, 128) + "px";
   }
+  const rec = { recorder: null, stream: null, chunks: [], timer: 0, started: 0, cancel: false, info: null };
   function syncComposer() {
     const open = isOpenWindow();
-    $("composer").hidden = !open;
+    $("composer").hidden = !open || Boolean(rec.recorder);
     $("quick").hidden = !open || !quickList().length || !state.quickShown;
     const note = $("closed-note");
     note.hidden = open || !state.selectedId;
     if (!open) note.innerHTML = "<b>A janela de 24 horas fechou.</b><br>Passou um dia desde a última mensagem do cliente, e o WhatsApp só permite responder com um modelo aprovado. Quando o cliente escrever de novo, a janela abre.";
     const locked = state.uncertain.has(state.selectedId);
     const text = $("draft").value.trim();
+    const mic = open && !locked && !text && !state.file && !state.sending.has(state.selectedId) && Boolean(recorderType());
+    $("btn-mic").hidden = !mic;
+    $("btn-send").hidden = mic;
     $("btn-send").disabled = !open || locked || state.sending.has(state.selectedId) || (!text && !state.file) || $("draft").value.length > (state.file ? 1024 : 4000);
   }
   function refreshAlerts() {
@@ -604,6 +610,50 @@
     }
     refreshAlerts();
     syncComposer();
+  }
+
+  // ---------- gravar áudio ----------
+  // O WhatsApp só aceita áudio em alguns formatos (m4a/aac, ogg com opus, mp3). Se o navegador só grava em outro (webm), o botão não aparece.
+  const REC_TYPES = [["audio/mp4", "m4a"], ["audio/ogg;codecs=opus", "ogg"], ["audio/ogg", "ogg"], ["audio/mpeg", "mp3"]];
+  function recorderType() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder !== "function") return null;
+    for (const [type, ext] of REC_TYPES) { try { if (window.MediaRecorder.isTypeSupported(type)) return { type, ext }; } catch (_) { /* tenta o próximo */ } }
+    return null;
+  }
+  const clock = (ms) => { const total = Math.floor(ms / 1000); return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0"); };
+  function stopStream() { if (rec.stream) rec.stream.getTracks().forEach((track) => track.stop()); rec.stream = null; clearInterval(rec.timer); }
+  async function startRecording() {
+    const info = recorderType();
+    const id = state.selectedId;
+    if (!info || !id || rec.recorder) return;
+    try {
+      rec.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (_) { toast("Não consegui usar o microfone. Libere o microfone para este site nas configurações."); return; }
+    rec.info = info; rec.chunks = []; rec.cancel = false;
+    const recorder = new window.MediaRecorder(rec.stream, { mimeType: info.type });
+    rec.recorder = recorder;
+    recorder.addEventListener("dataavailable", (event) => { if (event.data && event.data.size) rec.chunks.push(event.data); });
+    recorder.addEventListener("stop", () => {
+      const chunks = rec.chunks; rec.chunks = []; rec.recorder = null; stopStream();
+      $("rec-bar").hidden = true; $("composer").hidden = !isOpenWindow(); syncComposer();
+      if (rec.cancel || !chunks.length || state.selectedId !== id) return;
+      const blob = new Blob(chunks, { type: info.type.split(";")[0] });
+      if (blob.size < 800) { toast("Gravação muito curta."); return; }
+      const file = new File([blob], "audio-" + Date.now() + "." + info.ext, { type: blob.type });
+      state.file = file; state.pendingMedia = null;
+      void sendFile(id, "");
+    });
+    recorder.start(250);
+    rec.started = Date.now();
+    $("rec-time").textContent = "0:00";
+    $("composer").hidden = true;
+    $("rec-bar").hidden = false;
+    rec.timer = setInterval(() => { $("rec-time").textContent = clock(Date.now() - rec.started); if (Date.now() - rec.started > 5 * 60 * 1000) finishRecording(false); }, 250);
+  }
+  function finishRecording(cancel) {
+    if (!rec.recorder) return;
+    rec.cancel = cancel;
+    try { rec.recorder.stop(); } catch (_) { rec.recorder = null; stopStream(); $("rec-bar").hidden = true; syncComposer(); }
   }
 
   // ---------- anexos ----------
@@ -806,6 +856,7 @@
   }
   function listMenu() {
     openSheet(`<div class="menu">
+      <button type="button" data-menu="push">🔔 Avisos com a tela fechada</button>
       <button type="button" data-menu="sound">${state.sound ? "🔔 Som de aviso: ligado" : "🔕 Som de aviso: desligado"}</button>
       <button type="button" data-menu="labels-manage">🏷️ Criar e editar etiquetas</button>
       <button type="button" data-menu="quick">💬 Respostas prontas</button>
@@ -828,6 +879,9 @@
   $("btn-back").addEventListener("click", () => { if (history.state?.chat) history.back(); else closeConversation(); });
   $("chat-title").addEventListener("click", chatMenu);
   $("btn-attach").addEventListener("click", attachSheet);
+  $("btn-mic").addEventListener("click", () => void startRecording());
+  $("rec-cancel").addEventListener("click", () => finishRecording(true));
+  $("rec-send").addEventListener("click", () => finishRecording(false));
   $("btn-quick").addEventListener("click", () => { state.quickShown = !state.quickShown; renderQuick(); syncComposer(); });
   $("composer").addEventListener("submit", (event) => void sendCurrent(event));
   $("draft").addEventListener("input", () => { autosize(); syncComposer(); });
@@ -863,6 +917,8 @@
     if (edit) { labelForm((state.labels || []).find((l) => l.id === edit.dataset.labelEdit)); return; }
     if (event.target.closest("[data-label-new]")) { labelForm(null); return; }
     if (event.target.closest("[data-label-back]")) { drawLabelSheet(); return; }
+    const push = event.target.closest("[data-push]");
+    if (push) { const what = push.dataset.push; if (what === "on") void enablePush(); else if (what === "off") void disablePush(); else void testPush(); return; }
     const labelDel = event.target.closest("[data-label-delete]");
     if (labelDel) { void deleteLabel(labelDel.closest("form").dataset.id); return; }
     const swatch = event.target.closest("[data-swatch]");
@@ -879,10 +935,12 @@
     else if (action === "ana-on") { closeSheet(); void setAna(true); }
     else if (action === "ana-off") { closeSheet(); void setAna(false); }
     else if (action === "refresh") { closeSheet(); void refreshNow(); }
+    else if (action === "push") void pushSheet();
     else if (action === "sound") { state.sound = !state.sound; store.set(LS.sound, state.sound); if (state.sound) beep(); listMenu(); }
     else if (action === "admin") location.href = "./";
     else if (action === "logout") { closeSheet(); $("admin-logout").click(); }
   });
+  $("sheet").addEventListener("change", (event) => { if (event.target.id === "push-only-human") void savePushPreference(event.target.checked); });
   $("sheet").addEventListener("submit", (event) => {
     if (event.target.id === "label-form") { event.preventDefault(); void saveLabel(event.target); return; }
     if (event.target.id !== "qr-form") return;
@@ -892,6 +950,82 @@
     if (!text) return;
     void addQuick(title, text).then(() => { renderQuick(); quickSheet(); });
   });
+
+  // ---------- aviso com a tela fechada (Web Push) ----------
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const standalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  async function pushCall(action, values) {
+    const response = await fetch(PUSH_URL + "?action=" + action, {
+      method: "POST",
+      headers: { apikey: key, "x-admin-code": window.DonaAdminAuth?.getCode?.() || "", "Content-Type": "application/json" },
+      body: JSON.stringify(values || {}),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) { const error = new Error(data.error || "Não foi possível concluir."); error.code = data.error || ""; error.status = response.status; throw error; }
+    return data;
+  }
+  const keyBytes = (text) => { const pad = "=".repeat((4 - (text.length % 4)) % 4); const raw = atob((text + pad).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+  async function currentSubscription() {
+    if (!pushSupported()) return null;
+    try { const reg = await navigator.serviceWorker.getRegistration("./"); return reg ? await reg.pushManager.getSubscription() : null; } catch (_) { return null; }
+  }
+  async function pushSheet() {
+    const sub = await currentSubscription();
+    const granted = Notification.permission === "granted" && sub;
+    const onlyHuman = store.get(LS.push, {}).onlyHuman === true;
+    let text;
+    if (!pushSupported()) text = "Este navegador não permite avisos com a tela fechada.";
+    else if (isIos() && !standalone()) text = "No iPhone, o aviso só funciona com o atendimento instalado na tela inicial: toque em Compartilhar (□↑) e depois em “Adicionar à Tela de Início”. Abra pelo ícone novo e ligue o aviso aqui.";
+    else if (Notification.permission === "denied") text = "O aviso está bloqueado neste aparelho. Libere as notificações deste site nas configurações do navegador e volte aqui.";
+    else text = granted ? "Os avisos estão ligados neste aparelho. Chega uma notificação quando um cliente escrever, mesmo com a tela fechada." : "Receba uma notificação no celular quando um cliente escrever, mesmo com a tela fechada.";
+    const can = pushSupported() && !(isIos() && !standalone()) && Notification.permission !== "denied";
+    openSheet(`<h3>🔔 Avisos com a tela fechada</h3><p class="list-status" style="font-size:.92rem;padding:0 6px 10px">${esc(text)}</p>
+      ${can ? `<label class="check-row"><input type="checkbox" id="push-only-human"${onlyHuman ? " checked" : ""}><span>Avisar só quando a conversa precisar de atendente</span></label>
+      <div class="label-actions">${granted ? '<button type="button" data-push="test">Enviar teste</button><button type="button" class="danger-btn" data-push="off">Desligar</button>' : '<button type="button" class="primary" data-push="on">Ligar os avisos</button>'}</div>` : ""}`);
+  }
+  async function enablePush() {
+    try {
+      const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+      if (permission !== "granted") { toast("Sem a permissão do navegador não dá para avisar."); return pushSheet(); }
+      const config = await pushCall("public_key");
+      if (!config.configured || !config.public_key) { toast("Os avisos ainda não foram ativados no servidor."); return; }
+      const reg = await navigator.serviceWorker.register("atendimento-sw.js", { scope: "./" });
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(config.public_key) });
+      const onlyHuman = Boolean($("push-only-human")?.checked);
+      store.set(LS.push, { onlyHuman });
+      await pushCall("subscribe", { subscription: sub.toJSON(), only_human: onlyHuman });
+      toast("Avisos ligados. Mandei uma notificação de teste.");
+      await pushCall("test", { endpoint: sub.endpoint }).catch(() => {});
+      await pushSheet();
+    } catch (error) { toast(error instanceof Error ? "Não consegui ligar os avisos: " + error.message : "Não consegui ligar os avisos."); }
+  }
+  async function disablePush() {
+    try {
+      const sub = await currentSubscription();
+      if (sub) { await pushCall("unsubscribe", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+      toast("Avisos desligados neste aparelho.");
+      await pushSheet();
+    } catch (error) { toast(error instanceof Error ? error.message : "Não consegui desligar."); }
+  }
+  async function testPush() {
+    const sub = await currentSubscription();
+    if (!sub) { toast("Os avisos não estão ligados."); return; }
+    try { const result = await pushCall("test", { endpoint: sub.endpoint }); toast(result.ok ? "Teste enviado. Pode bloquear a tela para ver." : "O teste não chegou."); }
+    catch (error) { toast(error?.code === "subscription_not_found" ? "Este aparelho saiu da lista. Desligue e ligue de novo." : "Não consegui testar agora."); }
+  }
+  async function savePushPreference(onlyHuman) {
+    store.set(LS.push, { onlyHuman });
+    const sub = await currentSubscription();
+    if (sub) pushCall("subscribe", { subscription: sub.toJSON(), only_human: onlyHuman }).catch(() => {});
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (event) => { if (event.data?.type === "open-conversation" && event.data.id) void openConversation(String(event.data.id)); });
+  }
 
   // ---------- atualização automática ----------
   async function refreshNow() {
@@ -926,7 +1060,7 @@
     renderChips();
     renderSegments();
     renderQuick();
-    void loadList();
+    void loadList().then(() => { const wanted = new URLSearchParams(location.search).get("c"); if (wanted && /^[0-9a-f-]{36}$/i.test(wanted)) { history.replaceState(null, "", location.pathname); void openConversation(wanted, { push: true }); } });
     void loadQuick();
     void ensureLabels().then(() => renderList());
   }

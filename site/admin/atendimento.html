@@ -11,10 +11,10 @@
   <link rel="manifest" href="atendimento.webmanifest">
   <link rel="stylesheet" href="../styles.css?v=5">
   <link rel="stylesheet" href="admin.css?v=63">
-  <link rel="stylesheet" href="atendimento.css?v=6">
+  <link rel="stylesheet" href="atendimento.css?v=8">
   <script src="../config.js?v=3"></script>
   <script src="admin-auth.js?v=8" defer></script>
-  <script src="atendimento.js?v=6" defer></script>
+  <script src="atendimento.js?v=8" defer></script>
 </head>
 <body class="admin-page atend-page">
   <main id="admin-login" class="admin-login-main">
@@ -69,12 +69,18 @@
           <div id="send-alert" class="send-alert" hidden></div>
           <div id="quick" class="quick" hidden></div>
           <div id="file-bar" class="file-bar" hidden></div>
+          <div id="rec-bar" class="rec-bar" hidden>
+            <button id="rec-cancel" class="icon-btn dark" type="button" aria-label="Cancelar gravação"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+            <span class="rec-dot" aria-hidden="true"></span><b id="rec-time">0:00</b><span class="rec-hint">Gravando…</span>
+            <button id="rec-send" class="send" type="button" aria-label="Enviar áudio"><svg viewBox="0 0 24 24" class="fill"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
+          </div>
           <form id="composer" class="composer" autocomplete="off">
             <div class="field">
               <button id="btn-attach" class="icon-btn dark" type="button" aria-label="Anexar"><svg viewBox="0 0 24 24"><path d="M20 11l-8 8a5 5 0 01-7-7l8-8a3.5 3.5 0 015 5l-8 8a2 2 0 01-3-3l7-7"/></svg></button>
               <textarea id="draft" rows="1" maxlength="4000" placeholder="Mensagem" enterkeyhint="enter"></textarea>
               <button id="btn-quick" class="icon-btn dark" type="button" aria-label="Respostas prontas"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></button>
             </div>
+            <button id="btn-mic" class="send" type="button" aria-label="Gravar áudio" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
             <button id="btn-send" class="send" type="submit" aria-label="Enviar" disabled><svg viewBox="0 0 24 24" class="fill"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
           </form>
           <div id="closed-note" class="closed-note" hidden></div>
