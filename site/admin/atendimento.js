@@ -26,7 +26,7 @@
     items: [], accounts: [], account: "", chip: "all", search: "", cursor: null, listBusy: false, listRequest: 0, firstLoad: true,
     selectedId: "", conv: null, messages: [], before: null, locals: [], msgBusy: false, labels: null,
     drafts: new Map(), pendingText: new Map(), pendingMedia: null, uncertain: new Map(), sending: new Set(),
-    file: null, quick: null, media: new Map(), sound: store.get(LS.sound, true), audioCtx: null, favoriteBusy: false,
+    file: null, quick: null, labelFilter: "", labelMode: "apply", media: new Map(), sound: store.get(LS.sound, true), audioCtx: null, favoriteBusy: false,
   };
 
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -207,7 +207,9 @@
   }
   const CHIPS = [["all", "Todas"], ["unread", "Não lidas"], ["human", "Atendente"], ["favorites", "⭐ Favoritas"], ["interested", "Interessados"], ["orders", "Pedidos"]];
   function renderChips() {
-    $("chips").innerHTML = CHIPS.map(([id, label]) => `<button type="button" data-chip="${id}" aria-pressed="${state.chip === id}">${label}</button>`).join("");
+    const active = state.labelFilter && (state.labels || []).find((label) => label.id === state.labelFilter);
+    const labelChip = `<button type="button" data-chip="label" aria-pressed="${Boolean(state.labelFilter)}">🏷️ ${active ? esc(active.name) + " ×" : "Etiqueta"}</button>`;
+    $("chips").innerHTML = CHIPS.map(([id, label]) => `<button type="button" data-chip="${id}" aria-pressed="${state.chip === id}">${label}</button>`).join("") + labelChip;
   }
 
   async function loadList({ append = false, silent = false } = {}) {
@@ -223,6 +225,7 @@
         filter: state.chip === "human" ? "human" : "all",
         search: digits.length >= 4 ? digits : "",
         account_id: state.account || "",
+        label_id: state.labelFilter || "",
       });
       if (requestId !== state.listRequest) return;
       const incoming = Array.isArray(data.items) ? data.items : [];
@@ -672,23 +675,79 @@
       <form class="qr-add" id="qr-form"><input id="qr-title" maxlength="80" placeholder="Nome (ex.: Pagamento)" autocomplete="off"><textarea id="qr-input" maxlength="1000" rows="3" placeholder="Texto da resposta pronta" autocomplete="off"></textarea><button type="submit">Salvar</button></form>
       <p class="list-status">${state.quick ? "Valem em todos os aparelhos." : "Ficam guardadas neste aparelho."} Toque numa delas, na conversa, para colocar o texto na mensagem.</p>`);
   }
-  async function labelSheet() {
+  const LABEL_COLORS = ["#7e3029", "#d9534f", "#e67e22", "#d4a017", "#2a7f62", "#1f8a70", "#3d7a8a", "#4a5fa8", "#8a4a8c", "#6b6b6b"];
+  async function ensureLabels(force = false) {
+    if (state.labels && !force) return true;
+    try { state.labels = (await request("whatsapp_labels_list")).labels || []; renderChips(); return true; }
+    catch (error) { openSheet(`<h3>Etiquetas</h3><p class="list-status">${esc(error instanceof Error ? error.message : "Não foi possível carregar.")}</p>`); return false; }
+  }
+  // mode: "apply" (marcar na conversa aberta), "filter" (filtrar a lista) ou "manage" (só criar e editar)
+  async function labelSheet(mode = "apply") {
+    state.labelMode = mode;
     openSheet('<h3>Etiquetas</h3><p class="list-status">Carregando…</p>');
-    try {
-      if (!state.labels) state.labels = (await request("whatsapp_labels_list")).labels || [];
-    } catch (error) { openSheet(`<h3>Etiquetas</h3><p class="list-status">${esc(error instanceof Error ? error.message : "Não foi possível carregar.")}</p>`); return; }
-    drawLabelSheet();
+    if (await ensureLabels()) drawLabelSheet();
   }
   function drawLabelSheet() {
+    const mode = state.labelMode;
     const item = currentItem();
     const manual = new Set((item.manual_label_ids || []).map(String));
     const auto = new Set((item.auto_label_ids || []).map(String));
-    const buttons = (state.labels || []).map((label) => {
-      const on = manual.has(label.id) || auto.has(label.id);
+    const rows = (state.labels || []).map((label) => {
+      const on = mode === "apply" && (manual.has(label.id) || auto.has(label.id));
       const locked = label.system_managed === true || auto.has(label.id);
-      return `<button type="button" data-label="${esc(label.id)}" aria-pressed="${on}"${locked ? " disabled" : ""}>${esc(label.name)}</button>`;
+      const main = mode === "manage"
+        ? `<span class="lab-name"><i style="background:${esc(label.color)}"></i>${esc(label.name)}</span>`
+        : `<button type="button" class="lab-pick" data-label-${mode === "filter" ? "filter" : "apply"}="${esc(label.id)}" aria-pressed="${on}"${mode === "apply" && locked ? " disabled" : ""}><i style="background:${esc(label.color)}"></i>${esc(label.name)}${locked && mode === "apply" ? " · automática" : ""}</button>`;
+      return `<div class="lab-row">${main}<button type="button" class="lab-edit" data-label-edit="${esc(label.id)}" aria-label="Editar ${esc(label.name)}">✎</button></div>`;
     }).join("");
-    openSheet(`<h3>Etiquetas da conversa</h3><div class="labels">${buttons || "Nenhuma etiqueta criada. Crie no Admin, em WhatsApp › Conversas."}</div>`);
+    const title = mode === "filter" ? "Filtrar por etiqueta" : mode === "manage" ? "Etiquetas" : "Etiquetas da conversa";
+    openSheet(`<h3>${title}</h3><div class="lab-list">${rows || '<p class="list-status">Nenhuma etiqueta criada ainda.</p>'}</div>
+      <button type="button" class="primary wide" data-label-new>+ Nova etiqueta</button>`);
+  }
+  function labelForm(label) {
+    const color = (label && label.color) || LABEL_COLORS[0];
+    const swatches = LABEL_COLORS.map((c) => `<button type="button" class="swatch" data-swatch="${c}" style="background:${c}" aria-pressed="${c === color.toLowerCase()}" aria-label="Cor ${c}"></button>`).join("");
+    const locked = label && label.system_managed === true;
+    openSheet(`<h3>${label ? "Editar etiqueta" : "Nova etiqueta"}</h3>
+      <form id="label-form" data-id="${label ? esc(label.id) : ""}" data-color="${esc(color)}" class="label-form">
+        <input id="label-name" maxlength="60" placeholder="Nome da etiqueta" value="${label ? esc(label.name) : ""}" autocomplete="off"${locked ? " readonly" : ""} required>
+        ${locked ? '<p class="list-status">O nome desta etiqueta é usado por uma automação. Só a cor pode mudar.</p>' : ""}
+        <div class="swatches">${swatches}</div>
+        <div class="label-actions"><button type="button" data-label-back>Voltar</button>${label && !locked ? '<button type="button" class="danger-btn" data-label-delete>Excluir</button>' : ""}<button type="submit" class="primary">Salvar</button></div>
+      </form>`);
+    if (!label) setTimeout(() => $("label-name")?.focus(), 100);
+  }
+  async function saveLabel(form) {
+    const id = form.dataset.id || "";
+    const name = $("label-name").value.trim().replace(/\s+/g, " ");
+    if (name.length < 2) { toast("Digite um nome com pelo menos 2 letras."); return; }
+    try {
+      const result = await request("whatsapp_label_save", { id, name, color: form.dataset.color });
+      const saved = result.label;
+      if (!saved?.id) throw new Error("O servidor não devolveu a etiqueta.");
+      const list = state.labels || (state.labels = []);
+      const at = list.findIndex((label) => label.id === saved.id);
+      if (at >= 0) list[at] = saved; else list.push(saved);
+      list.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || a.name.localeCompare(b.name, "pt-BR"));
+      toast(id ? "Etiqueta atualizada." : "Etiqueta criada.");
+      renderChips();
+      await loadList({ silent: true });
+      if (state.selectedId && state.conv) await loadMessages({ silent: true });
+      drawLabelSheet();
+    } catch (error) { toast(error instanceof Error ? error.message : "Não consegui salvar a etiqueta."); }
+  }
+  async function deleteLabel(id) {
+    const label = (state.labels || []).find((item) => item.id === id);
+    if (!label || !window.confirm("Excluir a etiqueta “" + label.name + "”? Ela some das conversas e dos filtros.")) return;
+    try {
+      await request("whatsapp_label_deactivate", { id });
+      state.labels = state.labels.filter((item) => item.id !== id);
+      if (state.labelFilter === id) state.labelFilter = "";
+      toast("Etiqueta excluída.");
+      renderChips();
+      await loadList({ silent: true });
+      drawLabelSheet();
+    } catch (error) { toast(error instanceof Error ? error.message : "Não consegui excluir."); }
   }
   async function toggleLabel(labelId) {
     const id = state.selectedId;
@@ -748,6 +807,7 @@
   function listMenu() {
     openSheet(`<div class="menu">
       <button type="button" data-menu="sound">${state.sound ? "🔔 Som de aviso: ligado" : "🔕 Som de aviso: desligado"}</button>
+      <button type="button" data-menu="labels-manage">🏷️ Criar e editar etiquetas</button>
       <button type="button" data-menu="quick">💬 Respostas prontas</button>
       <button type="button" data-menu="refresh">↻ Atualizar</button>
       <button type="button" data-menu="admin">⚙️ Abrir o Admin</button>
@@ -757,7 +817,7 @@
   // ---------- eventos ----------
   $("list").addEventListener("click", (event) => { const row = event.target.closest(".row"); if (row) void openConversation(row.dataset.id); });
   $("seg").addEventListener("click", (event) => { const button = event.target.closest("button"); if (!button) return; state.account = button.dataset.account || ""; void loadList(); });
-  $("chips").addEventListener("click", (event) => { const button = event.target.closest("button"); if (!button) return; state.chip = button.dataset.chip; renderChips(); renderList(); if (state.chip !== "unread") void loadList(); });
+  $("chips").addEventListener("click", (event) => { const button = event.target.closest("button"); if (!button) return; if (button.dataset.chip === "label") { if (state.labelFilter) { state.labelFilter = ""; renderChips(); void loadList(); } else void labelSheet("filter"); return; } state.chip = button.dataset.chip; renderChips(); renderList(); if (state.chip !== "unread") void loadList(); });
   $("list-more").addEventListener("click", () => void loadList({ append: true }));
   $("btn-search").addEventListener("click", () => { const row = $("search-row"); row.hidden = !row.hidden; if (!row.hidden) $("search").focus(); else { $("search").value = ""; state.search = ""; void loadList(); } });
   let searchTimer = 0;
@@ -795,14 +855,25 @@
   $("sheet").addEventListener("click", (event) => {
     const pick = event.target.closest("[data-pick]");
     if (pick) { closeSheet(); $({ camera: "file-camera", photo: "file-photo", doc: "file-doc", audio: "file-audio" }[pick.dataset.pick]).click(); return; }
-    const label = event.target.closest("[data-label]");
-    if (label) { void toggleLabel(label.dataset.label); return; }
+    const apply = event.target.closest("[data-label-apply]");
+    if (apply) { void toggleLabel(apply.dataset.labelApply); return; }
+    const filter = event.target.closest("[data-label-filter]");
+    if (filter) { state.labelFilter = filter.dataset.labelFilter; closeSheet(); renderChips(); void loadList(); return; }
+    const edit = event.target.closest("[data-label-edit]");
+    if (edit) { labelForm((state.labels || []).find((l) => l.id === edit.dataset.labelEdit)); return; }
+    if (event.target.closest("[data-label-new]")) { labelForm(null); return; }
+    if (event.target.closest("[data-label-back]")) { drawLabelSheet(); return; }
+    const labelDel = event.target.closest("[data-label-delete]");
+    if (labelDel) { void deleteLabel(labelDel.closest("form").dataset.id); return; }
+    const swatch = event.target.closest("[data-swatch]");
+    if (swatch) { const form = swatch.closest("form"); form.dataset.color = swatch.dataset.swatch; form.querySelectorAll(".swatch").forEach((b) => b.setAttribute("aria-pressed", String(b === swatch))); return; }
     const del = event.target.closest("[data-qr-del]");
     if (del) { void deleteQuick(Number(del.dataset.qrDel)).then(() => { renderQuick(); quickSheet(); }); return; }
     const menu = event.target.closest("[data-menu]");
     if (!menu) return;
     const action = menu.dataset.menu;
-    if (action === "labels") void labelSheet();
+    if (action === "labels") void labelSheet("apply");
+    else if (action === "labels-manage") void labelSheet("manage");
     else if (action === "quick") quickSheet();
     else if (action === "fav") { closeSheet(); void toggleFavorite(); }
     else if (action === "ana-on") { closeSheet(); void setAna(true); }
@@ -813,6 +884,7 @@
     else if (action === "logout") { closeSheet(); $("admin-logout").click(); }
   });
   $("sheet").addEventListener("submit", (event) => {
+    if (event.target.id === "label-form") { event.preventDefault(); void saveLabel(event.target); return; }
     if (event.target.id !== "qr-form") return;
     event.preventDefault();
     const text = $("qr-input").value.trim().slice(0, 1000);
@@ -856,6 +928,7 @@
     renderQuick();
     void loadList();
     void loadQuick();
+    void ensureLabels().then(() => renderList());
   }
   let started = false;
   const go = () => { if (started) return; started = true; start(); };
