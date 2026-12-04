@@ -3968,9 +3968,27 @@ async function whatsappConversationList(input: any) {
     ? Promise.resolve(signalSets)
     : recentConversationSignals(pageIds);
   const labelMapQuery = whatsappConversationLabelMap(pageIds);
-  const [byIdResult, byPhoneResult, recentSignals, customerPhonesResult, profileNamesResult, labelMap] = await Promise.all([
-    byIdQuery, byPhoneQuery, recentSignalsQuery, customerPhonesQuery, profileNamesQuery, labelMapQuery,
+  // Última mensagem de cada conversa (prévia da lista, como no WhatsApp). Se falhar, a lista segue sem prévia.
+  const previewQuery = pageIds.length
+    ? db.from("whatsapp_messages_v1").select("conversation_id,direction,message_type,text_body,status_current,created_at")
+      .in("conversation_id", pageIds).order("created_at", { ascending: false }).limit(Math.min(pageIds.length * 4, 160))
+    : Promise.resolve({ data: [], error: null });
+  const [byIdResult, byPhoneResult, recentSignals, customerPhonesResult, profileNamesResult, labelMap, previewResult] = await Promise.all([
+    byIdQuery, byPhoneQuery, recentSignalsQuery, customerPhonesQuery, profileNamesQuery, labelMapQuery, previewQuery,
   ]);
+  const previewByConversation = new Map<string, any>();
+  for (const row of previewResult.error ? [] : previewResult.data || []) {
+    const conversationId = uuid(row.conversation_id);
+    if (conversationId && !previewByConversation.has(conversationId)) {
+      previewByConversation.set(conversationId, {
+        direction: clean(row.direction, 20),
+        type: clean(row.message_type, 30),
+        text: String(row.text_body || "").replace(/\u0000/g, "").replace(/\s+/g, " ").trim().slice(0, 120),
+        status: clean(row.status_current, 40),
+        at: row.created_at || null,
+      });
+    }
+  }
   if (byIdResult.error) throw byIdResult.error;
   if (byPhoneResult.error) throw byPhoneResult.error;
   const phoneRows = customerPhonesResult.error ? [] : customerPhonesResult.data || [];
@@ -4038,6 +4056,8 @@ async function whatsappConversationList(input: any) {
       is_interested: isInterested,
       ...(labelMap.get(uuid(row.id)) || { labels: [], manual_label_ids: [], auto_label_ids: [] }),
       last_activity_at: lastActivity,
+      last_inbound_at: row.last_inbound_at || null,
+      last_message: previewByConversation.get(uuid(row.id)) || null,
       updated_at: row.updated_at,
     };
   });
@@ -4098,7 +4118,7 @@ async function whatsappConversationMessages(input: any) {
   }
 
   const conversationResult = await db.from("conversations")
-    .select("id,whatsapp_account_id,wa_contact_e164,status,stage,mode,human_required")
+    .select("id,whatsapp_account_id,wa_contact_e164,status,stage,mode,human_required,last_inbound_at")
     .eq("id", conversationId)
     .maybeSingle();
   if (conversationResult.error) throw conversationResult.error;
@@ -4141,6 +4161,7 @@ async function whatsappConversationMessages(input: any) {
       stage: clean(conversation.stage, 40),
       mode: clean(conversation.mode, 40),
       human_required: conversation.human_required === true,
+      last_inbound_at: conversation.last_inbound_at || null,
       ...(labelMap.get(conversationId) || { labels: [], manual_label_ids: [], auto_label_ids: [] }),
     },
     messages: pageRows.reverse().map((row: any) => ({
