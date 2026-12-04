@@ -94,10 +94,26 @@
     return FOOTER.top;
   }
 
-  function drawLabel(data) {
+  // Folha A5 (148x210 mm) para a Epson L1250: a mesma etiqueta/pedido (desenhada sem perder nitidez, em ~300 dpi)
+  // centralizada com 10 mm de folga em cima e embaixo, que a impressora a jato de tinta precisa para não cortar a borda.
+  const A5 = { w: 1748, h: 2480, ptW: Math.round(148 * MM * 100) / 100, ptH: Math.round(210 * MM * 100) / 100 };
+  const A5_CONTENT_H = Math.round(190 / 25.4 * 300);
+  function onA5(draw) {
+    const page = draw(A5_CONTENT_H / PX_H);
+    const sheet = document.createElement("canvas");
+    sheet.width = A5.w; sheet.height = A5.h;
+    const ctx = sheet.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, A5.w, A5.h);
+    ctx.drawImage(page, Math.round((A5.w - page.width) / 2), Math.round((A5.h - page.height) / 2));
+    return sheet;
+  }
+  const paperOf = () => (window.DonaThermalPrint?.paperOf?.("label") === "a5" ? "a5" : "10x15");
+
+  function drawLabel(data, scale = 1) {
     const canvas = document.createElement("canvas");
-    canvas.width = PX_W; canvas.height = PX_H;
+    canvas.width = Math.round(PX_W * scale); canvas.height = Math.round(PX_H * scale);
     const ctx = canvas.getContext("2d");
+    if (scale !== 1) ctx.scale(scale, scale);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PX_W, PX_H);
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
     const margin = 60, inner = PX_W - margin * 2;
@@ -140,7 +156,7 @@
 
   const toJpeg = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
 
-  async function pdfFromPages(blobs) {
+  async function pdfFromPages(blobs, dims = { ptW: PAGE_W, ptH: PAGE_H, pxW: PX_W, pxH: PX_H }) {
     const enc = new TextEncoder();
     const chunks = [];
     const offsets = [];
@@ -155,11 +171,11 @@
     object(2, "<< /Type /Pages /Kids [" + blobs.map((_, i) => pageObj(i) + " 0 R").join(" ") + "] /Count " + count + " >>");
     for (let i = 0; i < count; i += 1) {
       const jpeg = new Uint8Array(await blobs[i].arrayBuffer());
-      object(pageObj(i), "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PAGE_W + " " + PAGE_H + "] /Resources << /XObject << /Im0 " + imageObj(i) + " 0 R >> >> /Contents " + contentObj(i) + " 0 R >>");
-      const content = "q " + PAGE_W + " 0 0 " + PAGE_H + " 0 0 cm /Im0 Do Q";
+      object(pageObj(i), "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + dims.ptW + " " + dims.ptH + "] /Resources << /XObject << /Im0 " + imageObj(i) + " 0 R >> >> /Contents " + contentObj(i) + " 0 R >>");
+      const content = "q " + dims.ptW + " 0 0 " + dims.ptH + " 0 0 cm /Im0 Do Q";
       object(contentObj(i), "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
       offsets[imageObj(i)] = length;
-      push(imageObj(i) + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + PX_W + " /Height " + PX_H + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpeg.length + " >>\nstream\n");
+      push(imageObj(i) + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + dims.pxW + " /Height " + dims.pxH + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpeg.length + " >>\nstream\n");
       push(jpeg); push("\nendstream\nendobj\n");
     }
     const total = 3 + count * 3;
@@ -172,8 +188,9 @@
 
   // As etiquetas são todas iguais: desenha uma vez e repete nas páginas.
   async function buildPdf(data, total) {
-    const jpeg = await toJpeg(drawLabel(data));
-    return pdfFromPages(Array.from({ length: total }, () => jpeg));
+    const a5 = paperOf() === "a5";
+    const jpeg = await toJpeg(a5 ? onA5((scale) => drawLabel(data, scale)) : drawLabel(data));
+    return pdfFromPages(Array.from({ length: total }, () => jpeg), a5 ? { ptW: A5.ptW, ptH: A5.ptH, pxW: A5.w, pxH: A5.h } : undefined);
   }
 
   // ---------- janela ----------
@@ -184,7 +201,7 @@
     dialog = document.createElement("dialog");
     dialog.id = "order-labels-dialog";
     dialog.className = "orders-dialog";
-    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
+    dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p id="order-labels-paper" class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
       <p id="order-labels-note" class="admin-muted"></p>
       <label class="labels-count">Quantidade de etiquetas <input id="order-labels-count" type="number" min="1" max="12" step="1" inputmode="numeric"></label>
       <p class="admin-muted">As etiquetas saem todas iguais. Marque um X, com caneta, no quadro do total de volumes (mais de 6: escreva o número na linha).</p>
@@ -206,9 +223,8 @@
     setStatus("Montando etiquetas…");
     try {
       if (print && window.DonaThermalPrint?.isConfigured("label")) {
-        const page = drawLabel(data);
         try {
-          await window.DonaThermalPrint.printLabels(Array.from({ length: total }, () => page));
+          await window.DonaThermalPrint.printLabels((scale) => drawLabel(data, scale), total);
           setStatus(total + " etiqueta(s) enviada(s) para a impressora.");
           return true;
         } catch (error) {
@@ -220,7 +236,7 @@
       if (print) {
         const win = window.open(url, "_blank");
         if (!win) throw new Error("O navegador bloqueou a janela. Permita pop-ups ou use Baixar PDF.");
-        setStatus("Etiquetas abertas. Escolha a impressora térmica e o papel 10x15 (ou configure a impressão direta em Pedidos › Impressoras).");
+        setStatus(paperOf() === "a5" ? "Etiquetas abertas. Escolha a Epson L1250 e o papel A5 (ou configure a impressão direta em Pedidos › Impressoras)." : "Etiquetas abertas. Escolha a impressora térmica e o papel 10x15 (ou configure a impressão direta em Pedidos › Impressoras).");
       } else {
         const link = document.createElement("a");
         link.href = url; link.download = `etiquetas-${data.number}.pdf`;
@@ -264,6 +280,7 @@
     $("order-labels-note").textContent = label.basket_names?.length
       ? `${label.basket_names.join(" + ")}${label.extra_products ? " · " + label.extra_products + " produto(s) fora da cesta" : ""}${label.extra_volume ? " (+1 volume)" : ""}`
       : "Pedido sem cesta: 1 etiqueta. Ajuste se precisar.";
+    $("order-labels-paper").textContent = paperOf() === "a5" ? "Etiqueta em folha A5 · Epson L1250" : "Etiqueta 10x15 · impressora térmica";
     $("order-labels-count").value = String(label.volumes || 1);
     $("order-labels-status").textContent = "";
     dialog.showModal();
@@ -273,10 +290,9 @@
   async function printDirect(detail, count) {
     const data = describe(detail);
     const total = clampCount(count ?? detail?.label?.volumes);
-    const page = drawLabel(data);
-    await window.DonaThermalPrint.printLabels(Array.from({ length: total }, () => page));
+    await window.DonaThermalPrint.printLabels((scale) => drawLabel(data, scale), total);
     return total;
   }
 
-  window.DonaOrderLabels = { printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
+  window.DonaOrderLabels = { onA5, A5, printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
 })();

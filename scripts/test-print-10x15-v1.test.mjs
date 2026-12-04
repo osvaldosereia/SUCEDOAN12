@@ -14,6 +14,8 @@ function makeCanvas() {
     fillText(text, x, y) { calls.push({ kind: "text", text: String(text), x, y, font: this.font, align: this.textAlign }); },
     fillRect(x, y, w, h) { calls.push({ kind: "fillRect", x, y, w, h }); },
     strokeRect(x, y, w, h) { calls.push({ kind: "strokeRect", x, y, w, h, lineWidth: this.lineWidth }); },
+    scale(x, y) { calls.push({ kind: "scale", x, y }); },
+    drawImage(image, x, y) { calls.push({ kind: "drawImage", image, x, y }); },
   };
   return { width: 0, height: 0, calls, ctx, getContext: () => ctx, toDataURL: () => "data:image/png;base64,AAAA" };
 }
@@ -182,16 +184,61 @@ test("pedido 10x15: datas 'não informada' não são impressas e os valores vêm
   assert.equal(withDates.createdAt, "04/12/2026 14:32");
 });
 
-test("Admin: pedido e etiqueta são 10x15 em todos os textos e impressoras", () => {
+test("Admin: pedido e etiqueta saem em 10x15 (térmica) ou A5 (Epson), escolhido em Impressoras", () => {
   const thermal = readFileSync("site/admin/thermal-print-admin.js", "utf8");
   const html = readFileSync("site/admin/index.html", "utf8");
   const orders = readFileSync("site/admin/orders-admin.js", "utf8");
   assert.doesNotMatch(thermal + html + orders, /80 mm|80mm|TICKET_W/);
-  assert.match(thermal, /Pedido \(10x15 cm\)/);
-  assert.match(thermal, /printCanvases\("ticket", \[drawTicket\(ticketData\(detail, info\)\)\], \{ widthMm: 100, heightMm: 150 \}\)/);
+  assert.match(thermal, /"10x15": \{ widthMm: 100, heightMm: 150, density: 203/);
+  assert.match(thermal, /a5: \{ widthMm: 148, heightMm: 210, density: 300/);
+  assert.match(thermal, /printPages\("ticket", \(scale\) => drawTicket\(ticket, scale\), 1\)/);
   assert.doesNotMatch(thermal, /Página|continua na próxima|PRODUTOS/, "pedido de uma folha, sem lista de produtos");
-  assert.match(thermal, /printCanvases\("label", canvases, \{ widthMm: 100, heightMm: 150 \}\)/);
-  assert.match(html, /Imprimir pedido 10x15/);
+  assert.match(thermal, /return printPages\("label", draw, total\)/);
+  assert.match(thermal, /Pedido · papel/);
+  assert.match(thermal, /Etiqueta da cesta · papel/);
+  assert.match(html, />Imprimir pedido</);
+});
+
+test("Admin: Impressoras explica o QZ Tray (download) e a Epson L1250 em A5", () => {
+  const thermal = readFileSync("site/admin/thermal-print-admin.js", "utf8");
+  assert.match(thermal, /https:\/\/qz\.io\/download\//);
+  assert.match(thermal, /Baixar o QZ Tray/);
+  assert.match(thermal, /Remember this decision/);
+  assert.match(thermal, /Epson L1250/);
+  assert.match(thermal, /Verificar conexão/);
+  assert.match(thermal, /Usar a Epson L1250 em A5 para etiqueta e pedido/);
+});
+
+test("A5: etiqueta e pedido são refeitos em alta resolução e centralizados numa folha de 148x210 mm", () => {
+  const { window } = loadAdminPrinting();
+  const label = window.DonaOrderLabels;
+  assert.equal(label.A5.w, 1748);
+  assert.equal(label.A5.h, 2480);
+  const sheet = label.onA5((scale) => label.drawLabel({ number: "DC077", name: "Ana", phone: "(65) 99999-9999", address: "Rua A, 1", reference: "", basket: "" }, scale));
+  assert.equal(sheet.width, 1748);
+  assert.equal(sheet.height, 2480);
+  const image = sheet.calls.find((call) => call.kind === "drawImage");
+  assert.ok(image, "a página foi colocada na folha");
+  assert.equal(image.image.height, 2244, "190 mm de altura a 300 dpi");
+  assert.ok(image.y >= 100 && image.y + image.image.height <= 2480 - 100, "folga de cerca de 10 mm em cima e embaixo");
+  assert.ok(image.x >= 100 && image.x + image.image.width <= 1748 - 100, "folga dos lados");
+  assert.ok(Math.abs(image.x * 2 + image.image.width - 1748) <= 1, "centralizada na largura");
+  const scaled = image.image.calls.find((call) => call.kind === "scale");
+  assert.ok(scaled && Math.abs(scaled.x - 2244 / 1200) < 0.001, "o desenho é ampliado (nitidez), não esticado depois");
+  const ticket = window.DonaThermalPrint.drawTicket(orderData(), 1.87);
+  assert.ok(ticket.calls.some((call) => call.kind === "scale" && call.x === 1.87));
+  assert.equal(ticket.width, Math.round(800 * 1.87));
+  const plain = window.DonaThermalPrint.drawTicket(orderData());
+  assert.ok(!plain.calls.some((call) => call.kind === "scale"), "em 10x15 nada muda");
+  assert.equal(plain.width, 800);
+});
+
+test("A5: PDF e impressão usam a folha A5 quando o papel escolhido é A5", () => {
+  const labels = readFileSync("site/admin/labels-admin.js", "utf8");
+  assert.match(labels, /ptW: Math\.round\(148 \* MM/);
+  assert.match(labels, /ptH: Math\.round\(210 \* MM/);
+  assert.match(labels, /paperOf\(\) === "a5"/);
+  assert.match(labels, /printLabels\(\(scale\) => drawLabel\(data, scale\), total\)/);
 });
 
 test("Admin: janela Etiquetas com etiqueta avulsa por código e volumes de 1 a 6 por cesta", () => {
