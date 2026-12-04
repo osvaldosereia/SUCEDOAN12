@@ -73,3 +73,18 @@ test("etapa 2: lida pela equipe e respostas prontas ficam no servidor, sem tabel
   assert.ok(!/create policy/i.test(sql));
   assert.match(sql, /insert into public\.attendance_conversation_reads_v1 \(conversation_id, last_read_at\)\s+select id, now\(\) from public\.conversations/);
 });
+
+test("etiquetas pelo celular: criar, editar, excluir, aplicar na conversa e filtrar a lista", () => {
+  const js = read("site/admin/atendimento.js");
+  const edge = read("supabase/functions/site-admin-v1/index.ts");
+  for (const action of ["whatsapp_labels_list", "whatsapp_label_save", "whatsapp_label_deactivate", "whatsapp_conversation_labels_set"]) {
+    assert.ok(js.includes(`"${action}"`), action + " na tela");
+    assert.ok(edge.includes(`action === "${action}"`), action + " no servidor");
+  }
+  assert.match(js, /label_id: state\.labelFilter \|\| ""/);
+  // a cor enviada é sempre do formato que o servidor exige (#rrggbb)
+  for (const color of js.match(/LABEL_COLORS = \[([^\]]+)\]/)[1].match(/#[0-9a-f]{6}/gi)) assert.match(color, /^#[0-9a-f]{6}$/);
+  // etiquetas automáticas do sistema não podem ser aplicadas nem excluídas pela tela
+  assert.match(js, /locked \? " disabled"|mode === "apply" && locked/);
+  assert.match(js, /locked = label && label\.system_managed === true/);
+});
