@@ -4227,6 +4227,16 @@ async function whatsappConversationMessages(input: any) {
   const hasMore = rows.length > 30;
   const pageRows = rows.slice(0, 30);
   const oldestRow: any = pageRows[pageRows.length - 1];
+  // Avisos internos da equipe (ex.: comprovante de Pix lido pela ANA). Só quando a tela pede (include_notes) e sem quebrar se a tabela faltar.
+  let notes: any[] = [];
+  if (input.include_notes === true || input.include_notes === "1") {
+    let notesQuery = db.from("attendance_notes_v1").select("id,kind,text,data,created_at").eq("conversation_id", conversationId)
+      .order("created_at", { ascending: true }).limit(60);
+    if (hasMore && oldestRow?.created_at) notesQuery = notesQuery.gte("created_at", oldestRow.created_at);
+    if (beforeRaw) notesQuery = notesQuery.lt("created_at", beforeRaw);
+    const notesResult = await notesQuery;
+    if (!notesResult.error) notes = notesResult.data || [];
+  }
   const account: any = accountResult.data || {};
   const phoneDigits = String(conversation.wa_contact_e164 || "").replace(/\D/g, "");
   const accountDigits = String(account.phone_e164 || "").replace(/\D/g, "");
@@ -4243,7 +4253,7 @@ async function whatsappConversationMessages(input: any) {
       last_inbound_at: conversation.last_inbound_at || null,
       ...(labelMap.get(conversationId) || { labels: [], manual_label_ids: [], auto_label_ids: [] }),
     },
-    messages: pageRows.reverse().map((row: any) => ({
+    messages: [...pageRows.reverse().map((row: any) => ({
       id: row.id,
       direction: clean(row.direction, 20),
       message_type: clean(row.message_type, 30),
@@ -4258,7 +4268,17 @@ async function whatsappConversationMessages(input: any) {
       status_current: clean(row.status_current, 40),
       location: row.message_type === "location" ? normalizeWhatsappLocation(row.metadata) : null,
       message_at: row.received_at || row.sent_at || row.created_at,
-    })),
+    })), ...notes.map((note: any) => ({
+      id: "note-" + note.id,
+      direction: "internal",
+      message_type: "note",
+      note_kind: clean(note.kind, 40),
+      text_body: String(note.text || "").replace(/\u0000/g, "").slice(0, 2000),
+      media_filename: "",
+      status_current: "",
+      location: null,
+      message_at: note.created_at,
+    }))].sort((a: any, b: any) => String(a.message_at).localeCompare(String(b.message_at))),
     next_before: hasMore && oldestRow ? { created_at: oldestRow.created_at, id: oldestRow.id } : null,
   };
 }

@@ -5,6 +5,7 @@ export const ANA_SWITCHES = [
   { key: 'ANA_VOICE', label: 'Resposta em áudio', help: 'Responde em áudio a quem mandou áudio.' },
   { key: 'ANA_FOLLOWUP', label: 'Lembrete ao cliente', help: 'Mensagem de acompanhamento para quem parou de responder.' },
   { key: 'ANA_ORDERS', label: 'Pedido pelo chat', help: 'Monta o rascunho do pedido e o resumo na conversa.' },
+  { key: 'ANA_PIX_RECEIPT', label: 'Comprovante de Pix', help: 'Lê o comprovante que o cliente envia e avisa valor e pagador na conversa (só a equipe vê).' },
 ];
 const KEYS = new Set(ANA_SWITCHES.map((item) => item.key));
 export const isSwitchKey = (key) => KEYS.has(String(key));
