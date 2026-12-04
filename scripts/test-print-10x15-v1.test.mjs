@@ -287,3 +287,10 @@ test("A5 colorida: detalhes coloridos só na folha A5 (usa um pouco de cada tint
   assert.equal(fills(ticketAccent) - fills(ticketPlain), 4);
   void colors;
 });
+
+test("Impressão direta: unidade em polegadas, para a densidade (dpi) casar com o tamanho da imagem", () => {
+  const thermal = readFileSync("site/admin/thermal-print-admin.js", "utf8");
+  assert.match(thermal, /units: "in", size: \{ width: inches\(paper\.widthMm\), height: inches\(paper\.heightMm\) \}/);
+  assert.doesNotMatch(thermal, /units: "mm"/);
+  assert.match(thermal, /const inches = \(mm\) => Math\.round\(mm \/ 25\.4 \* 1000\) \/ 1000/);
+});

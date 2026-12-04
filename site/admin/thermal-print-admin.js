@@ -87,6 +87,7 @@
 
   const pngBase64 = (canvas) => canvas.toDataURL("image/png").split(",")[1];
 
+  const inches = (mm) => Math.round(mm / 25.4 * 1000) / 1000;
   const paperOf = (kind) => readConfig()[kind + "Paper"] || "10x15";
 
   // Manda a página direto para a impressora do tipo escolhido: "label" ou "ticket".
@@ -100,7 +101,9 @@
     const qz = await connect();
     const name = await resolvePrinter(kind, printer);
     const config = qz.configs.create(name, {
-      units: "mm", size: { width: paper.widthMm, height: paper.heightMm }, margins: 0, density: paper.density,
+      // No QZ Tray a densidade acompanha a unidade (em "mm" seria pontos por milímetro e a imagem sairia minúscula, no canto, e a folha em branco).
+      // Em polegadas, 300 é 300 dpi: a imagem de 1748x2480 px ocupa exatamente os 148x210 mm da folha.
+      units: "in", size: { width: inches(paper.widthMm), height: inches(paper.heightMm) }, margins: 0, density: paper.density,
       colorType: paper.colorType, interpolation: paper.interpolation, scaleContent: true, orientation: "portrait", copies: 1,
     });
     const data = pngBase64(page);
