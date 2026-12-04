@@ -3573,6 +3573,55 @@ async function whatsappConversationOrderOverride(input: any) {
   return { conversation_id: conversationId, mode, is_in_orders: mode === "include" };
 }
 
+async function whatsappConversationMarkRead(input: any) {
+  const conversationId = uuid(input.conversation_id);
+  if (!conversationId) return { error: "invalid_conversation_id", status: 400 };
+  const now = new Date().toISOString();
+  const result = await db.from("attendance_conversation_reads_v1")
+    .upsert({ conversation_id: conversationId, last_read_at: now, updated_at: now }, { onConflict: "conversation_id" });
+  if (result.error) throw result.error;
+  return { conversation_id: conversationId, last_read_at: now };
+}
+
+const quickReplyPayload = (row: any) => ({ id: uuid(row.id), title: clean(row.title, 80), body: String(row.content || "").slice(0, 4000) });
+
+async function whatsappQuickRepliesList() {
+  const result = await db.from("attendance_quick_replies_v1").select("id,title,content,sort_order,created_at")
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true }).order("created_at", { ascending: true }).limit(60);
+  if (result.error) throw result.error;
+  return { replies: (result.data || []).map(quickReplyPayload) };
+}
+
+async function whatsappQuickReplySave(input: any) {
+  const body = String(input.body ?? "").trim().slice(0, 4000);
+  const title = clean(input.title, 80) || clean(body, 30);
+  if (!body) return { error: "quick_reply_empty", status: 400, message: "Escreva o texto da resposta pronta." };
+  const id = input.id ? uuid(input.id) : "";
+  if (input.id && !id) return { error: "invalid_quick_reply_id", status: 400 };
+  if (id) {
+    const updated = await db.from("attendance_quick_replies_v1").update({ title, content: body }).eq("id", id).eq("is_active", true).select("id,title,content").maybeSingle();
+    if (updated.error) throw updated.error;
+    if (!updated.data) return { error: "quick_reply_not_found", status: 404 };
+    return { reply: quickReplyPayload(updated.data) };
+  }
+  const count = await db.from("attendance_quick_replies_v1").select("id", { count: "exact", head: true }).eq("is_active", true);
+  if (count.error) throw count.error;
+  if ((count.count || 0) >= 60) return { error: "quick_reply_limit", status: 409, message: "Limite de 60 respostas prontas." };
+  const created = await db.from("attendance_quick_replies_v1").insert({ title, content: body, is_favorite: true, sort_order: 100 + (count.count || 0) * 10 }).select("id,title,content").single();
+  if (created.error) throw created.error;
+  return { reply: quickReplyPayload(created.data) };
+}
+
+// Apagar = desativar (a resposta some da lista, o registro fica guardado).
+async function whatsappQuickReplyDelete(input: any) {
+  const id = uuid(input.id);
+  if (!id) return { error: "invalid_quick_reply_id", status: 400 };
+  const result = await db.from("attendance_quick_replies_v1").update({ is_active: false }).eq("id", id);
+  if (result.error) throw result.error;
+  return { id, deleted: true };
+}
+
 async function whatsappConversationFavorite(input: any) {
   const mode = clean(input.mode, 12).toLowerCase();
   if (!["add", "remove"].includes(mode)) return { error: "invalid_favorite_action", status: 400 };
@@ -3973,9 +4022,27 @@ async function whatsappConversationList(input: any) {
     ? db.from("whatsapp_messages_v1").select("conversation_id,direction,message_type,text_body,status_current,created_at")
       .in("conversation_id", pageIds).order("created_at", { ascending: false }).limit(Math.min(pageIds.length * 4, 160))
     : Promise.resolve({ data: [], error: null });
-  const [byIdResult, byPhoneResult, recentSignals, customerPhonesResult, profileNamesResult, labelMap, previewResult] = await Promise.all([
-    byIdQuery, byPhoneQuery, recentSignalsQuery, customerPhonesQuery, profileNamesQuery, labelMapQuery, previewQuery,
+  // "Lida pela equipe": marca guardada no servidor + contagem das mensagens do cliente recebidas depois dela.
+  const readsQuery = pageIds.length
+    ? db.from("attendance_conversation_reads_v1").select("conversation_id,last_read_at").in("conversation_id", pageIds)
+    : Promise.resolve({ data: [], error: null });
+  const inboundQuery = pageIds.length
+    ? db.from("whatsapp_messages_v1").select("conversation_id,created_at").in("conversation_id", pageIds).eq("direction", "inbound")
+      .order("created_at", { ascending: false }).limit(Math.min(pageIds.length * 30, 900))
+    : Promise.resolve({ data: [], error: null });
+  const [byIdResult, byPhoneResult, recentSignals, customerPhonesResult, profileNamesResult, labelMap, previewResult, readsResult, inboundResult] = await Promise.all([
+    byIdQuery, byPhoneQuery, recentSignalsQuery, customerPhonesQuery, profileNamesQuery, labelMapQuery, previewQuery, readsQuery, inboundQuery,
   ]);
+  const readsAvailable = !readsResult.error && !inboundResult.error;
+  const lastReadByConversation = new Map<string, string>();
+  for (const row of readsResult.error ? [] : readsResult.data || []) lastReadByConversation.set(uuid(row.conversation_id), String(row.last_read_at || ""));
+  const unreadByConversation = new Map<string, number>();
+  for (const row of inboundResult.error ? [] : inboundResult.data || []) {
+    const conversationId = uuid(row.conversation_id);
+    const readAt = lastReadByConversation.get(conversationId);
+    if (!conversationId || (readAt && new Date(String(row.created_at)).getTime() <= new Date(readAt).getTime())) continue;
+    unreadByConversation.set(conversationId, Math.min(99, (unreadByConversation.get(conversationId) || 0) + 1));
+  }
   const previewByConversation = new Map<string, any>();
   for (const row of previewResult.error ? [] : previewResult.data || []) {
     const conversationId = uuid(row.conversation_id);
@@ -4058,6 +4125,7 @@ async function whatsappConversationList(input: any) {
       last_activity_at: lastActivity,
       last_inbound_at: row.last_inbound_at || null,
       last_message: previewByConversation.get(uuid(row.id)) || null,
+      unread_count: readsAvailable ? unreadByConversation.get(uuid(row.id)) || 0 : null,
       updated_at: row.updated_at,
     };
   });
@@ -6223,6 +6291,10 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "whatsapp_conversation_send_media") result = await whatsappConversationSendMedia(input);
     else if (req.method === "POST" && action === "whatsapp_conversation_media") result = await whatsappConversationMedia(input);
     else if (req.method === "POST" && action === "whatsapp_conversation_favorite") result = await whatsappConversationFavorite(input);
+    else if (req.method === "POST" && action === "whatsapp_conversation_mark_read") result = await whatsappConversationMarkRead(input);
+    else if (req.method === "POST" && action === "whatsapp_quick_replies_list") result = await whatsappQuickRepliesList();
+    else if (req.method === "POST" && action === "whatsapp_quick_reply_save") result = await whatsappQuickReplySave(input);
+    else if (req.method === "POST" && action === "whatsapp_quick_reply_delete") result = await whatsappQuickReplyDelete(input);
     else if (req.method === "POST" && action === "whatsapp_conversation_ana_mode") result = await whatsappConversationAnaMode(input);
     else if (req.method === "POST" && action === "whatsapp_conversation_order_override") result = await whatsappConversationOrderOverride(input);
     else if (req.method === "POST" && action === "whatsapp_campaign_draft_load") result = await whatsappCampaignDraftLoad(input);

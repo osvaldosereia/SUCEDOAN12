@@ -26,7 +26,7 @@
     items: [], accounts: [], account: "", chip: "all", search: "", cursor: null, listBusy: false, listRequest: 0, firstLoad: true,
     selectedId: "", conv: null, messages: [], before: null, locals: [], msgBusy: false, labels: null,
     drafts: new Map(), pendingText: new Map(), pendingMedia: null, uncertain: new Map(), sending: new Set(),
-    file: null, media: new Map(), sound: store.get(LS.sound, true), audioCtx: null, favoriteBusy: false,
+    file: null, quick: null, media: new Map(), sound: store.get(LS.sound, true), audioCtx: null, favoriteBusy: false,
   };
 
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -82,12 +82,19 @@
     return null;
   }
   function isUnread(item) {
+    if (typeof item.unread_count === "number") return item.unread_count > 0;
     const at = lastInboundAt(item);
     if (!at) return false;
     const seen = seenMap()[item.id] || baseline;
     return new Date(at).getTime() > new Date(seen).getTime();
   }
-  function markSeen(id) {
+  function markSeen(id, { force = false } = {}) {
+    const listed = state.items.find((item) => item.id === id);
+    // marca guardada no servidor (vale em qualquer aparelho); só chama quando há algo novo ou ao abrir
+    if (force || (listed && listed.unread_count > 0)) {
+      if (listed) listed.unread_count = 0;
+      request("whatsapp_conversation_mark_read", { conversation_id: id }).catch(() => {});
+    }
     const map = seenMap();
     map[id] = new Date().toISOString();
     const ids = Object.keys(map);
@@ -162,7 +169,7 @@
     return `<button type="button" class="row${unread ? " unread" : ""}" data-id="${esc(item.id)}"${item.id === state.selectedId ? ' aria-current="true"' : ""}>
       ${avatarHtml(item, false)}
       <div class="row-main"><div class="row-top"><b>${item.is_favorite ? "⭐ " : ""}${esc(displayName(item))}</b><small>${stamp ? esc(dayLabel(stamp, true)) : ""}</small></div>
-      <div class="row-bot"><p>${previewHtml(item)}</p>${unread ? '<span class="dot" aria-label="Não lida"></span>' : ""}</div>
+      <div class="row-bot"><p>${previewHtml(item)}</p>${unread ? (item.unread_count > 0 ? `<span class="badge" aria-label="${item.unread_count} não lida${item.unread_count === 1 ? "" : "s"}">${item.unread_count > 99 ? "99+" : item.unread_count}</span>` : '<span class="dot" aria-label="Não lida"></span>') : ""}</div>
       ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}</div></button>`;
   }
   function visibleItems() {
@@ -432,7 +439,7 @@
     renderFileBar();
     renderHeader();
     $("messages").innerHTML = '<div class="day">Carregando…</div>';
-    markSeen(id);
+    markSeen(id, { force: true });
     renderList();
     state.msgBusy = false;
     await loadMessages();
@@ -629,16 +636,41 @@
       <button type="button" data-pick="doc"><i style="background:#7e57c2">📄</i>Documento</button>
       <button type="button" data-pick="audio"><i style="background:#ff7043">🎧</i>Áudio</button></div>`);
   }
-  const quickList = () => { const list = store.get(LS.quick, null); return Array.isArray(list) ? list : DEFAULT_QUICK; };
+  // Respostas prontas: ficam no servidor (valem em qualquer aparelho). Se o servidor não responder, usa as deste aparelho.
+  const quickList = () => state.quick ? state.quick.map((reply) => ({ title: reply.title, body: reply.body })) : (() => { const list = store.get(LS.quick, null); return (Array.isArray(list) ? list : DEFAULT_QUICK).map((text) => ({ title: text.slice(0, 28), body: text })); })();
+  async function loadQuick() {
+    try {
+      const data = await request("whatsapp_quick_replies_list");
+      state.quick = Array.isArray(data.replies) ? data.replies : null;
+    } catch (_) { state.quick = null; }
+    renderQuick();
+  }
+  async function addQuick(title, text) {
+    if (state.quick) {
+      try { const data = await request("whatsapp_quick_reply_save", { title, body: text }); state.quick = state.quick.concat([data.reply]); return; }
+      catch (error) { toast(error instanceof Error ? error.message : "Não consegui salvar."); return; }
+    }
+    store.set(LS.quick, quickList().map((q) => q.body).concat([text]).slice(0, 20));
+  }
+  async function deleteQuick(index) {
+    if (state.quick) {
+      const reply = state.quick[index];
+      if (!reply) return;
+      try { await request("whatsapp_quick_reply_delete", { id: reply.id }); state.quick.splice(index, 1); }
+      catch (error) { toast(error instanceof Error ? error.message : "Não consegui apagar."); }
+      return;
+    }
+    const list = quickList().map((q) => q.body); list.splice(index, 1); store.set(LS.quick, list);
+  }
   function renderQuick() {
     const host = $("quick");
-    host.innerHTML = quickList().map((text, i) => `<button type="button" data-quick="${i}">${esc(text)}</button>`).join("");
+    host.innerHTML = quickList().map((reply, i) => `<button type="button" data-quick="${i}">${esc(reply.title)}</button>`).join("");
   }
   function quickSheet() {
-    const rows = quickList().map((text, i) => `<div class="qr-item"><span>${esc(text)}</span><button type="button" data-qr-del="${i}" aria-label="Apagar">×</button></div>`).join("");
+    const rows = quickList().map((reply, i) => `<div class="qr-item"><span><b>${esc(reply.title)}</b><small>${esc(reply.body.slice(0, 90))}${reply.body.length > 90 ? "…" : ""}</small></span><button type="button" data-qr-del="${i}" aria-label="Apagar">×</button></div>`).join("");
     openSheet(`<h3>Respostas prontas</h3>${rows || '<p class="empty-list">Nenhuma ainda.</p>'}
-      <form class="qr-add" id="qr-form"><input id="qr-input" maxlength="300" placeholder="Nova resposta pronta" autocomplete="off"><button type="submit">Salvar</button></form>
-      <p class="list-status">Ficam guardadas neste aparelho. Toque numa delas, na conversa, para colocar o texto na mensagem.</p>`);
+      <form class="qr-add" id="qr-form"><input id="qr-title" maxlength="80" placeholder="Nome (ex.: Pagamento)" autocomplete="off"><textarea id="qr-input" maxlength="1000" rows="3" placeholder="Texto da resposta pronta" autocomplete="off"></textarea><button type="submit">Salvar</button></form>
+      <p class="list-status">${state.quick ? "Valem em todos os aparelhos." : "Ficam guardadas neste aparelho."} Toque numa delas, na conversa, para colocar o texto na mensagem.</p>`);
   }
   async function labelSheet() {
     openSheet('<h3>Etiquetas</h3><p class="list-status">Carregando…</p>');
@@ -745,7 +777,7 @@
   $("quick").addEventListener("click", (event) => {
     const button = event.target.closest("[data-quick]");
     if (!button) return;
-    const text = quickList()[Number(button.dataset.quick)] || "";
+    const text = (quickList()[Number(button.dataset.quick)] || {}).body || "";
     const box = $("draft");
     box.value = (box.value ? box.value.replace(/\s*$/, " ") : "") + text;
     state.quickShown = false;
@@ -766,7 +798,7 @@
     const label = event.target.closest("[data-label]");
     if (label) { void toggleLabel(label.dataset.label); return; }
     const del = event.target.closest("[data-qr-del]");
-    if (del) { const list = quickList().slice(); list.splice(Number(del.dataset.qrDel), 1); store.set(LS.quick, list); renderQuick(); quickSheet(); return; }
+    if (del) { void deleteQuick(Number(del.dataset.qrDel)).then(() => { renderQuick(); quickSheet(); }); return; }
     const menu = event.target.closest("[data-menu]");
     if (!menu) return;
     const action = menu.dataset.menu;
@@ -783,10 +815,10 @@
   $("sheet").addEventListener("submit", (event) => {
     if (event.target.id !== "qr-form") return;
     event.preventDefault();
-    const text = $("qr-input").value.trim().slice(0, 300);
+    const text = $("qr-input").value.trim().slice(0, 1000);
+    const title = $("qr-title").value.trim().slice(0, 80) || text.slice(0, 28);
     if (!text) return;
-    store.set(LS.quick, quickList().concat([text]).slice(0, 20));
-    renderQuick(); quickSheet();
+    void addQuick(title, text).then(() => { renderQuick(); quickSheet(); });
   });
 
   // ---------- atualização automática ----------
@@ -813,6 +845,7 @@
     renderSegments();
     renderQuick();
     void loadList();
+    void loadQuick();
   }
   let started = false;
   const go = () => { if (started) return; started = true; start(); };
