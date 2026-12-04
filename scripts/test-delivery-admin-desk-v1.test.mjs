@@ -19,14 +19,14 @@ test("a aba Entregas do Admin é só a busca por código (sem cadastro de entreg
   assert.match(read("site/admin/admin.js"), /name === "delivery"\) window\.DonaDeliveryAdmin\?\.load\(\)/);
 });
 
-test("Admin monta a mesma mesa do app do entregador, com o código do Admin", () => {
+test("Admin e a página de Entregas montam a mesma mesa, com o login de quem entrou", () => {
   const js = read("site/admin/delivery-admin.js");
   assert.match(js, /import\("\.\.\/entregador\/order-desk\.js\?v=\d+"\)/);
-  assert.match(js, /mountOrderDesk\(\$\("delivery-desk-root"\), \{ call, upload \}\)/);
+  assert.match(js, /mountOrderDesk\(\$\("delivery-desk-root"\), \{ call, upload, canSaveLocation: touchDevice\(\) \}\)/);
   assert.match(js, /"x-admin-code": window\.DonaAdminAuth\?\.getCode\?\.\(\)/);
   assert.match(js, /window\.DonaDeliveryAdmin = \{ load \}/);
   for (const gone of ["admin_team", "issue_driver_access", "revoke_driver_access", "driver_save", "delivery-driver", "delivery-team"]) assert.ok(!js.includes(gone), gone + " saiu da tela");
-  assert.ok(js.split("\n").length < 80, "o arquivo ficou pequeno");
+  assert.ok(js.split("\n").length < 90, "o arquivo ficou pequeno");
   const css = read("site/admin/delivery-admin.css");
   for (const gone of [".delivery-driver", ".delivery-team", ".delivery-active-toggle", ".delivery-form-actions"]) assert.ok(!css.includes(gone), gone + " saiu dos estilos");
 });

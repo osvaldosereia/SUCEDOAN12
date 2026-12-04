@@ -10,6 +10,12 @@
   const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const REFRESH_MARGIN_MS = 60 * 1000;
   const USER_SESSION_MARKER = "user-session";
+  // Entregador não usa o Admin inteiro: tem login próprio e só a página de Entregas (entregas.html).
+  // data-admin-scope="desk" marca essa página; no Admin completo o login de entregador leva até ela.
+  const DESK_PAGE = "entregas.html";
+  const HANDOFF_KEY = "dona-antonia-admin-handoff-v1";
+  const LEGACY_DRIVER_TOKEN_KEY = "dona-antonia-delivery-driver-token";
+  const scope = (document.body && document.body.dataset && document.body.dataset.adminScope) === "desk" ? "desk" : "admin";
   const nativeFetch = window.fetch.bind(window);
   const $ = (id) => document.getElementById(id);
 
@@ -19,6 +25,8 @@
   try {
     legacyCodeWasSaved = Boolean(window.localStorage.getItem(REMEMBERED_ACCESS_KEY));
     window.localStorage.removeItem(REMEMBERED_ACCESS_KEY);
+    // O app do entregador por link acabou: o link antigo guardado neste aparelho não vale mais.
+    window.localStorage.removeItem(LEGACY_DRIVER_TOKEN_KEY);
   } catch (_) {
     // Sem armazenamento, não há código salvo para remover.
   }
@@ -27,7 +35,7 @@
   // Login individual (e-mail e senha pelo Supabase Auth)
   // ---------------------------------------------------------------------------
 
-  let session = readUserSession();
+  let session = readUserSession() || takeHandoff();
   let refreshing = null;
 
   function readUserSession() {
@@ -44,6 +52,34 @@
     } catch (_) {
       return null;
     }
+  }
+
+  // Quem não marcou "manter conectado" e é levado do Admin para a página de Entregas leva a sessão só até lá,
+  // pela memória da aba (sessionStorage), sem guardar nada no aparelho.
+  function takeHandoff() {
+    try {
+      const raw = window.sessionStorage.getItem(HANDOFF_KEY);
+      if (!raw) return null;
+      window.sessionStorage.removeItem(HANDOFF_KEY);
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved.accessToken !== "string" || typeof saved.refreshToken !== "string") return null;
+      return { ...saved, expiresAt: Number(saved.expiresAt) || 0, rememberUntil: Date.now() + SESSION_TTL_MS, remember: false };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function goToDeskPage() {
+    if (session && !session.remember) {
+      try {
+        window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
+          accessToken: session.accessToken, refreshToken: session.refreshToken, expiresAt: session.expiresAt, email: session.email,
+        }));
+      } catch (_) {
+        // Sem a passagem, a página de Entregas apenas pede o login de novo.
+      }
+    }
+    window.location.replace(DESK_PAGE);
   }
 
   function persistUserSession() {
@@ -111,17 +147,29 @@
     return buildSession(data, email, remember, null);
   }
 
-  async function verifyUserToken(token) {
-    const url = new URL(supabaseUrl + "/functions/v1/site-admin-v1");
-    url.searchParams.set("action", "admin_auth_check");
-    const response = await nativeFetch(url.toString(), {
+  async function checkAccess(path, action, token) {
+    const url = new URL(supabaseUrl + "/functions/v1/" + path);
+    url.searchParams.set("action", action);
+    return nativeFetch(url.toString(), {
       headers: { apikey: publishableKey, Authorization: "Bearer " + token },
       cache: "no-store",
     });
-    if (response.status === 401 || response.status === 403) {
-      throw new Error("Esta conta não tem permissão para acessar o admin.");
+  }
+
+  // Devolve "admin" (conta do Admin completo) ou "desk" (conta de entregador: só a mesa de entregas).
+  async function verifyUserToken(token) {
+    if (scope === "admin") {
+      const admin = await checkAccess("site-admin-v1", "admin_auth_check", token);
+      if (admin.ok) return "admin";
+      if (admin.status !== 401 && admin.status !== 403) throw new Error("Não foi possível confirmar o acesso agora. Tente novamente.");
     }
-    if (!response.ok) throw new Error("Não foi possível confirmar o acesso agora. Tente novamente.");
+    // Página de Entregas: aceita o dono/equipe do Admin e o entregador. No Admin completo, só chega aqui quem não é do Admin.
+    const desk = await checkAccess("delivery-ops-v1", "desk_me", token);
+    if (desk.ok) return "desk";
+    if (desk.status === 401 || desk.status === 403) {
+      throw new Error(scope === "desk" ? "Esta conta não tem permissão para acessar as entregas." : "Esta conta não tem permissão para acessar o admin.");
+    }
+    throw new Error("Não foi possível confirmar o acesso agora. Tente novamente.");
   }
 
   // Devolve um token válido, renovando a sessão quando falta pouco para vencer.
@@ -213,13 +261,14 @@
     try {
       const token = await freshAccessToken();
       if (!token) throw new Error("expired");
-      await verifyUserToken(token);
+      const kind = await verifyUserToken(token);
       session.rememberUntil = Date.now() + SESSION_TTL_MS;
       persistUserSession();
+      if (scope === "admin" && kind === "desk") { goToDeskPage(); return; }
       showApp();
     } catch (error) {
       const text = error instanceof Error ? error.message : "";
-      if (text === "Esta conta não tem permissão para acessar o admin." || text === "expired") {
+      if (text === "Esta conta não tem permissão para acessar o admin." || text === "Esta conta não tem permissão para acessar as entregas." || text === "expired") {
         clearUserSession();
         message.textContent = "O acesso salvo expirou. Entre novamente.";
       } else {
@@ -243,10 +292,11 @@
     message.textContent = "";
     try {
       const candidate = await passwordLogin(email, password, remember);
-      await verifyUserToken(candidate.accessToken);
+      const kind = await verifyUserToken(candidate.accessToken);
       session = candidate;
       persistUserSession();
       $("admin-password").value = "";
+      if (scope === "admin" && kind === "desk") { goToDeskPage(); return; }
       showApp();
     } catch (error) {
       clearUserSession();

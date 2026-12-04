@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
   GPS_FAR_FROM_SAVED_M, GPS_GOOD_ACCURACY_M, GPS_MAX_ACCURACY_M, GPS_STOP_ACCURACY_M, distanceLabel, distanceMeters, judgeFix, watchBestPosition,
@@ -122,9 +122,8 @@ test("os limites do app são os mesmos do servidor", () => {
   assert.equal(GPS_FAR_FROM_SAVED_M, FAR_FROM_SAVED_M);
 });
 
-test("app do entregador: botão Atualizar o localizador só no celular do entregador; Admin não tem", () => {
+test("botão Atualizar o localizador: só em celular/tablet, na aba Entregas do Admin e na página de Entregas do entregador", () => {
   const desk = read("site/entregador/order-desk.js");
-  const driver = read("site/entregador/driver.js");
   const admin = read("site/admin/delivery-admin.js");
   assert.match(desk, /canSaveLocation = false/);
   assert.match(desk, /canSaveLocation && \["ready", "out_for_delivery", "delivered"\]\.includes\(o\.status\)/);
@@ -135,22 +134,24 @@ test("app do entregador: botão Atualizar o localizador só no celular do entreg
   assert.match(desk, /data-act="ask-location"/, "continua pedindo o localizador ao cliente quando o pedido não tem");
   assert.match(desk, /card\.location && card\.location\.label/, "mostra de onde veio o ponto do Maps");
   assert.match(desk, /dialog\.addEventListener\("close", \(\) => \{ stopRecording\(true\); stopGps\(\); \}\)/, "fechar a janela solta o GPS");
-  for (const code of ["gps_denied", "gps_timeout", "gps_unsupported", "location_accuracy_too_low", "location_outside_service_area", "location_driver_only"]) {
+  for (const code of ["gps_denied", "gps_timeout", "gps_unsupported", "location_accuracy_too_low", "location_outside_service_area", "location_save_failed"]) {
     assert.match(desk, new RegExp(`${code}: "`), code);
   }
-  assert.match(driver, /mountOrderDesk\(\$\("desk-root"\), \{ call, upload, canSaveLocation: true \}\)/);
-  assert.doesNotMatch(admin, /canSaveLocation/);
-  // o mesmo número de versão em quem carrega o cartão, para o navegador não ficar com arquivo velho
-  const driverVersion = driver.match(/order-desk\.js\?v=(\d+)/)?.[1];
-  assert.ok(driverVersion);
-  assert.equal(admin.match(/order-desk\.js\?v=(\d+)/)?.[1], driverVersion);
-  assert.equal(read("site/entregador/index.html").match(/order-desk\.css\?v=(\d+)/)?.[1], read("site/admin/index.html").match(/order-desk\.css\?v=(\d+)/)?.[1]);
+  assert.doesNotMatch(desk, /location_driver_only/, "o servidor não recusa mais quem entra pelo Admin");
+  // Admin e página de Entregas montam a mesma mesa; o botão (GPS) só aparece em aparelho de toque, não no computador do escritório.
+  assert.match(admin, /const touchDevice = \(\) => typeof window\.matchMedia === "function" && window\.matchMedia\("\(pointer: coarse\)"\)\.matches/);
+  assert.match(admin, /mountOrderDesk\(\$\("delivery-desk-root"\), \{ call, upload, canSaveLocation: touchDevice\(\) \}\)/);
+  assert.ok(!existsSync(new URL("../site/entregador/driver.js", import.meta.url)), "o app do entregador por link acabou");
+  // o mesmo número de versão nas duas páginas que carregam a mesa, para o navegador não ficar com arquivo velho
+  const cssVersion = (path) => read(path).match(/order-desk\.css\?v=(\d+)/)?.[1];
+  assert.ok(cssVersion("site/admin/index.html"));
+  assert.equal(cssVersion("site/admin/entregas.html"), cssVersion("site/admin/index.html"));
 });
 
 test("servidor: GPS do entregador vira o localizador e o ciclo automático pede ao cliente só nos pedidos do site", () => {
   const edge = read("supabase/functions/delivery-ops-v1/index.ts");
   assert.match(edge, /case "desk_save_location": return await deskSaveLocation\(caller, input\)/);
-  assert.match(edge, /if \(caller\.kind !== "driver"\) throw new ApiFailure\("location_driver_only", 403\)/);
+  assert.doesNotMatch(edge, /location_driver_only/, "quem usa a mesa (Admin ou login de entregador) pode gravar o ponto");
   assert.match(edge, /source: "driver", direction: "internal"/);
   assert.match(edge, /confidence: "confirmed", confirmation_source: "delivery_desk"/);
   assert.match(edge, /confirmLocation\(\{ order_id: order\.id, location_evidence_id: evidenceId \}, "delivery_desk"\)/);

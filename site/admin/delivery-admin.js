@@ -1,4 +1,4 @@
-// Aba "Entregas" do Admin: a mesa de entregas (busca pelo código do pedido, igual ao app do entregador).
+// Mesa de entregas (busca pelo código do pedido): aba Entregas do Admin e página entregas.html, usada pelos entregadores.
 (() => {
   "use strict";
 
@@ -8,11 +8,12 @@
   const endpoint = base + "/functions/v1/delivery-ops-v1";
   const $ = (id) => document.getElementById(id);
   const state = { desk: null, deskLoading: null };
+  const deskPage = document.body?.dataset?.adminScope === "desk";
 
-  async function send(action, init) {
+  async function send(action, init, anonymous = false) {
     const url = new URL(endpoint);
     url.searchParams.set("action", action);
-    init.headers = { apikey: key, "x-admin-code": window.DonaAdminAuth?.getCode?.() || "", ...(init.headers || {}) };
+    init.headers = { apikey: key, ...(anonymous ? {} : { "x-admin-code": window.DonaAdminAuth?.getCode?.() || "" }), ...(init.headers || {}) };
     init.cache = "no-store";
     const response = await fetch(url.toString(), init);
     const data = await response.json().catch(() => ({}));
@@ -31,12 +32,27 @@
     return send(action, { method: "POST", body });
   }
 
+  // O botão "Atualizar o localizador" lê o GPS do aparelho: só faz sentido no celular/tablet, na porta do cliente.
+  const touchDevice = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+
+  // Consulta sem login (tela de entrada da página de Entregas): só o cartão do pedido, nenhuma ação.
+  const publicCall = (action, payload) => {
+    if (action !== "desk_find") return Promise.reject(new Error("desk_public_only"));
+    return send("desk_public_find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: payload && payload.code }) }, true);
+  };
+  function mountPublicDesk() {
+    const root = $("public-desk-root");
+    if (!root) return;
+    import("../entregador/order-desk.js?v=4").then((module) => module.mountOrderDesk(root, { call: publicCall, readOnly: true }))
+      .catch(() => { root.innerHTML = '<p class="delivery-empty">Não foi possível abrir a consulta. Recarregue a página.</p>'; });
+  }
+
   // ---------- mesa de entregas ----------
   function mountDesk() {
     if (state.desk) return Promise.resolve(state.desk);
     if (!state.deskLoading) {
-      state.deskLoading = import("../entregador/order-desk.js?v=2").then((module) => {
-        state.desk = module.mountOrderDesk($("delivery-desk-root"), { call, upload });
+      state.deskLoading = import("../entregador/order-desk.js?v=4").then((module) => {
+        state.desk = module.mountOrderDesk($("delivery-desk-root"), { call, upload, canSaveLocation: touchDevice() });
         return state.desk;
       }).catch((error) => {
         state.deskLoading = null;
@@ -49,6 +65,18 @@
 
   async function load() {
     await mountDesk().catch(() => null);
+  }
+
+  // Página só de Entregas: quando o login libera a tela, mostra quem entrou e monta a mesa.
+  async function openDeskPage() {
+    const who = $("desk-who");
+    if (who) call("desk_me", {}).then((me) => { who.textContent = me.who || "Entregador"; }).catch(() => { who.textContent = "Entregador"; });
+    await load();
+  }
+  if (deskPage) {
+    mountPublicDesk();
+    document.addEventListener("dona-admin-ready", () => { void openDeskPage(); });
+    if ($("admin-app") && !$("admin-app").hidden) void openDeskPage();
   }
 
   window.DonaDeliveryAdmin = { load };
