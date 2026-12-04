@@ -8,7 +8,7 @@
   const STORE_KEY = "dona-thermal-printers-v1";
   const PAPERS = {
     "10x15": { widthMm: 100, heightMm: 150, density: 203, colorType: "blackwhite", interpolation: "nearest-neighbor" },
-    a5: { widthMm: 148, heightMm: 210, density: 300, colorType: "grayscale", interpolation: "bicubic" },
+    a5: { widthMm: 148, heightMm: 210, density: 300, colorType: "color", interpolation: "bicubic" },
   };
   const FONT = '"Arial", "Helvetica", sans-serif';
   const $ = (id) => document.getElementById(id);
@@ -37,8 +37,42 @@
     }
     return qzPromise;
   }
+  // O QZ Tray só deixa de perguntar "Allow/Block" quando o site assina os pedidos. O servidor guarda a chave e assina (qz-sign-v1);
+  // se a assinatura não estiver disponível, segue sem assinar (o QZ pergunta a cada impressão).
+  const siteConfig = window.DONA_SITE_CONFIG || {};
+  const SIGN_URL = String(siteConfig.supabaseUrl || "").replace(/\/$/, "") + "/functions/v1/qz-sign-v1";
+  async function signCall(action, values) {
+    const response = await fetch(SIGN_URL + "?action=" + action, {
+      method: "POST",
+      headers: { apikey: siteConfig.publishableKey || "", "x-admin-code": window.DonaAdminAuth?.getCode?.() || "", "Content-Type": "application/json" },
+      body: JSON.stringify(values || {}), cache: "no-store", signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) throw new Error(data.error || "Não foi possível assinar.");
+    return data;
+  }
+  let certificatePromise = null;
+  const certificate = () => (certificatePromise = certificatePromise || signCall("certificate").then((data) => data.certificate).catch((error) => { certificatePromise = null; throw error; }));
+  let securityReady = false;
+  function setupSecurity(qz) {
+    if (securityReady || !qz.security) return;
+    securityReady = true;
+    qz.security.setSignatureAlgorithm("SHA512");
+    qz.security.setCertificatePromise((resolve) => { certificate().then(resolve, () => resolve()); });
+    qz.security.setSignaturePromise((toSign) => (resolve) => { signCall("sign", { message: toSign }).then((data) => resolve(data.signature), () => resolve()); });
+  }
+  async function downloadCertificate() {
+    const pem = await certificate();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([pem], { type: "application/x-x509-ca-cert" }));
+    link.download = "dona-antonia-qz.crt";
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
   async function connect() {
     const qz = await loadQz();
+    setupSecurity(qz);
     if (!qz.websocket.isActive()) {
       try { await qz.websocket.connect({ retries: 1, delay: 1 }); }
       catch { throw new Error("O QZ Tray não está aberto neste computador. Abra o programa QZ Tray (ícone na barra do Windows) e tente de novo."); }
@@ -219,7 +253,7 @@
   }
 
   // A folha pronta (canvas): borda, o conteúdo e o rodapé de volumes igual ao da etiqueta.
-  function drawTicket(data, scale = 1) {
+  function drawTicket(data, scale = 1, accents = false) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(PAGE_W * scale); canvas.height = Math.round(PAGE_H * scale);
     const ctx = canvas.getContext("2d");
@@ -228,12 +262,16 @@
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PAGE_W, PAGE_H);
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top";
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PAGE_W - 28, PAGE_H - 28);
+    // Folha A5 colorida: detalhes coloridos (faixa no topo, linhas, títulos e quadro do pagamento) para a impressora usar um pouco de cada tinta.
+    const ink = window.DonaOrderLabels?.INK || {};
+    if (accents) window.DonaOrderLabels?.drawAccentBand?.(ctx);
+    const titles = new Set(["PEDIDO", "Dona Antônia", "PAGAMENTO", "TOTAL"]);
     for (const op of ops) {
-      if (op.type === "rect") ctx.fillRect(op.x, op.y, op.w, op.h);
-      else if (op.type === "box") { ctx.lineWidth = op.lineWidth || 4; ctx.strokeRect(op.x, op.y, op.w, op.h); }
-      else { ctx.font = op.font; ctx.textAlign = op.align; ctx.fillText(op.text, op.x, op.y); }
+      if (op.type === "rect") { if (accents) ctx.fillStyle = ink.magenta || "#000"; ctx.fillRect(op.x, op.y, op.w, op.h); ctx.fillStyle = "#000"; }
+      else if (op.type === "box") { if (accents) ctx.strokeStyle = ink.cyan || "#000"; ctx.lineWidth = op.lineWidth || 4; ctx.strokeRect(op.x, op.y, op.w, op.h); ctx.strokeStyle = "#000"; }
+      else { if (accents && titles.has(op.text)) ctx.fillStyle = ink.brand || "#000"; ctx.font = op.font; ctx.textAlign = op.align; ctx.fillText(op.text, op.x, op.y); ctx.fillStyle = "#000"; }
     }
-    window.DonaOrderLabels?.drawVolumeFooter?.(ctx);
+    window.DonaOrderLabels?.drawVolumeFooter?.(ctx, accents);
     return canvas;
   }
 
@@ -257,7 +295,7 @@
   async function printTicket(detail, info) {
     if (!detail?.order) throw new Error("Abra um pedido antes de imprimir.");
     const ticket = ticketData(detail, info);
-    return printPages("ticket", (scale) => drawTicket(ticket, scale), 1);
+    return printPages("ticket", (scale, accents) => drawTicket(ticket, scale, accents), 1);
   }
 
   // ---------- janela "Impressoras" ----------
@@ -277,7 +315,7 @@
         <ol>
           <li><a href="${QZ_DOWNLOAD}" target="_blank" rel="noopener noreferrer"><strong>Baixar o QZ Tray</strong></a> (qz.io/download) e escolher <em>Windows</em>. Abra o arquivo baixado e clique em avançar até terminar.</li>
           <li>Abra o <strong>QZ Tray</strong>. Um ícone aparece perto do relógio (canto da tela). Ele precisa ficar aberto para imprimir.</li>
-          <li>Na primeira vez, o QZ pergunta se confia neste site. Marque <strong>Remember this decision</strong> (lembrar) e clique <strong>Allow</strong> (permitir).</li>
+          <li>O QZ vai mostrar um aviso perguntando se permite este site (Allow / Block). Marque <strong>Remember this decision</strong> (lembrar) e clique <strong>Allow</strong> (permitir). Se a caixa "Remember" estiver cinza ou o aviso voltar a cada impressão, toque em <button id="thermal-cert" class="button button-outline" type="button">Baixar certificado do Admin</button>, abra o QZ Tray (clique direito no ícone perto do relógio › <em>Advanced</em> › <em>Site Manager</em>), toque no <strong>+</strong> e escolha o arquivo <em>dona-antonia-qz.crt</em>. Depois disso o aviso não aparece mais.</li>
           <li><strong>Epson L1250:</strong> instale o driver pelo site da Epson (<a href="https://epson.com.br" target="_blank" rel="noopener noreferrer">epson.com.br</a> › Suporte › procure por L1250) e deixe a impressora ligada (USB ou Wi-Fi). Em <em>Impressoras e scanners › Epson L1250 › Preferências de impressão</em>, deixe o papel em <strong>A5</strong> e coloque as folhas A5 na bandeja.</li>
           <li>Volte aqui, toque em <strong>Verificar conexão</strong>, escolha a impressora e salve.</li>
         </ol>
@@ -303,6 +341,10 @@
     $("thermal-test-label").addEventListener("click", () => test("label"));
     $("thermal-test-ticket").addEventListener("click", () => test("ticket"));
     $("thermal-check").addEventListener("click", () => refreshPrinters());
+    $("thermal-cert").addEventListener("click", async () => {
+      try { await downloadCertificate(); status("Certificado baixado (dona-antonia-qz.crt). Importe no QZ Tray em Advanced › Site Manager › +."); }
+      catch { status("Não foi possível gerar o certificado agora. Entre de novo no Admin e tente outra vez."); }
+    });
     $("thermal-preset-epson").addEventListener("click", () => {
       const select = $("thermal-label-printer");
       const epson = Array.from(select.options).map((option) => option.value).find((name) => /l1250/i.test(name));
@@ -328,11 +370,11 @@
       status("Enviando teste…");
       if (kind === "label") {
         const data = { number: "TESTE", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", basket: "Cesta de teste" };
-        await printLabels((scale) => window.DonaOrderLabels.drawLabel(data, scale), 1);
+        await printLabels((scale, accents) => window.DonaOrderLabels.drawLabel(data, scale, accents), 1);
       } else {
         const data = { number: "TESTE", basket: "Cesta de teste", createdAt: "", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", delivery: "", payment: "Pix",
           notes: "", totals: [["TOTAL", brl.format(43.7)]] };
-        await printPages("ticket", (scale) => drawTicket(data, scale), 1);
+        await printPages("ticket", (scale, accents) => drawTicket(data, scale, accents), 1);
       }
       status("Teste enviado para a impressora.");
     } catch (error) { status(error instanceof Error ? error.message : "Não foi possível imprimir o teste."); }
