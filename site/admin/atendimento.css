@@ -1,7 +1,9 @@
 /* Atendimento no celular: conversas do WhatsApp (os dois números) com o jeito do aplicativo do WhatsApp. */
 :root { --wa-green: #008069; --wa-dark: #075e54; --wa-light: #25d366; --wa-out: #d9fdd3; --wa-bg: #efeae2; --wa-ink: #111b21; --wa-mute: #667781; --wa-line: #e9edef; }
-body.atend-page { margin: 0; background: var(--wa-bg); color: var(--wa-ink); overflow: hidden; height: 100vh; height: 100dvh; font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
-.atend-page #admin-app { height: 100%; }
+html:has(body.atend-page) { height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* --app-h = altura realmente visível (sem a barra do navegador), calculada em atendimento.js; sem JS usa 100dvh */
+body.atend-page { margin: 0; background: var(--wa-bg); color: var(--wa-ink); overflow: hidden; height: 100vh; height: var(--app-h, 100dvh); font-family: Roboto, "Segoe UI", Helvetica, Arial, sans-serif; }
+.atend-page #admin-app { position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: var(--app-h, 100dvh); }
 .atend { position: relative; height: 100%; display: flex; overflow: hidden; background: #fff; }
 .atend svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .atend svg.fill { fill: currentColor; stroke: none; }
