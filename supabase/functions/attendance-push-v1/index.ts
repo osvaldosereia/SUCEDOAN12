@@ -18,8 +18,8 @@ const SERVICE_KEY = (() => {
     return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   }
 })();
-const VAPID_PUBLIC = (Deno.env.get("ATTENDANCE_VAPID_PUBLIC_KEY") || "").trim();
-const VAPID_PRIVATE = (Deno.env.get("ATTENDANCE_VAPID_PRIVATE_KEY") || "").trim();
+const ENV_VAPID_PUBLIC = (Deno.env.get("ATTENDANCE_VAPID_PUBLIC_KEY") || "").trim();
+const ENV_VAPID_PRIVATE = (Deno.env.get("ATTENDANCE_VAPID_PRIVATE_KEY") || "").trim();
 const VAPID_SUBJECT = "https://donaantonia.com.br";
 const ALLOWED_ORIGINS = new Set(["https://donaantonia.com.br", "https://www.donaantonia.com.br", "http://localhost:8766", "http://localhost:8000", "http://127.0.0.1:8000"]);
 const MAX_PER_DEVICE = 8;
@@ -41,14 +41,31 @@ function headers(req: Request) {
 }
 const respond = (req: Request, value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: headers(req) });
 
-let vapidReady = false;
-function useVapid() {
-  if (!VAPID_PUBLIC || !VAPID_PRIVATE) return false;
-  if (!vapidReady) {
-    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE);
-    vapidReady = true;
+// As chaves dos avisos vêm dos segredos da função; se não existirem, a função cria um par na primeira vez e guarda
+// na tabela de estado (que só o servidor lê).
+let vapid: { publicKey: string; privateKey: string } | null = null;
+async function loadVapid(create: boolean) {
+  if (vapid) return vapid;
+  let found = ENV_VAPID_PUBLIC && ENV_VAPID_PRIVATE ? { publicKey: ENV_VAPID_PUBLIC, privateKey: ENV_VAPID_PRIVATE } : null;
+  if (!found) {
+    const read = async () => {
+      const row = await db.from("attendance_push_state_v1").select("vapid_public,vapid_private").eq("id", 1).maybeSingle();
+      if (row.error) throw row.error;
+      return row.data?.vapid_public && row.data?.vapid_private ? { publicKey: String(row.data.vapid_public), privateKey: String(row.data.vapid_private) } : null;
+    };
+    found = await read();
+    if (!found && create) {
+      const keys = webpush.generateVAPIDKeys();
+      const saved = await db.from("attendance_push_state_v1").update({ vapid_public: keys.publicKey, vapid_private: keys.privateKey })
+        .eq("id", 1).is("vapid_public", null);
+      if (saved.error) throw saved.error;
+      found = await read();
+    }
   }
-  return true;
+  if (!found) return null;
+  webpush.setVapidDetails(VAPID_SUBJECT, found.publicKey, found.privateKey);
+  vapid = found;
+  return vapid;
 }
 
 async function sendOne(sub: { endpoint: string; p256dh: string; auth: string }, payload: string) {
@@ -65,7 +82,7 @@ async function sendOne(sub: { endpoint: string; p256dh: string; auth: string }, 
 }
 
 async function sweep() {
-  if (!useVapid()) return { sent: 0, skipped: "vapid_not_configured" };
+  if (!(await loadVapid(false))) return { sent: 0, skipped: "vapid_not_configured" };
   const state = await db.from("attendance_push_state_v1").select("last_message_at").eq("id", 1).maybeSingle();
   if (state.error) throw state.error;
   if (!state.data) {
@@ -167,7 +184,10 @@ async function handle(req: Request) {
     const access = await verifyAdminRequest(req);
     if (access.status === "not_configured") return respond(req, { ok: false, error: "admin_auth_not_configured" }, 503);
     if (access.status !== "valid") return respond(req, { ok: false, error: "admin_code_invalid" }, 401);
-    if (action === "public_key") return respond(req, { ok: true, configured: Boolean(VAPID_PUBLIC && VAPID_PRIVATE), public_key: VAPID_PUBLIC });
+    if (action === "public_key") {
+      const keys = await loadVapid(true);
+      return respond(req, { ok: true, configured: Boolean(keys), public_key: keys?.publicKey || "" });
+    }
     if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);
     if (action === "subscribe") {
       const sub = validSubscription(input.subscription);
@@ -187,7 +207,7 @@ async function handle(req: Request) {
       return respond(req, { ok: true, subscribed: false });
     }
     if (action === "test") {
-      if (!useVapid()) return respond(req, { ok: false, error: "vapid_not_configured" }, 503);
+      if (!(await loadVapid(false))) return respond(req, { ok: false, error: "vapid_not_configured" }, 503);
       const endpoint = String(input.endpoint || "");
       const found = await db.from("attendance_push_subscriptions_v1").select("endpoint,p256dh,auth").eq("endpoint", endpoint).maybeSingle();
       if (found.error) throw found.error;

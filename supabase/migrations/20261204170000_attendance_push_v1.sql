@@ -17,6 +17,8 @@ create table if not exists public.attendance_push_subscriptions_v1 (
 create table if not exists public.attendance_push_state_v1 (
   id smallint primary key check (id = 1),
   last_message_at timestamptz not null,
+  vapid_public text,
+  vapid_private text,
   updated_at timestamptz not null default now()
 );
 

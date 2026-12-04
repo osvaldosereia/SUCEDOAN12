@@ -73,7 +73,7 @@ test("função: varredura só com a chave interna; o resto só com login do Admi
   assert.match(edge, /if \(access\.status !== "valid"\) return respond\(req, \{ ok: false, error: "admin_code_invalid" \}, 401\)/);
   for (const action of ["public_key", "subscribe", "unsubscribe", "test"]) assert.ok(edge.indexOf(`action === "${action}"`) > adminAt, action);
   // sem chaves de aviso configuradas, a varredura não anda (não perde mensagens)
-  assert.match(edge, /if \(!useVapid\(\)\) return \{ sent: 0, skipped: "vapid_not_configured" \}/);
+  assert.match(edge, /if \(!\(await loadVapid\(false\)\)\) return \{ sent: 0, skipped: "vapid_not_configured" \}/);
   // o ponto de leitura só avança depois de tentar enviar
   assert.ok(edge.indexOf("sendOne(device, payload)") < edge.indexOf('update({ last_message_at: newCursor'));
   assert.match(read("supabase/config.toml"), /\[functions\.attendance-push-v1\]\nverify_jwt = false/);
