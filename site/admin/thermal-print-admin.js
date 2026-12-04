@@ -64,12 +64,40 @@
     const paper = PAPERS[settings[kind + "Paper"]] || PAPERS["10x15"];
     const page = paper === PAPERS.a5 ? window.DonaOrderLabels.onA5(draw) : draw(1);
     const qz = await connect();
-    const config = qz.configs.create(printer, {
+    const name = await resolvePrinter(kind, printer);
+    const config = qz.configs.create(name, {
       units: "mm", size: { width: paper.widthMm, height: paper.heightMm }, margins: 0, density: paper.density,
       colorType: paper.colorType, interpolation: paper.interpolation, scaleContent: true, orientation: "portrait", copies: 1,
     });
     const data = pngBase64(page);
-    await qz.print(config, Array.from({ length: Math.max(1, total) }, () => ({ type: "pixel", format: "image", flavor: "base64", data })));
+    try {
+      await qz.print(config, Array.from({ length: Math.max(1, total) }, () => ({ type: "pixel", format: "image", flavor: "base64", data })));
+    } catch (error) { throw new Error(explainPrintError(error, name, paper === PAPERS.a5)); }
+  }
+
+  // O Windows pode chamar a mesma impressora de jeitos um pouco diferentes (ex.: "EPSON L1250 Series" e "EPSON L1250 Series (Copiar 1)").
+  // Antes de imprimir, confere o nome guardado com o que o QZ Tray enxerga agora e usa o nome certo; se não achar, mostra a lista.
+  const sameName = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  async function resolvePrinter(kind, saved) {
+    const all = await listPrinters();
+    let hit = all.find((name) => name === saved) || all.find((name) => sameName(name) === sameName(saved));
+    if (!hit) {
+      const model = sameName(saved).match(/\b[a-z]{1,2}\d{3,4}\b/)?.[0];
+      const near = model ? all.filter((name) => sameName(name).includes(model)) : [];
+      if (near.length === 1) hit = near[0];
+    }
+    if (!hit) {
+      throw new Error(`O QZ Tray não encontrou a impressora "${saved}" neste computador. Impressoras que ele enxerga: ${all.length ? all.join("; ") : "nenhuma"}. Abra "Impressoras", toque em "Verificar conexão" e escolha a impressora de novo.`);
+    }
+    if (hit !== saved) { const config = readConfig(); config[kind] = hit; writeConfig(config); }
+    return hit;
+  }
+  function explainPrintError(error, printer, a5) {
+    const raw = String((error && (error.message || error)) || "");
+    if (/not found|cannot find|could not find|no printer|unknown printer|não encontr/i.test(raw)) return `O Windows não achou a impressora "${printer}". Confira se ela está ligada, sem pausa na fila, e se o driver está instalado (Configurações › Impressoras e scanners). Depois toque em "Verificar conexão" em Impressoras.`;
+    if (/driver/i.test(raw)) return `O driver da impressora "${printer}" não respondeu. Reinstale ou atualize o driver da Epson, ligue a impressora e tente de novo. (QZ Tray: ${raw.slice(0, 160)})`;
+    if (/paper|media|size/i.test(raw)) return `A impressora não aceitou o tamanho do papel${a5 ? " A5" : ""}. Em Preferências de impressão da Epson, deixe o papel ${a5 ? "em A5" : "no tamanho da etiqueta"} e tente de novo. (QZ Tray: ${raw.slice(0, 160)})`;
+    return raw || "Não foi possível imprimir.";
   }
 
   async function printLabels(draw, total = 1) { return printPages("label", draw, total); }

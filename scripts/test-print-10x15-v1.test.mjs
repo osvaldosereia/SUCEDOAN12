@@ -256,3 +256,13 @@ test("Admin: janela Etiquetas com etiqueta avulsa por código e volumes de 1 a 6
   assert.match(readFileSync("site/admin/orders-admin.js", "utf8"), /window\.DonaOrdersAdmin = \{[^}]*api: api/);
   assert.doesNotMatch(readFileSync("site/admin/labels-manage-admin.js", "utf8"), /select|entregador/i, "sem seleção de entregador");
 });
+
+test("Impressão direta: confere o nome da impressora com o que o QZ Tray enxerga e explica os erros em português", () => {
+  const thermal = readFileSync("site/admin/thermal-print-admin.js", "utf8");
+  assert.match(thermal, /async function resolvePrinter\(kind, saved\)/);
+  assert.match(thermal, /const name = await resolvePrinter\(kind, printer\)/);
+  assert.match(thermal, /O QZ Tray não encontrou a impressora/);
+  assert.match(thermal, /function explainPrintError/);
+  assert.match(thermal, /O driver da impressora/);
+  assert.match(thermal, /não aceitou o tamanho do papel/);
+});
