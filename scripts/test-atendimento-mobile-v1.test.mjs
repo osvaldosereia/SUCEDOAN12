@@ -48,3 +48,28 @@ test("a lista de conversas devolve a última mensagem e o horário da última do
   // a prévia é curta e sem dados de contato
   assert.match(edge, /\.slice\(0, 120\)/);
 });
+
+test("etapa 2: lida pela equipe e respostas prontas ficam no servidor, sem tabela nova de respostas", () => {
+  const edge = read("supabase/functions/site-admin-v1/index.ts");
+  const js = read("site/admin/atendimento.js");
+  const sql = read("supabase/migrations/20261204160000_attendance_reads_quick_replies_v1.sql");
+  for (const action of ["whatsapp_conversation_mark_read", "whatsapp_quick_replies_list", "whatsapp_quick_reply_save", "whatsapp_quick_reply_delete"]) {
+    assert.ok(edge.includes(`action === "${action}"`), action);
+    assert.ok(js.includes(`"${action}"`), action + " na tela");
+  }
+  // contagem de não lidas na lista, sem derrubar a lista se a tabela ainda não existir
+  assert.match(edge, /const readsAvailable = !readsResult\.error && !inboundResult\.error/);
+  assert.match(edge, /unread_count: readsAvailable \? unreadByConversation\.get\(uuid\(row\.id\)\) \|\| 0 : null/);
+  assert.match(js, /typeof item\.unread_count === "number"/);
+  // respostas prontas usam a tabela que já existia (título e texto); apagar só desativa
+  assert.match(edge, /from\("attendance_quick_replies_v1"\)\.select\("id,title,content,sort_order,created_at"\)/);
+  assert.match(edge, /update\(\{ is_active: false \}\)\.eq\("id", id\)/);
+  assert.ok(!/create table[^;]*attendance_quick_replies_v1/i.test(sql.replace(/--.*$/gm, "")), "não recria a tabela de respostas prontas");
+  // migração: tabela fechada para o público e tudo que existe começa como lido
+  assert.match(sql, /create table if not exists public\.attendance_conversation_reads_v1/);
+  assert.match(sql, /conversation_id uuid primary key references public\.conversations \(id\) on delete cascade/);
+  assert.match(sql, /enable row level security;/);
+  assert.match(sql, /revoke all on public\.attendance_conversation_reads_v1 from public, anon, authenticated;/);
+  assert.ok(!/create policy/i.test(sql));
+  assert.match(sql, /insert into public\.attendance_conversation_reads_v1 \(conversation_id, last_read_at\)\s+select id, now\(\) from public\.conversations/);
+});

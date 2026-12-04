@@ -132,11 +132,13 @@ body.atend-page { margin: 0; background: var(--wa-bg); color: var(--wa-ink); ove
 .labels button[aria-pressed="true"] { background: var(--wa-out); border-color: var(--wa-light); color: #0b5b3a; }
 .labels button:disabled { opacity: .6; }
 .qr-item { display: flex; gap: 8px; align-items: center; padding: 6px 4px; }
-.qr-item span { flex: 1; font-size: .92rem; }
+.qr-item span { flex: 1; font-size: .92rem; display: grid; gap: 2px; min-width: 0; }
+.qr-item small { color: var(--wa-mute); overflow-wrap: anywhere; }
 .qr-item button { border: 0; background: transparent; color: #b3261e; font-size: 1.3rem; width: 36px; height: 36px; }
-.qr-add { display: flex; gap: 8px; margin-top: 10px; }
-.qr-add input { flex: 1; min-width: 0; border: 1px solid #d1d7db; border-radius: 12px; padding: 11px 12px; font-size: 1rem; }
+.qr-add { display: grid; gap: 8px; margin-top: 10px; }
+.qr-add input, .qr-add textarea { min-width: 0; border: 1px solid #d1d7db; border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 1rem; }
 .qr-add button, .sheet .primary { border: 0; border-radius: 12px; background: var(--wa-green); color: #fff; padding: 0 16px; font-weight: 700; min-height: 44px; }
 .toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: #202c33; color: #fff; padding: 10px 16px; border-radius: 18px; font-size: .9rem; opacity: 0; pointer-events: none; transition: .2s; z-index: 40; max-width: 88vw; text-align: center; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 .atend [hidden], #admin-app .sheet[hidden] { display: none !important; }
+.badge { background: var(--wa-light); color: #04361c; min-width: 21px; height: 21px; border-radius: 11px; flex: none; margin-top: 2px; display: grid; place-items: center; padding: 0 6px; font-size: .72rem; font-weight: 700; }
