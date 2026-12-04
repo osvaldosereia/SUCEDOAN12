@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#7e3029">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Entregas · Dona Antônia</title>
+  <link rel="manifest" href="entregas.webmanifest">
+  <link rel="stylesheet" href="../styles.css?v=5">
+  <link rel="stylesheet" href="admin.css?v=63">
+  <link rel="stylesheet" href="../entregador/order-desk.css?v=2">
+  <link rel="stylesheet" href="delivery-admin.css?v=18">
+  <link rel="stylesheet" href="entregas.css?v=2">
+  <script src="../config.js?v=3"></script>
+  <script src="admin-auth.js?v=8" defer></script>
+  <script type="module" src="delivery-admin.js?v=24"></script>
+</head>
+<body class="admin-page desk-page" data-admin-scope="desk">
+  <main id="admin-login" class="admin-login-main">
+    <section class="admin-login-card desk-public" aria-labelledby="desk-public-title">
+      <h2 id="desk-public-title">Buscar o pedido</h2>
+      <p>Digite o código impresso no pedido. Não precisa entrar.</p>
+      <div id="public-desk-root" class="delivery-desk-root"></div>
+    </section>
+    <form id="admin-user-login-form" class="admin-login-card">
+      <p class="eyebrow">Entregas</p>
+      <h2>Tem e-mail e senha?</h2>
+      <p>Entrar é opcional: serve para o seu nome aparecer nas entregas.</p>
+      <label for="admin-email">E-mail</label>
+      <input id="admin-email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" required>
+      <label for="admin-password">Senha</label>
+      <input id="admin-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+      <label class="admin-remember-login" for="admin-user-remember"><input id="admin-user-remember" type="checkbox" checked><span>Manter conectado por até 30 dias neste aparelho</span></label>
+      <p class="admin-remember-note">O prazo se renova quando você usa. Use apenas no seu celular.</p>
+      <button id="admin-user-login-button" class="button button-primary button-wide" type="submit">Entrar</button>
+      <p id="admin-user-login-message" class="form-message" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <div id="admin-app" hidden>
+    <header class="desk-topbar">
+      <img class="desk-logo" src="../../img/logoantonia5.png" alt="Dona Antônia" width="110" height="40">
+      <div class="desk-who"><small>Entregas</small><strong id="desk-who">—</strong></div>
+      <button id="admin-logout" class="desk-logout" type="button">Sair</button>
+    </header>
+    <main class="desk-page-main">
+      <div id="delivery-desk-root" class="delivery-desk-root"></div>
+    </main>
+  </div>
+</body>
+</html>

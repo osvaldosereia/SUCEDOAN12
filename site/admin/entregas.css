@@ -1,0 +1,16 @@
+/* Página só de Entregas (entregas.html): topo enxuto e a mesa de entregas em tela de celular. */
+body.desk-page { background: #f4efe6; min-height: 100vh; padding-bottom: env(safe-area-inset-bottom); }
+.desk-page #admin-app { background: #f4efe6; }
+.desk-topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: #7e3029; color: #fff; }
+.desk-logo { height: 34px; width: auto; background: #fff; border-radius: 10px; padding: 4px 8px; }
+.desk-who { flex: 1; display: grid; min-width: 0; line-height: 1.1; }
+.desk-who small { opacity: .8; font-size: 12px; }
+.desk-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-logout { min-height: 40px; padding: 0 16px; border: 2px solid #ffffff99; border-radius: 12px; background: transparent; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.desk-page-main { max-width: 560px; margin: 0 auto; padding: 12px 12px 32px; }
+.desk-page .delivery-desk-root .odesk { max-width: none; }
+/* Consulta de pedido sem login, logo abaixo do formulário de entrada */
+.admin-login-main:has(.desk-public) { display: grid; gap: 16px; align-content: start; justify-items: center; }
+.desk-public { width: min(100%, 560px); }
+.desk-public h2 { margin: 0 0 4px; font-size: 1.2rem; }
+.desk-public .delivery-desk-root .odesk { max-width: none; }

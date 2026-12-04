@@ -18,6 +18,7 @@ import {
   locationSourceLabel, normalizeDeskLocation, phoneVariants, planLocationCheck, sweepCandidates,
 } from "../_shared/delivery-location-v1.mjs";
 import { keysMatch } from "../_shared/order-alert-v1.mjs";
+import { evaluateDeskUser } from "../_shared/delivery-desk-access-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = (() => {
@@ -1930,23 +1931,53 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
 
 // ============================================================================
 // Mesa de entregas: o entregador digita o código do pedido e vê o cartão com tudo.
-// Vale para o app do entregador (link pessoal) e para a aba Entregas do Admin.
+// Vale para a aba Entregas do Admin (dono e equipe) e para o login próprio de entregador (só esta mesa).
+// Não há mais link nem app do entregador, e a entrega não é dividida por entregador no sistema.
 // ============================================================================
-type DeskCaller = { kind: "driver" | "admin"; label: string; driver?: JsonRecord };
+type DeskCaller = { kind: "admin" | "desk" | "guest"; label: string; userId?: string };
 const DESK_STATUS_LABELS: Record<string, string> = {
   created: "Pedido novo", storefront_received: "Pedido novo", received: "Pedido novo", confirmed: "Em separação", processing: "Em separação",
   ready: "Pronto para entrega", out_for_delivery: "Em entrega", delivered: "Entregue", cancelled: "Cancelado", returned: "Devolvido",
 };
 const DESK_PAYMENT_METHODS = ["pix", "cash", "credit_card", "food_card", "meal_card", "other"];
 
+// Cadastro dos logins de entregador (delivery_desk_users_v1): só o service_role lê.
+const deskUserDeps = {
+  log: (message: string, error: unknown) => console.error(message, jsonError(error)),
+  async getUser(token: string) {
+    const result = await db.auth.getUser(token);
+    // Token vencido ou inventado: login inválido. Falha do próprio serviço de login: não é culpa do entregador.
+    if (result.error) {
+      const status = Number((result.error as any).status || 0);
+      if (status === 0 || status >= 500) throw result.error;
+      return null;
+    }
+    return result.data?.user?.id ? { id: result.data.user.id } : null;
+  },
+  async getDeskUser(userId: string) {
+    const result = await db.from("delivery_desk_users_v1").select("display_name,is_active").eq("user_id", userId).maybeSingle();
+    if (result.error) throw result.error;
+    return result.data;
+  },
+};
+
 async function deskCaller(req: Request): Promise<DeskCaller> {
-  const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (/^[A-Za-z0-9_-]{40,60}$/.test(bearer)) {
-    const session = await requireDriver(req);
-    return { kind: "driver", label: clean(session.driver.name, 80) || "Entregador", driver: session.driver };
+  const access = await verifyAdminRequest(req);
+  if (access.status === "not_configured") throw new ApiFailure("admin_auth_not_configured", 503);
+  if (access.status === "valid") return { kind: "admin", label: clean(access.name, 80) || "Admin" };
+  // Usuário que existe mas não é do Admin: pode ser um entregador com login próprio (só a mesa de entregas).
+  if (access.status === "forbidden" && !req.headers.get("x-admin-code")) {
+    const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const desk = await evaluateDeskUser(bearer, deskUserDeps);
+    if (desk.status === "valid") return { kind: "desk", label: desk.name, userId: desk.userId };
+    if (desk.status === "unavailable") throw new ApiFailure("desk_access_unavailable", 503);
   }
-  await requireAdmin(req);
-  return { kind: "admin", label: "Admin" };
+  // Decisão do dono: o entregador usa a mesa sem login, só com o código do pedido. Quem manda código do Admin errado continua recebendo 401.
+  if (!req.headers.get("x-admin-code")) {
+    if (deskGuestTooMany(req)) throw new ApiFailure("too_many_requests", 429);
+    return { kind: "guest", label: "Entregador (sem login)" };
+  }
+  throw new ApiFailure("admin_code_invalid", 401);
 }
 
 function deskRpcError(error: any) {
@@ -2121,6 +2152,17 @@ async function deskFind(_caller: DeskCaller, input: JsonRecord) {
   return { card: await deskCard(order) };
 }
 
+const deskGuestHits = new Map<string, number[]>();
+function deskGuestTooMany(req: Request): boolean {
+  const ip = clean(req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown", 64);
+  const now = Date.now();
+  const hits = (deskGuestHits.get(ip) || []).filter((at) => now - at < 60_000);
+  hits.push(now);
+  deskGuestHits.set(ip, hits);
+  if (deskGuestHits.size > 2000) for (const [key, list] of deskGuestHits) if (!list.some((at) => now - at < 60_000)) deskGuestHits.delete(key);
+  return hits.length > 60;
+}
+
 async function deskPhoto(caller: DeskCaller, input: JsonRecord) {
   const order = await deskResolveOrder(input);
   const photo = input.photo;
@@ -2194,7 +2236,7 @@ async function deskEventSave(orderId: string, kind: string, status: string, deta
 }
 
 // "Sua cesta é a próxima entrega": sai pelo número em que o cliente conversou por último.
-async function deskNoticeNext(caller: DeskCaller, input: JsonRecord) {
+async function deskNoticeNext(_caller: DeskCaller, input: JsonRecord) {
   if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) throw new ApiFailure("meta_transport_not_configured", 503);
   const order = await deskResolveOrder(input);
   if (!["ready", "out_for_delivery"].includes(String(order.status))) throw new ApiFailure("order_not_ready_for_delivery", 409);
@@ -2214,8 +2256,9 @@ async function deskNoticeNext(caller: DeskCaller, input: JsonRecord) {
     const templateName = clean(setting.data?.active_template_name, 160);
     const to = clean(order.phone_e164 || asObject(order.delivery_address).phone, 32);
     if (setting.data?.is_enabled === true && templateName && to && await deskTemplateApproved(whatsapp.account.id, templateName)) {
-      const driverName = caller.driver ? clean(caller.driver.name, 120) : "nossa equipe";
-      const driverPhone = caller.driver ? phoneDisplay(clean(caller.driver.phone_e164, 32)) : phoneDisplay(clean(whatsapp.account.phone_e164, 32));
+      // A entrega não é dividida por entregador no sistema: o aviso fala em nome da equipe, com o WhatsApp da loja.
+      const driverName = "nossa equipe";
+      const driverPhone = phoneDisplay(clean(whatsapp.account.phone_e164, 32));
       const variables = [clean(order.order_number, 30), "10", driverName, driverPhone || "(65) 98449-1018", formatMoney(order.total),
         paymentLabel(order.delivery_paid_ahead ? order.delivery_paid_ahead_method : order.payment_method, order.delivery_paid_ahead === true)];
       const sent: any = await sendTemplateViaMeta({
@@ -2377,9 +2420,9 @@ async function locationSweep() {
 }
 
 // Entregador na porta do cliente: o GPS do celular dele vira o localizador do endereço (e do Maps nas próximas entregas).
+// Quem usa a mesa (login do Admin ou login de entregador) pode gravar; a tela só oferece o botão em celular/tablet e
+// a leitura exige precisão boa, então o ponto vem do aparelho de quem está na porta.
 async function deskSaveLocation(caller: DeskCaller, input: JsonRecord) {
-  // O GPS lido tem de ser o do celular do entregador, na porta do cliente. O Admin (no computador) não grava ponto por aqui.
-  if (caller.kind !== "driver") throw new ApiFailure("location_driver_only", 403);
   const order = await deskResolveOrder(input);
   if (String(order.status) === "cancelled") throw new ApiFailure("order_not_ready_for_delivery", 409);
   let spot: { latitude: number; longitude: number; accuracy_m: number };
@@ -2524,20 +2567,20 @@ async function deskNoteAddress(order: JsonRecord) {
   return addressId;
 }
 
-async function deskNoteSave(caller: DeskCaller, input: JsonRecord) {
+async function deskNoteSave(_caller: DeskCaller, input: JsonRecord) {
   const order = await deskResolveOrder(input);
   let text: string;
   try { text = validateNoteText(input.text); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
   const addressId = await deskNoteAddress(order);
   const saved = await db.from("customer_address_notes_v1").insert({
-    customer_address_id: addressId, order_id: order.id, driver_id: caller.driver ? uuid(caller.driver.id) || null : null, kind: "text", text_body: text,
+    customer_address_id: addressId, order_id: order.id, driver_id: null, kind: "text", text_body: text,
   }).select("id").single();
   if (saved.error) throw saved.error;
   await pruneAddressNotes(addressId);
   return { note_id: saved.data.id };
 }
 
-async function deskNoteAudio(caller: DeskCaller, input: JsonRecord) {
+async function deskNoteAudio(_caller: DeskCaller, input: JsonRecord) {
   const order = await deskResolveOrder(input);
   const audio: any = input.audio;
   if (!audio || typeof audio.arrayBuffer !== "function") throw new ApiFailure("note_audio_required", 400);
@@ -2548,7 +2591,7 @@ async function deskNoteAudio(caller: DeskCaller, input: JsonRecord) {
   const upload = await db.storage.from("delivery-proof-v1").upload(objectPath, new Uint8Array(await audio.arrayBuffer()), { contentType: info.contentType, cacheControl: "31536000", upsert: false });
   if (upload.error) throw new ApiFailure("note_audio_upload_failed", 502);
   const saved = await db.from("customer_address_notes_v1").insert({
-    customer_address_id: addressId, order_id: order.id, driver_id: caller.driver ? uuid(caller.driver.id) || null : null, kind: "audio",
+    customer_address_id: addressId, order_id: order.id, driver_id: null, kind: "audio",
     storage_path: objectPath, content_type: info.contentType, size_bytes: info.sizeBytes, duration_seconds: info.durationSeconds,
   }).select("id").single();
   if (saved.error) { await db.storage.from("delivery-proof-v1").remove([objectPath]); throw new ApiFailure("note_audio_save_failed", 500); }
@@ -2571,7 +2614,14 @@ async function deskNoteDelete(_caller: DeskCaller, input: JsonRecord) {
 }
 
 async function handleDeskAction(action: string, caller: DeskCaller, input: JsonRecord, method: string) {
-  if (action === "desk_me") return { who: caller.label, kind: caller.kind };
+  if (action === "desk_me") {
+    // Login de entregador: anota o último acesso (só para o dono saber quem usa). Falha aqui não impede de entrar.
+    if (caller.kind === "desk" && caller.userId) {
+      const seen = await db.from("delivery_desk_users_v1").update({ last_login_at: new Date().toISOString() }).eq("user_id", caller.userId);
+      if (seen.error) console.error("desk_last_login", jsonError(seen.error));
+    }
+    return { who: caller.label, kind: caller.kind };
+  }
   if (action === "desk_find") return await deskFind(caller, input);
   if (method !== "POST") throw new ApiFailure("method_not_allowed", 405);
   switch (action) {

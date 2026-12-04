@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -48,12 +49,11 @@ test("facade photo validation accepts supported images up to the private bucket 
   assert.throws(() => capture.validateAddressPhoto({ type: "image/svg+xml", size: 1000 }), /address_photo_type_invalid/);
 });
 
-test("the driver app keeps the token out of the URL and sends it only as a bearer header", async () => {
-  const js = await readFile(new URL("../site/entregador/driver.js", import.meta.url), "utf8");
+test("the delivery desk lightens the house photo before sending it, and no driver link app is left", async () => {
   const desk = await readFile(new URL("../site/entregador/order-desk.js", import.meta.url), "utf8");
-  assert.match(js, /authorization: "Bearer " \+ state\.token/);
-  assert.match(js, /window\.history\.replaceState\(/);
   assert.match(desk, /compressPhoto\(file\)/);
+  assert.ok(!existsSync(new URL("../site/entregador/driver.js", import.meta.url)), "the personal-link driver app is gone");
+  assert.ok(!/delivery-driver-token|tokenFromHash/.test(desk), "the desk never handles a link token");
 });
 
 test("driver-only address RPCs and private photo metadata are restricted to the server role", async () => {

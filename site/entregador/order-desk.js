@@ -1,5 +1,5 @@
 // Mesa de entregas: o entregador digita o código do pedido e vê o cartão com tudo o que precisa.
-// Usada no app do entregador (link pessoal) e na aba Entregas do Admin. Quem monta informa como falar com o servidor.
+// Usada na aba Entregas do Admin e na página entregas.html (login do entregador). Quem monta informa como falar com o servidor.
 import { compressPhoto } from "./driver-photo.mjs";
 import { distanceLabel, judgeFix, watchBestPosition } from "./driver-gps.mjs";
 
@@ -31,9 +31,8 @@ const ERRORS = {
   note_text_required: "Escreva a dica ou toque em uma pronta.",
   note_audio_too_large: "Áudio muito grande. Grave até 30 segundos.",
   note_audio_type_invalid: "Este celular gravou em um formato não aceito. Escreva a dica.",
-  driver_access_invalid: "Acesso inválido ou vencido. Peça um novo link à loja.",
-  driver_access_revoked: "Seu acesso foi encerrado. Peça um novo link à loja.",
-  admin_code_invalid: "A sessão do Admin venceu. Entre de novo.",
+  admin_code_invalid: "Sua sessão venceu. Entre de novo.",
+  desk_access_unavailable: "Não consegui conferir o seu acesso agora. Tente de novo.",
   gps_denied: "O celular não deixou ler o GPS. Permita a localização para este site nas configurações do navegador e tente de novo.",
   gps_unsupported: "Este celular não consegue ler o GPS pelo navegador.",
   gps_timeout: "Não achei o sinal do GPS. Vá para um lugar aberto, sem nada em cima, e tente de novo.",
@@ -42,7 +41,6 @@ const ERRORS = {
   invalid_location_accuracy: "Não consegui medir a precisão do GPS. Tente de novo.",
   location_outside_service_area: "A posição lida fica fora da região de entrega. Confira o GPS do celular e tente de novo.",
   location_accuracy_too_low: "O GPS está pouco preciso. Vá para um lugar aberto e tente de novo.",
-  location_driver_only: "Só o celular do entregador, na porta do cliente, atualiza o localizador.",
   location_save_failed: "Não consegui salvar o localizador. Tente de novo.",
 };
 const friendly = (code) => ERRORS[String(code || "")] || "Não foi possível concluir. Tente de novo.";
@@ -54,15 +52,18 @@ function remember(code) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify([code, ...recent().filter((x) => x !== code)].slice(0, 6))); } catch (_) { /* sem armazenamento */ }
 }
 
-// canSaveLocation: só o app do entregador liga (o celular dele está na porta do cliente). geolocation: para testes.
+// canSaveLocation: quem monta liga só em celular/tablet (o aparelho está na porta do cliente). geolocation: para testes.
+let deskCount = 0;
 export function mountOrderDesk(root, { call, upload, canSaveLocation = false, geolocation = globalThis.navigator?.geolocation } = {}) {
+  // dois cartões podem existir na mesma página (sem login e com login): cada um com o seu id de campo
+  const codeId = "odesk-code-" + (++deskCount);
   const state = { card: null, busy: false, toast: 0 };
   root.classList.add("odesk");
   root.innerHTML = `
     <form class="odesk-search" autocomplete="off">
-      <label for="odesk-code">Código do pedido</label>
+      <label for="${codeId}">Código do pedido</label>
       <div class="odesk-search-row">
-        <input id="odesk-code" name="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ex.: DC056">
+        <input id="${codeId}" name="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="30" placeholder="Ex.: DC056">
         <button type="submit" class="odesk-btn odesk-btn-primary">Buscar</button>
       </div>
       <p class="odesk-recent" hidden></p>
@@ -73,7 +74,7 @@ export function mountOrderDesk(root, { call, upload, canSaveLocation = false, ge
     <p class="odesk-toast" role="status" aria-live="polite"></p>`;
   const $ = (selector) => root.querySelector(selector);
   const form = $(".odesk-search");
-  const input = $("#odesk-code");
+  const input = $(`#${codeId}`);
   const message = $(".odesk-message");
   const host = $(".odesk-card-host");
   const dialog = $(".odesk-dialog");
