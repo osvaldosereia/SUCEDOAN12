@@ -5,7 +5,7 @@ import { sendTemplateViaMeta, sendTextViaMeta, sendInteractiveViaMeta, MetaTrans
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import {
   FAIL_REASONS, codeLooksValid, dateLabelBr, firstName, hasEggs, mapsUrl, nextDayFor, nextNoticeText, phoneDisplay, phoneForCall,
-  thanksInteractive, thanksTemplateComponents, thanksTemplateName, thanksText, visibleItems,
+  productIdsMissingImage, thanksInteractive, thanksTemplateComponents, thanksTemplateName, thanksText, visibleItems,
 } from "../_shared/delivery-desk-v1.mjs";
 import { routeEta, roundEtaMinutes } from "../_shared/delivery-eta-v1.mjs";
 import { channelForWhatsappAccount, driverVisibleRuns, normalizeDriverPhone, normalizeStopIds } from "../_shared/delivery-ops-validation-v1.mjs";
@@ -2027,7 +2027,7 @@ async function deskCard(orderIn: JsonRecord) {
   const addressId = uuid(order.delivery_customer_address_id);
   const evidenceId = uuid(order.delivery_location_evidence_id);
   const [itemsQ, photoQ, addressQ, evidenceQ, caseQ, eventsQ, customerQ, notesQ] = await Promise.all([
-    db.from("order_items").select("name_snapshot,quantity,metadata").eq("order_id", order.id).order("created_at", { ascending: true }),
+    db.from("order_items").select("name_snapshot,quantity,product_id,metadata").eq("order_id", order.id).order("created_at", { ascending: true }),
     addressId ? db.from("customer_address_reference_photos_v1").select("storage_path,captured_at").eq("customer_address_id", addressId).order("captured_at", { ascending: false }).limit(1) : Promise.resolve({ data: [], error: null } as any),
     addressId ? db.from("customer_addresses").select("latitude,longitude,last_confirmed_at").eq("id", addressId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
     evidenceId ? db.from("customer_location_evidence_v1").select("latitude,longitude,source,captured_at").eq("id", evidenceId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
@@ -2037,7 +2037,15 @@ async function deskCard(orderIn: JsonRecord) {
     addressId ? db.from("customer_address_notes_v1").select("id,kind,text_body,storage_path,duration_seconds,created_at").eq("customer_address_id", addressId).order("created_at", { ascending: false }).limit(20) : Promise.resolve({ data: [], error: null } as any),
   ]);
   if (itemsQ.error) throw itemsQ.error;
-  const items = visibleItems(itemsQ.data || []);
+  // Foto de cada produto: a do pedido (o que o cliente viu) e, na falta, a do cadastro. Sem foto, o app mostra um quadro neutro.
+  const productImages = new Map<string, string>();
+  const missingImages = productIdsMissingImage(itemsQ.data || []);
+  if (missingImages.length) {
+    const found = await db.from("products").select("id,image_url").in("id", missingImages);
+    if (found.error) console.error("desk_item_images", jsonError(found.error));
+    for (const row of found.data || []) if (row.image_url) productImages.set(String(row.id).toLowerCase(), String(row.image_url));
+  }
+  const items = visibleItems(itemsQ.data || [], productImages);
   let photo: JsonRecord | null = null;
   const photoRow: any = (photoQ.data || [])[0];
   if (photoRow?.storage_path) {

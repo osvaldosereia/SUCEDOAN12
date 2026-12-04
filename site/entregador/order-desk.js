@@ -186,10 +186,20 @@ export function mountOrderDesk(root, { call, upload, canSaveLocation = false, ge
   dialog.addEventListener("close", () => { stopRecording(true); stopGps(); });
   const head = (title) => `<header class="odesk-dhead"><h2>${esc(title)}</h2><button type="button" class="odesk-x" data-close aria-label="Fechar">×</button></header>`;
 
+  // Produtos do pedido em 2 colunas: foto grande, quantidade em destaque no canto da foto e o nome pequeno embaixo.
+  const NO_PHOTO = `<span class="odesk-item-nophoto" aria-hidden="true">📦</span>`;
   function showItems() {
     const o = state.card.order;
-    openDialog(`${head("Produtos do pedido " + o.code)}<ul class="odesk-items">${o.items.map((i) => `<li><b>${esc(Number.isInteger(i.quantity) ? i.quantity : String(i.quantity).replace(".", ","))}×</b> ${esc(i.name)}</li>`).join("") || "<li>Sem produtos.</li>"}</ul>`);
+    const amount = (value) => (Number.isInteger(value) ? value : String(value).replace(".", ","));
+    const tiles = o.items.map((i) => `<li class="odesk-item">
+      <div class="odesk-item-photo">${i.image_url ? `<img src="${esc(i.image_url)}" alt="" loading="lazy" decoding="async">` : NO_PHOTO}<b class="odesk-item-qty">${esc(amount(i.quantity))}×</b></div>
+      <span class="odesk-item-name">${esc(i.name)}</span></li>`).join("");
+    openDialog(`${head("Produtos do pedido " + o.code)}<ul class="odesk-items is-photos">${tiles || "<li>Sem produtos.</li>"}</ul>`);
+    dialog.querySelectorAll(".odesk-item-photo img").forEach((img) => { if (img.complete && img.naturalWidth === 0) photoFailed(img); });
   }
+  // Foto que não carrega vira o quadro neutro (a quantidade e o nome continuam visíveis).
+  const photoFailed = (img) => img.replaceWith(Object.assign(document.createElement("span"), { className: "odesk-item-nophoto", textContent: "📦" }));
+  dialog.addEventListener("error", (event) => { if (event.target instanceof HTMLImageElement && event.target.closest(".odesk-item-photo")) photoFailed(event.target); }, true);
 
   function askDeliver() {
     const o = state.card.order;

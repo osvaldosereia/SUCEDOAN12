@@ -36,8 +36,8 @@ test("lista de produtos esconde a linha da cesta quando há itens dentro dela", 
     { name_snapshot: "Arroz 5 kg", quantity: 2, metadata: { history_kind: "basket_mold_component" } },
     { name_snapshot: "Sabão", quantity: 1, metadata: { history_kind: "product" } },
   ];
-  assert.deepEqual(visibleItems(rows), [{ name: "Arroz 5 kg", quantity: 2 }, { name: "Sabão", quantity: 1 }]);
-  assert.deepEqual(visibleItems([rows[0]]), [{ name: "Média Completa", quantity: 1 }]);
+  assert.deepEqual(visibleItems(rows), [{ name: "Arroz 5 kg", quantity: 2, image_url: null }, { name: "Sabão", quantity: 1, image_url: null }]);
+  assert.deepEqual(visibleItems([rows[0]]), [{ name: "Média Completa", quantity: 1, image_url: null }]);
 });
 
 test("entregar no dia seguinte: pula domingo e feriado e parte de hoje ou da data marcada", () => {
