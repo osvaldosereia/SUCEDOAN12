@@ -9,7 +9,12 @@
   const $ = (id) => document.getElementById(id);
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   const money = (value) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const state = { stage: "new", orders: [], currentOrder: null, separation: null, busy: false, refreshTimer: 0, separatorKey: "", replacementSearch: null, deletingOrderId: "", deliveryContext: null, searchSuffix: "", visibleOrderCount: 5 };
+  // Código do pedido sem pontuação, acento nem maiúscula: "DC-056" e "dc056" viram "dc056".
+  const codeKey = (value) => String(value == null ? "" : value).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function orderMatchesCode(order, key) {
+    return [order.order_number, order.public_code, orderNumber(order)].map(codeKey).some((code) => code && (/^\d+$/.test(key) ? code.endsWith(key) : code.includes(key)));
+  }
+  const state = { stage: "new", orders: [], currentOrder: null, separation: null, busy: false, refreshTimer: 0, separatorKey: "", replacementSearch: null, deletingOrderId: "", searchCode: "", visibleOrderCount: 5 };
   const separatorNames = { jose: "José", claudio: "Cláudio", jovenil: "Jovenil", kelly: "Kelly" };
 
   async function api(method, action, payload) {
@@ -203,38 +208,33 @@
     const list = $("orders-list");
     const status = $("orders-status");
     const attentionOnly = $("orders-notice-attention")?.checked === true;
-    const activeAssignments = new Set((state.deliveryContext?.assignments || []).map((item) => item.order_id));
     const stageOrders = state.stage === "expedition"
-      ? state.orders.filter((order) => String(order.status || "") === "ready" ||
-        (String(order.status || "") === "out_for_delivery" && (!state.deliveryContext || activeAssignments.has(order.id))))
+      ? state.orders.filter((order) => ["ready", "out_for_delivery"].includes(String(order.status || "")) && !order.delivery_failure_case)
       : state.orders;
-    const searchSuffix = String(state.searchSuffix || "");
-    if (searchSuffix && searchSuffix.length < 3) {
-      status.textContent = "Digite os 3 últimos dígitos do pedido.";
+    const searchCode = String(state.searchCode || "");
+    if (searchCode && searchCode.length < 3) {
+      status.textContent = "Digite pelo menos 3 letras ou números do código do pedido.";
       list.innerHTML = "";
       return;
     }
-    const searchedOrders = searchSuffix
-      ? stageOrders.filter((order) => String(order.order_number || orderNumber(order)).replace(/\D/g, "").endsWith(searchSuffix))
+    const searchedOrders = searchCode
+      ? stageOrders.filter((order) => orderMatchesCode(order, searchCode))
       : stageOrders;
     const visibleOrders = attentionOnly ? searchedOrders.filter(orderHasWhatsAppAttention) : searchedOrders;
     const cardsToRender = visibleOrders.slice(0, state.visibleOrderCount);
     status.textContent = visibleOrders.length
       ? "Mostrando " + cardsToRender.length + " de " + visibleOrders.length + (attentionOnly ? " pedidos para conferir no WhatsApp." : " pedidos.")
-      : searchSuffix
-        ? "Nenhum pedido encontrado com final " + searchSuffix + "."
+      : searchCode
+        ? "Nenhum pedido encontrado com este código."
         : attentionOnly ? "Nenhum pedido exige conferência dos avisos de WhatsApp." : "Nenhum pedido nesta etapa.";
     list.innerHTML = cardsToRender.map((order) => {
       const delivered = state.stage === "delivered";
       const notDelivered = state.stage === "not_delivered";
-      const assignment = (state.deliveryContext?.assignments || []).find((item) => item.order_id === order.id);
       const action = state.stage === "new"
         ? "<button class='button button-primary order-action' type='button' data-order-confirm='" + esc(order.id) + "'>Confirmar</button>"
         : state.stage === "separating"
           ? "<button class='button button-primary order-action' type='button' data-order-separate='" + esc(order.id) + "'>SEPARAR</button>"
-          : state.stage === "expedition"
-            ? renderDriverSelector(order, assignment)
-            : delivered
+          : delivered
               ? "<div class='delivered-stamp' aria-label='Pedido entregue'>ENTREGUE</div>"
               : notDelivered
                 ? "<div class='not-delivered-stamp'>NÃO ENTREGUE</div>"
@@ -287,26 +287,13 @@
       list.insertAdjacentHTML("beforeend", "<button class='button button-outline orders-more-button' type='button' data-orders-more>Ver mais pedidos</button>");
     }
     if (!visibleOrders.length) {
-      const emptyMessage = !state.orders.length && !searchSuffix && !attentionOnly
+      const emptyMessage = !state.orders.length && !searchCode && !attentionOnly
         ? "Os pedidos aparecerão aqui quando forem registrados."
-        : searchSuffix ? "Nenhum pedido encontrado com final " + searchSuffix + "."
+        : searchCode ? "Nenhum pedido encontrado com este código."
           : attentionOnly ? "Nenhum pedido exige conferência dos avisos de WhatsApp."
             : "Nenhum pedido nesta etapa.";
       list.innerHTML = "<div class='orders-empty'>" + esc(emptyMessage) + "</div>";
     }
-  }
-
-  function renderDriverSelector(order, assignment) {
-    const assignedId = assignment?.driver_id || "";
-    const drivers = (state.deliveryContext?.drivers || []).filter((driver) => driver.is_active || driver.id === assignedId);
-    const options = drivers.map((driver) =>
-      "<option value='" + esc(driver.id) + "' " + (driver.id === assignedId ? "selected" : "") + ">" + esc(driver.name) + "</option>"
-    ).join("");
-    const isLocked = assignment?.locked === true;
-    const help = assignment
-      ? (isLocked ? "Em entrega com " : "Atribuído a ") + esc(assignment.driver_name || "entregador") + (assignment.service_date ? " · " + esc(assignment.service_date) : "")
-      : drivers.length ? "Escolha quem fará esta entrega." : "Cadastre um entregador em Entregas.";
-    return "<label class='order-driver-select'><span>ENTREGADOR</span><select data-order-driver='" + esc(order.id) + "' aria-label='Selecionar entregador para o pedido " + esc(orderNumber(order)) + "' " + (!drivers.length || isLocked ? "disabled" : "") + "><option value=''>Selecionar entregador</option>" + options + "</select><small>" + help + "</small></label>";
   }
 
   async function loadOrders() {
@@ -321,10 +308,6 @@
       } else {
         const result = await api("GET", "orders_list", { stage: state.stage });
         state.orders = Array.isArray(result.orders) ? result.orders : [];
-        if (state.stage === "expedition") {
-          try { state.deliveryContext = await window.DonaDeliveryAdmin?.getContext?.() || null; }
-          catch (_) { state.deliveryContext = null; }
-        }
       }
       renderList();
     } catch (error) {
@@ -335,7 +318,7 @@
 
   function setStage(stage) {
     state.stage = stage;
-    state.searchSuffix = "";
+    state.searchCode = "";
     state.visibleOrderCount = 5;
     const searchInput = $("orders-search-suffix");
     if (searchInput) searchInput.value = "";
@@ -672,7 +655,7 @@
     }
   }
 
-  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 80 mm. Lança erro se não conseguir.
+  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 10x15 (uma folha). Lança erro se não conseguir.
   async function printKinds(orderId, kinds) {
     const thermal = window.DonaThermalPrint;
     if (!thermal) throw new Error("Impressão direta indisponível. Atualize a página (Ctrl+F5).");
@@ -768,9 +751,7 @@
   $("orders-reload").addEventListener("click", loadOrders);
   $("orders-search-suffix")?.addEventListener("input", (event) => {
     const input = event.currentTarget;
-    const digits = String(input.value || "").replace(/\D/g, "").slice(0, 3);
-    if (input.value !== digits) input.value = digits;
-    state.searchSuffix = digits;
+    state.searchCode = codeKey(input.value).slice(0, 12);
     state.visibleOrderCount = 5;
     renderList();
   });
@@ -788,7 +769,6 @@
     if (button.dataset.orderPrint) printOrderDocs(button.dataset.orderPrintId, button.dataset.orderPrint, button);
     if (button.dataset.orderConfirm) confirmOrder(button.dataset.orderConfirm);
     if (button.dataset.orderSeparate) openSeparation(button.dataset.orderSeparate);
-    if (button.dataset.orderDeliveryOpen) window.DonaDeliveryAdmin?.openForOrder(button.dataset.orderDeliveryOpen);
     if (button.hasAttribute("data-order-conversation")) {
       const openConversation = window.DonaWhatsAppConversations?.openOrderConversation;
       if (openConversation) {
@@ -801,27 +781,6 @@
       } else toast("A sessão de conversas do WhatsApp ainda não está disponível.");
     }
     if (button.dataset.orderDelete) deleteOrder(button.dataset.orderDelete);
-  });
-  $("orders-list").addEventListener("change", async (event) => {
-    const select = event.target.closest("[data-order-driver]");
-    if (!select) return;
-    if (!select.value) {
-      await loadOrders();
-      return;
-    }
-    const orderId = select.dataset.orderDriver;
-    select.disabled = true;
-    try {
-      const saved = await window.DonaDeliveryAdmin?.assignOrder?.(orderId, select.value);
-      if (!saved) throw new Error("Não foi possível atribuir o entregador.");
-      toast("Entrega atribuída ao entregador.");
-      await loadOrders();
-    } catch (error) {
-      toast(error.message || "Não foi possível atribuir o entregador.");
-      await loadOrders();
-    } finally {
-      select.disabled = false;
-    }
   });
   $("separation-items").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-replacement-choice]");
@@ -842,7 +801,7 @@
   $("order-labels-open")?.addEventListener("click", () => window.DonaOrderLabels?.open(window.__donaOrderDetail));
   $("order-detail-dialog").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
   $("order-separation-dialog").addEventListener("click", (event) => { if (event.target === event.currentTarget) event.currentTarget.close(); });
-  window.DonaOrdersAdmin = { loadOrders: loadOrders, openOrder: openOrder };
+  window.DonaOrdersAdmin = { loadOrders: loadOrders, openOrder: openOrder, api: api };
   window.setInterval(() => { if (!$("admin-view").hidden && !document.querySelector("[data-panel='orders']").hidden) loadOrders(); }, 45000);
 })();
 

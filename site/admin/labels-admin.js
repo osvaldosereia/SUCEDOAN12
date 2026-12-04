@@ -1,6 +1,9 @@
 (() => {
   "use strict";
   // Etiquetas de volume 10x15 cm para impressora térmica (uma por volume), a partir do pedido aberto em Pedidos.
+  // Todas saem iguais: o total de volumes pode mudar, então a etiqueta não diz quantos são.
+  // No rodapé fica "VOLUMES" com 6 quadros (1 a 6) para a expedição marcar um X, com caneta, no total de volumes
+  // e, depois deles, uma linha sem quadro para escrever o número quando forem mais de 6.
   const MM = 72 / 25.4;
   const PAGE_W = Math.round(100 * MM * 100) / 100;   // 100 mm
   const PAGE_H = Math.round(150 * MM * 100) / 100;   // 150 mm
@@ -30,58 +33,108 @@
   }
   function referenceText(order) { const a = order.delivery_address || {}; return typeof a === "object" && a.reference ? "Ref.: " + a.reference : ""; }
 
+  // Quebra o texto em linhas dentro da largura; palavra maior que a linha é partida letra a letra.
   function wrap(ctx, text, maxWidth) {
-    const words = String(text).split(/\s+/).filter(Boolean);
     const lines = [];
     let line = "";
-    for (const word of words) {
-      const test = line ? line + " " + word : word;
-      if (ctx.measureText(test).width <= maxWidth || !line) line = test; else { lines.push(line); line = word; }
+    const fits = (value) => ctx.measureText(value).width <= maxWidth;
+    for (const word of String(text == null ? "" : text).split(/\s+/).filter(Boolean)) {
+      let rest = word;
+      while (!fits(rest) && rest.length > 1) {
+        let cut = rest.length - 1;
+        while (cut > 1 && !fits(rest.slice(0, cut))) cut -= 1;
+        if (line) { lines.push(line); line = ""; }
+        lines.push(rest.slice(0, cut));
+        rest = rest.slice(cut);
+      }
+      const test = line ? line + " " + rest : rest;
+      if (fits(test) || !line) line = test; else { lines.push(line); line = rest; }
     }
     if (line) lines.push(line);
     return lines;
   }
 
-  function drawLabel(data, volume, total) {
+  // Linhas do texto dentro da largura; se passar do limite, a última termina com "…".
+  function fitLines(ctx, text, width, maxLines) {
+    const lines = wrap(ctx, text, width);
+    if (lines.length <= maxLines) return lines;
+    const kept = lines.slice(0, Math.max(1, maxLines));
+    let last = kept[kept.length - 1];
+    while (last.length > 1 && ctx.measureText(last + "…").width > width) last = last.slice(0, -1);
+    kept[kept.length - 1] = last.replace(/[\s.,;-]+$/, "") + "…";
+    return kept;
+  }
+
+  // Rodapé igual na etiqueta e no pedido: "VOLUMES", 6 quadros numerados (a expedição faz um X no total)
+  // e, depois deles, um espaço só com a linha de baixo, sem quadro, para escrever o número quando passar de 6.
+  const VOLUME_BOXES = 6;
+  const FOOTER = (() => {
+    const boxH = 104, gap = 14, boxW = 84;
+    const boxTop = PX_H - 44 - boxH;
+    const captionY = boxTop - 58;
+    return { boxH, gap, boxW, boxTop, captionY, top: captionY - 24 };
+  })();
+
+  // Desenha o rodapé e devolve até onde o conteúdo de cima pode descer.
+  function drawVolumeFooter(ctx) {
+    const { boxH, gap, boxW, boxTop, captionY } = FOOTER;
+    const margin = 60;
+    ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    ctx.font = `800 44px ${FONT}`; ctx.fillText("VOLUMES", margin, captionY);
+    ctx.lineWidth = 5;
+    ctx.font = `700 52px ${FONT}`; ctx.textAlign = "center";
+    for (let n = 1; n <= VOLUME_BOXES; n += 1) {
+      const x = margin + (n - 1) * (boxW + gap);
+      ctx.strokeRect(x, boxTop, boxW, boxH);
+      ctx.fillText(String(n), x + boxW / 2, boxTop + (boxH - 52) / 2 + 2);
+    }
+    const lineX = margin + VOLUME_BOXES * (boxW + gap);
+    ctx.fillRect(lineX, boxTop + boxH - 2.5, PX_W - margin - lineX, 5);
+    ctx.textAlign = "left";
+    return FOOTER.top;
+  }
+
+  function drawLabel(data) {
     const canvas = document.createElement("canvas");
     canvas.width = PX_W; canvas.height = PX_H;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PX_W, PX_H);
-    ctx.fillStyle = "#000"; ctx.textBaseline = "top";
-    const margin = 76, inner = PX_W - margin * 2;
+    ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    const margin = 60, inner = PX_W - margin * 2;
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PX_W - 28, PX_H - 28);
+    const contentBottom = drawVolumeFooter(ctx);
 
-    ctx.font = `700 40px ${FONT}`; ctx.fillText("PEDIDO", margin, 44);
-    // número do pedido, o maior possível na largura
-    let size = 230;
+    // topo: pedido, o maior possível na largura
+    ctx.font = `700 38px ${FONT}`; ctx.fillText("PEDIDO", margin, 44);
+    ctx.font = `700 32px ${FONT}`; ctx.textAlign = "right"; ctx.fillText("Dona Antônia", PX_W - margin, 48); ctx.textAlign = "left";
+    let size = 220;
     do { ctx.font = `900 ${size}px ${FONT}`; size -= 6; } while (ctx.measureText(data.number).width > inner && size > 80);
     ctx.fillText(data.number, margin, 84);
+    let y = 84 + size + 44;
 
-    // volume em faixa preta
-    const bandY = 84 + size + 48;
-    ctx.fillRect(margin, bandY, inner, 150);
-    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
-    const volumeText = `VOLUME ${volume}/${total}`;
-    let volumeSize = 110;
-    do { ctx.font = `900 ${volumeSize}px ${FONT}`; volumeSize -= 4; } while (ctx.measureText(volumeText).width > inner - 40 && volumeSize > 40);
-    ctx.fillText(volumeText, PX_W / 2, bandY + 18 + (110 - volumeSize) / 4);
-    ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    if (data.basket) {
+      ctx.font = `700 38px ${FONT}`;
+      for (const line of fitLines(ctx, data.basket, inner, 2)) { ctx.fillText(line, margin, y); y += 48; }
+      y += 6;
+    }
+    ctx.fillRect(margin, y, inner, 4); y += 22;
 
-    let y = bandY + 150 + 36;
-    if (data.basket) { ctx.font = `700 40px ${FONT}`; ctx.fillText(data.basket, margin, y); y += 58; }
-    ctx.fillRect(margin, y, inner, 4); y += 20;
+    ctx.font = `800 60px ${FONT}`;
+    for (const line of fitLines(ctx, data.name, inner, 2)) { ctx.fillText(line, margin, y); y += 70; }
+    ctx.font = `800 56px ${FONT}`; ctx.fillText(data.phone, margin, y + 4); y += 80;
+    ctx.fillRect(margin, y, inner, 4); y += 22;
 
-    ctx.font = `800 58px ${FONT}`;
-    for (const line of wrap(ctx, data.name, inner).slice(0, 2)) { ctx.fillText(line, margin, y); y += 68; }
-    ctx.font = `800 56px ${FONT}`; ctx.fillText(data.phone, margin, y + 6); y += 84;
-    ctx.fillRect(margin, y, inner, 4); y += 20;
-
+    // endereço e referência ocupam o que sobrar até o rodapé, sem encostar nele
+    ctx.font = `600 40px ${FONT}`;
+    const referenceLines = data.reference ? Math.min(2, wrap(ctx, data.reference, inner).length) : 0;
+    const addressLines = Math.max(1, Math.floor((contentBottom - y - referenceLines * 46) / 56));
     ctx.font = `700 46px ${FONT}`;
-    const lines = wrap(ctx, data.address, inner).slice(0, 5);
-    for (const line of lines) { ctx.fillText(line, margin, y); y += 56; }
-    if (data.reference) { ctx.font = `600 40px ${FONT}`; for (const line of wrap(ctx, data.reference, inner).slice(0, 2)) { ctx.fillText(line, margin, y); y += 48; } }
-
-    ctx.font = `700 32px ${FONT}`; ctx.fillText("Dona Antônia", margin, PX_H - 76);
+    for (const line of fitLines(ctx, data.address, inner, addressLines)) { ctx.fillText(line, margin, y); y += 56; }
+    if (data.reference) {
+      ctx.font = `600 40px ${FONT}`;
+      const room = Math.max(1, Math.min(referenceLines, Math.floor((contentBottom - y) / 46)));
+      for (const line of fitLines(ctx, data.reference, inner, room)) { ctx.fillText(line, margin, y); y += 46; }
+    }
     return canvas;
   }
 
@@ -117,10 +170,10 @@
     return new Blob(chunks, { type: "application/pdf" });
   }
 
+  // As etiquetas são todas iguais: desenha uma vez e repete nas páginas.
   async function buildPdf(data, total) {
-    const blobs = [];
-    for (let v = 1; v <= total; v += 1) blobs.push(await toJpeg(drawLabel(data, v, total)));
-    return pdfFromPages(blobs);
+    const jpeg = await toJpeg(drawLabel(data));
+    return pdfFromPages(Array.from({ length: total }, () => jpeg));
   }
 
   // ---------- janela ----------
@@ -133,7 +186,8 @@
     dialog.className = "orders-dialog";
     dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
       <p id="order-labels-note" class="admin-muted"></p>
-      <label class="labels-count">Quantidade de volumes <input id="order-labels-count" type="number" min="1" max="12" step="1" inputmode="numeric"></label>
+      <label class="labels-count">Quantidade de etiquetas <input id="order-labels-count" type="number" min="1" max="12" step="1" inputmode="numeric"></label>
+      <p class="admin-muted">As etiquetas saem todas iguais. Marque um X, com caneta, no quadro do total de volumes (mais de 6: escreva o número na linha).</p>
       <p id="order-labels-status" class="form-message" role="status" aria-live="polite"></p>
       <footer class="orders-dialog-actions"><button id="order-labels-print" class="button button-primary" type="button">Imprimir</button><button id="order-labels-download" class="button button-outline" type="button">Baixar PDF</button><button class="button button-outline" type="button" data-labels-close>Fechar</button></footer></div>`;
     document.body.appendChild(dialog);
@@ -145,39 +199,45 @@
     return dialog;
   }
 
-  async function run(print) {
-    if (!current) return;
-    const total = Math.min(12, Math.max(1, Math.round(Number($("order-labels-count").value) || 1)));
-    const status = $("order-labels-status");
-    status.textContent = "Montando etiquetas…";
+  const clampCount = (value) => Math.min(12, Math.max(1, Math.round(Number(value) || 1)));
+
+  // Entrega as etiquetas: impressão direta quando há impressora escolhida; senão PDF (abre para imprimir ou baixa).
+  async function deliver(data, total, print, setStatus) {
+    setStatus("Montando etiquetas…");
     try {
       if (print && window.DonaThermalPrint?.isConfigured("label")) {
-        const pages = [];
-        for (let v = 1; v <= total; v += 1) pages.push(drawLabel(current.data, v, total));
+        const page = drawLabel(data);
         try {
-          await window.DonaThermalPrint.printLabels(pages);
-          status.textContent = total + " etiqueta(s) enviada(s) para a impressora.";
-          return;
+          await window.DonaThermalPrint.printLabels(Array.from({ length: total }, () => page));
+          setStatus(total + " etiqueta(s) enviada(s) para a impressora.");
+          return true;
         } catch (error) {
-          status.textContent = (error instanceof Error ? error.message : "Falha na impressão direta.") + " Abrindo o PDF no lugar…";
+          setStatus((error instanceof Error ? error.message : "Falha na impressão direta.") + " Abrindo o PDF no lugar…");
         }
       }
-      const pdf = await buildPdf(current.data, total);
+      const pdf = await buildPdf(data, total);
       const url = URL.createObjectURL(pdf);
       if (print) {
         const win = window.open(url, "_blank");
         if (!win) throw new Error("O navegador bloqueou a janela. Permita pop-ups ou use Baixar PDF.");
-        status.textContent = "Etiquetas abertas. Escolha a impressora térmica e o papel 10x15 (ou configure a impressão direta em Pedidos › Impressoras).";
+        setStatus("Etiquetas abertas. Escolha a impressora térmica e o papel 10x15 (ou configure a impressão direta em Pedidos › Impressoras).");
       } else {
         const link = document.createElement("a");
-        link.href = url; link.download = `etiquetas-${current.data.number}.pdf`;
+        link.href = url; link.download = `etiquetas-${data.number}.pdf`;
         document.body.appendChild(link); link.click(); link.remove();
-        status.textContent = "PDF baixado.";
+        setStatus("PDF baixado.");
       }
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return true;
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : "Não foi possível montar as etiquetas.";
+      setStatus(error instanceof Error ? error.message : "Não foi possível montar as etiquetas.");
+      return false;
     }
+  }
+
+  async function run(print) {
+    if (!current) return;
+    await deliver(current.data, clampCount($("order-labels-count").value), print, (message) => { $("order-labels-status").textContent = message; });
   }
 
   function describe(detail) {
@@ -203,21 +263,20 @@
     $("order-labels-title").textContent = "Etiquetas · pedido " + number;
     $("order-labels-note").textContent = label.basket_names?.length
       ? `${label.basket_names.join(" + ")}${label.extra_products ? " · " + label.extra_products + " produto(s) fora da cesta" : ""}${label.extra_volume ? " (+1 volume)" : ""}`
-      : "Pedido sem cesta: 1 volume. Ajuste se precisar.";
+      : "Pedido sem cesta: 1 etiqueta. Ajuste se precisar.";
     $("order-labels-count").value = String(label.volumes || 1);
     $("order-labels-status").textContent = "";
     dialog.showModal();
   }
 
-  // Impressão direta, sem janela: uma etiqueta por volume do pedido.
-  async function printDirect(detail) {
+  // Impressão direta, sem janela: uma etiqueta por volume do pedido (ou a quantidade pedida).
+  async function printDirect(detail, count) {
     const data = describe(detail);
-    const total = Math.min(12, Math.max(1, Math.round(Number(detail?.label?.volumes) || 1)));
-    const pages = [];
-    for (let v = 1; v <= total; v += 1) pages.push(drawLabel(data, v, total));
-    await window.DonaThermalPrint.printLabels(pages);
+    const total = clampCount(count ?? detail?.label?.volumes);
+    const page = drawLabel(data);
+    await window.DonaThermalPrint.printLabels(Array.from({ length: total }, () => page));
     return total;
   }
 
-  window.DonaOrderLabels = { printDirect, open, drawLabel, buildPdf, phonePretty, describe };
+  window.DonaOrderLabels = { printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
 })();

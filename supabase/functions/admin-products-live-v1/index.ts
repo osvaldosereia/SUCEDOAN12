@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { ensureXmlProductInBling as ensureXmlPublication } from "./xml-product-publication-policy.mjs";
 import { constantTimeEquals } from "./internal-auth.mjs";
+import { applyNormalizedSearch } from "../_shared/search-norm-v1.mjs";
 const U=Deno.env.get("SUPABASE_URL")||"";
 const K=(()=>{try{return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||""}catch{return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||""}})();
 const db=createClient(U,K,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -449,7 +450,7 @@ async function products(u:URL){
     for(let pos=0;pos<10000;pos+=1000){
       let q=filterProductsByValidity(db.from("products").select("*").order("id").range(pos,pos+999),sort,today);
       if(sub)q=q.eq("subcategory",sub);if(act==="true")q=q.eq("is_active",true);if(act==="false")q=q.eq("is_active",false);
-      if(qv)q=q.or("name.ilike.%"+qv+"%,gtin.ilike.%"+qv+"%,sku.ilike.%"+qv+"%");
+      if(qv)q=applyNormalizedSearch(q,qv);
       const r=await q;if(r.error)throw r.error;all.push(...(r.data||[]));if((r.data||[]).length<1000)break;
     }
     const wanted=cat?inventorySheetCanonicalCategory(cat):"";
@@ -470,7 +471,7 @@ async function products(u:URL){
   else if(sort==="expiry_desc"||sort==="expiry_expired")q=q.order("validity_date",{ascending:false,nullsFirst:false}).order("name");
   else q=q.order("name",{ascending:sort!=="name_desc"});
   q=q.range(off,off+lim-1);if(sub)q=q.eq("subcategory",sub);if(act==="true")q=q.eq("is_active",true);if(act==="false")q=q.eq("is_active",false);
-  if(qv)q=q.or("name.ilike.%"+qv+"%,gtin.ilike.%"+qv+"%,sku.ilike.%"+qv+"%");
+  if(qv)q=applyNormalizedSearch(q,qv);
   const r=await q;if(r.error)throw r.error;rows=r.data||[];const [sm,om]=await Promise.all([stockBreakdownMap(rows.map((x:any)=>x.id)),productOperationalMetaMap(rows.map((x:any)=>x.id))]);
   return {products:rows.map((x:any)=>{const s:any=sm.get(String(x.id))||{},o:any=om.get(String(x.id))||{};return mp({...x,__stock_breakdown:s,__ops_meta:o})}),next_offset:rows.length===lim?off+lim:null};
 }
@@ -1475,8 +1476,7 @@ async function ordersList(options:any={}){
     else if(tab==="ready")query=query.in("status",["ready","out_for_delivery"]);
     else if(tab==="delivered")query=query.eq("status","delivered");
   }else{
-    const q=search.replace(/ +/g,"%");
-    query=query.or("order_number.ilike.%"+q+"%,phone_e164.ilike.%"+q+"%,customer_snapshot->>name.ilike.%"+q+"%,delivery_address->>street.ilike.%"+q+"%,delivery_address->>district.ilike.%"+q+"%");
+    query=applyNormalizedSearch(query,search);
   }
   const [page,counts]=await Promise.all([
     query.order("created_at",{ascending:false}).range(offset,offset+limit-1),
@@ -2234,7 +2234,7 @@ async function inventorySheetQueryProducts(filters:any){
     if(subcategory)q=q.eq("subcategory",subcategory);
     if(active==="true")q=q.eq("is_active",true);
     if(active==="false")q=q.eq("is_active",false);
-    if(qv)q=q.or("name.ilike.%"+qv+"%,gtin.ilike.%"+qv+"%,sku.ilike.%"+qv+"%");
+    if(qv)q=applyNormalizedSearch(q,qv);
     const r=await q;if(r.error)throw r.error;
     rows.push(...(r.data||[]));if((r.data||[]).length<1000)break;
   }
@@ -3375,7 +3375,7 @@ async function basketProductSearch(u:URL){
   const qv=tx(u.searchParams.get("q"),100).replace(/[,()%]/g," "),lim=Math.floor(nm(u.searchParams.get("limit")||15,1,30));
   if(qv.length<2)return {products:[]};
   let q=db.from("products").select("id,name,sku,gtin,image_url,price,cost,packaging,unit,brand,sales_category,storefront_category,category,subcategory,customer_subcategory,subsubcategory,customer_subsubcategory").eq("is_active",true);
-  for(const term of qv.split(/\s+/).filter(Boolean).slice(0,4))q=q.or("name.ilike.%"+term+"%,gtin.ilike.%"+term+"%,sku.ilike.%"+term+"%,brand.ilike.%"+term+"%");
+  q=applyNormalizedSearch(q,qv);
   const r=await q.order("name").limit(lim);if(r.error)throw r.error;
   const rows=r.data||[],sm=await basketLooseStockMap(rows.map((x:any)=>x.id));
   return {products:rows.map((p:any)=>{const s:any=sm.get(String(p.id))||{};return {...p,price_cents:Math.round(Number(p.price||0)*100),loose_stock:Number(s.loose_sellable_stock||0),basket_locked:Number(s.basket_locked_quantity||0),effective_stock:Number(s.effective_sellable_stock||0)}})};
@@ -3611,7 +3611,7 @@ async function quoteHistory(u:URL){
   const qv=tx(u.searchParams.get("q"),100).replace(/[,()%]/g," ");
   let q=db.from("sales_quotes").select("id,quote_number,customer_id,client_name,client_document,status,issued_on,valid_until,subtotal_cents,total_cents,item_count,created_at,updated_at").is("archived_at",null);
   if(status&&QUOTE_STATUSES.has(status))q=q.eq("status",status);
-  if(qv)q=q.or("quote_number.ilike.%"+qv+"%,client_name.ilike.%"+qv+"%,client_document.ilike.%"+qv+"%");
+  if(qv)q=applyNormalizedSearch(q,qv);
   const r=await q.order("updated_at",{ascending:false}).limit(lim);if(r.error)throw r.error;
   const rows:any[]=(r.data||[]).map(quoteSummaryRow);
   if(rows.length){

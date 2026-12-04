@@ -50,15 +50,11 @@ test("google response becomes driver routes in visit order", () => {
   assert.deepEqual(parsed.skipped, ["s1"]);
 });
 
-test("delivery-ops exposes suggest and apply, and admin wires the button", () => {
+test("delivery-ops still exposes suggest and apply", () => {
   const edge = readFileSync(new URL("../supabase/functions/delivery-ops-v1/index.ts", import.meta.url), "utf8");
   assert.match(edge, /"suggest_routes"\) return respond/);
   assert.match(edge, /"apply_route_plan"\) return respond/);
   assert.match(edge, /Deno\.env\.get\("GOOGLE_ROUTE_OPTIMIZATION_SA"\)/);
-  const admin = readFileSync(new URL("../site/admin/delivery-admin.js", import.meta.url), "utf8");
-  assert.match(admin, /api\("suggest_routes", "POST"/);
-  assert.match(admin, /api\("apply_route_plan", "POST"/);
-  assert.match(readFileSync(new URL("../site/admin/index.html", import.meta.url), "utf8"), /id="delivery-suggest-routes"/);
 });
 
 test("store location accepts coordinates or a Google Maps link", () => {
@@ -71,10 +67,8 @@ test("store location accepts coordinates or a Google Maps link", () => {
   assert.equal(parseCoordinateText(""), null);
 });
 
-test("Admin saves the store location and route suggestions use it", () => {
+test("the store location is saved by the server and route suggestions use it", () => {
   const fn = readFileSync(new URL("../supabase/functions/delivery-ops-v1/index.ts", import.meta.url), "utf8");
-  const admin = readFileSync(new URL("../site/admin/delivery-admin.js", import.meta.url), "utf8");
-  const html = readFileSync(new URL("../site/admin/index.html", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../supabase/migrations/20261201030000_delivery_depot_v1.sql", import.meta.url), "utf8");
   assert.match(migration, /create table if not exists public\.delivery_depot_v1/);
   assert.match(migration, /enable row level security/);
@@ -82,6 +76,4 @@ test("Admin saves the store location and route suggestions use it", () => {
   assert.match(fn, /action === "admin_depot"/);
   assert.match(fn, /const depot = await loadDepot\(\)/);
   assert.doesNotMatch(fn, /depot: DELIVERY_DEPOT/);
-  assert.match(admin, /api\("depot_save", "POST"/);
-  assert.match(html, /id="delivery-depot-gps"/);
 });

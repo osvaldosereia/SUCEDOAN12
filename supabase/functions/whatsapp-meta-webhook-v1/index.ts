@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { redactWebhookPayload } from "../_shared/whatsapp-core-v1.mjs";
 import { classifyCustomerConfirmation } from "../_shared/ana-customer-confirmation-v1.mjs";
 import { findPostorderReply } from "../_shared/order-postorder-quickreply-v1.mjs";
+import { findPromoReply } from "../_shared/delivery-desk-v1.mjs";
 import {sendTextViaMeta} from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { fetchMetaMediaInfo, fetchMetaMediaResponse } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
@@ -262,6 +263,65 @@ function enqueueInboundMediaCache(message: any, ingestResult: any) {
     console.warn("whatsapp-meta-webhook-v1 inbound media cache", errorText(error).slice(0, 120));
   }));
   return true;
+}
+
+
+// Resposta aos botões do agradecimento da entrega ("Sim, pode enviar" / "Agora não"): registra o aceite de promoções.
+async function applyPromoReply(payload: any, message: any, ingestResult: any) {
+  if (message?.event_type !== "message.received" || message?.message?.direction !== "inbound" || ingestResult?.duplicate === true) return null;
+  const decision = findPromoReply(payload, message?.provider_message_id);
+  if (!decision) return null;
+  let query = db.from("whatsapp_messages_v1").select("id,conversation_id,customer_id,received_at,created_at");
+  if (ingestResult?.message_id) query = query.eq("id", ingestResult.message_id);
+  else if (message?.provider_message_id && message?.whatsapp_account_id) {
+    query = query.eq("whatsapp_account_id", message.whatsapp_account_id).eq("provider_message_id", message.provider_message_id);
+  } else return { recognized: true, ok: false };
+  const found = await query.maybeSingle();
+  if (found.error) throw found.error;
+  const row = found.data;
+  if (!row) return { recognized: true, ok: false };
+  let customerId = row.customer_id;
+  if (!customerId && row.conversation_id) {
+    const conversation = await db.from("conversations").select("customer_id").eq("id", row.conversation_id).maybeSingle();
+    if (conversation.error) throw conversation.error;
+    customerId = conversation.data?.customer_id || null;
+  }
+  if (!customerId) return { recognized: true, ok: false, decision };
+  const recorded = await db.rpc("marketing_record_consent_v1", {
+    p_customer_id: customerId,
+    p_decision: decision,
+    p_source: "delivery_thanks_whatsapp",
+    p_source_ref: String(row.conversation_id || ""),
+    p_source_event_key: `delivery-promo-reply:${row.id}`,
+    p_consent_text_version: "delivery-thanks-promo-v1",
+    p_consent_text_snapshot: decision === "opt_in"
+      ? "Sim, pode enviar promoções e novidades da Dona Antônia pelo WhatsApp (resposta ao agradecimento da entrega)."
+      : "Agora não (resposta ao agradecimento da entrega).",
+    p_occurred_at: row.received_at || row.created_at,
+    p_recorded_by: "customer_whatsapp",
+    p_metadata: { channel: "whatsapp", scope: "whatsapp_marketing", button: decision },
+  });
+  if (recorded.error) throw recorded.error;
+  return { recognized: true, ok: recorded.data?.ok === true, decision, idempotent: recorded.data?.idempotent === true };
+}
+
+async function acknowledgePromoReply(message: any, outcome: any) {
+  if (!META_ACCESS_TOKEN || !outcome?.recognized || !outcome.ok || outcome.idempotent === true) return;
+  const text = outcome.decision === "opt_in"
+    ? "Combinado! 😊 Vamos te enviar as promoções e novidades da Dona Antônia por aqui. Para parar, é só responder SAIR."
+    : "Tudo bem! 😊 Não vamos enviar promoções. Você continua recebendo os avisos sobre os seus pedidos.";
+  try {
+    await sendTextViaMeta({
+      accessToken: META_ACCESS_TOKEN,
+      phoneNumberId: String(message.phone_number_id || ""),
+      toE164: String(message.phone_e164 || ""),
+      text,
+      graphVersion: META_GRAPH_VERSION,
+      timeoutMs: 9000,
+    });
+  } catch (error) {
+    console.warn("promo_reply_ack_failed", String((error as Error)?.name || "unavailable").slice(0, 80));
+  }
 }
 
 async function applyMarketingOptOut(message: any, ingestResult: any) {
@@ -645,6 +705,14 @@ Deno.serve(async (req: Request) => {
         if(postorder.ok)postorderRepliesApplied+=1;
         await acknowledgePostorderQuickReply(message,postorder);
         // Do not send a second ANA answer to a structured purchase button.
+        continue;
+      }
+      const matchedPromoReply = findPromoReply(payload, message?.provider_message_id);
+      if (matchedPromoReply && result?.duplicate === true) continue;
+      const promoReply = await applyPromoReply(payload, message, result);
+      if (promoReply?.recognized === true) {
+        await acknowledgePromoReply(message, promoReply);
+        // Resposta ao botão do agradecimento: a assistente não responde por cima.
         continue;
       }
       const marketingOptOut = await applyMarketingOptOut(message, result);

@@ -1,0 +1,81 @@
+/* Mesa de entregas (app do entregador e aba Entregas do Admin). Tudo dentro de .odesk. */
+.odesk { --od-brand: #7e3029; --od-brand-dark: #5d211d; --od-ink: #2b241f; --od-muted: #6f665c; --od-line: #e3d6d0; --od-ok: #2a7a46; --od-bad: #b3261e; --od-warn: #fff4d6; max-width: 560px; margin: 0 auto; color: var(--od-ink); font-size: 16px; line-height: 1.4; }
+.odesk * { box-sizing: border-box; }
+.odesk-search { background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 1px 3px #0000001a; margin-bottom: 12px; }
+.odesk-search label { display: block; font-weight: 800; margin-bottom: 8px; font-size: 1.05rem; }
+.odesk-search-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.odesk-search input { min-width: 0; min-height: 56px; border: 2px solid var(--od-line); border-radius: 14px; padding: 0 14px; font-size: 1.5rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: #fff; color: inherit; }
+.odesk-search input:focus { outline: none; border-color: var(--od-brand); }
+.odesk-recent { margin: 10px 0 0; color: var(--od-muted); font-size: .95rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.odesk-recent[hidden] { display: none; }
+.odesk-recent button { border: 1px solid var(--od-line); background: #fff; border-radius: 999px; padding: 6px 12px; font-weight: 700; cursor: pointer; color: var(--od-brand); }
+.odesk-message { margin: 0 4px 10px; color: var(--od-bad); font-weight: 700; min-height: 1.2em; }
+.odesk-message:empty { display: none; }
+
+.odesk-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px; padding: 10px 14px; border: 2px solid transparent; border-radius: 14px; font-size: 1.05rem; font-weight: 800; text-align: center; text-decoration: none; cursor: pointer; line-height: 1.2; touch-action: manipulation; }
+.odesk-btn:disabled, .odesk-btn[disabled] { opacity: .45; cursor: default; }
+.odesk-btn-primary { background: var(--od-brand); color: #fff; }
+.odesk-btn-ok { background: var(--od-ok); color: #fff; min-height: 64px; font-size: 1.2rem; }
+.odesk-btn-bad { background: #fff; color: var(--od-bad); border-color: var(--od-bad); }
+.odesk-btn-outline { background: #fff; color: var(--od-brand); border-color: var(--od-brand); }
+.odesk-search .odesk-btn { width: auto; min-width: 110px; }
+.odesk-file { position: relative; overflow: hidden; margin: 10px 0 14px; }
+.odesk-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+.odesk-card { background: #fff; border-radius: 18px; padding: 14px; box-shadow: 0 1px 4px #00000018; margin-bottom: 24px; display: grid; gap: 10px; }
+.odesk-photo { display: block; width: 100%; height: 220px; object-fit: cover; border-radius: 14px; background: #f1ebe3; }
+.odesk-photo.is-empty { display: grid; place-items: center; color: var(--od-muted); font-weight: 700; text-align: center; padding: 12px; }
+.odesk-card .odesk-file { margin: 0; }
+.odesk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.odesk-head small { color: var(--od-muted); font-weight: 800; letter-spacing: .08em; }
+.odesk-head h2 { margin: 0; font-size: 2.2rem; line-height: 1; font-weight: 950; letter-spacing: .02em; }
+.odesk-chip { background: #f1ebe3; border-radius: 999px; padding: 6px 12px; font-weight: 800; font-size: .9rem; white-space: nowrap; }
+.odesk-banner { margin: 0; padding: 10px 12px; border-radius: 12px; background: #f1ebe3; font-weight: 800; }
+.odesk-banner.is-ok { background: #e6f3ea; color: var(--od-ok); }
+.odesk-banner.is-bad { background: #fbe9e7; color: var(--od-bad); }
+.odesk-banner.is-eggs { background: #ffe9a8; color: #6b4a00; font-size: 1.1rem; border: 2px solid #e0b73a; }
+.odesk-name { margin: 2px 0 0; font-size: 1.5rem; line-height: 1.2; }
+.odesk-phone { display: block; text-align: center; padding: 14px; border-radius: 14px; background: #eef6ee; color: var(--od-ink); font-size: 1.6rem; font-weight: 900; text-decoration: none; }
+.odesk-address { margin: 0; display: grid; gap: 2px; font-size: 1.15rem; }
+.odesk-address span { color: var(--od-muted); font-size: 1rem; }
+.odesk-money { background: var(--od-warn); border-radius: 14px; padding: 12px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
+.odesk-money span { font-weight: 900; color: #6b4a00; }
+.odesk-money strong { font-size: 1.8rem; font-weight: 950; }
+.odesk-money small { grid-column: 1 / -1; color: var(--od-muted); font-size: .95rem; }
+.odesk-hint { margin: 0; color: var(--od-muted); }
+.odesk-actions { display: grid; gap: 10px; margin-top: 4px; }
+.odesk-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.odesk-notes { border-top: 1px solid var(--od-line); padding-top: 10px; }
+.odesk-notes summary { cursor: pointer; font-weight: 800; color: var(--od-muted); padding: 6px 0; }
+.odesk-notes ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.odesk-notes li { display: flex; align-items: center; gap: 8px; background: #f6f1e9; border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.odesk-notes li span { flex: 1; }
+.odesk-notes audio { flex: 1 1 0; min-width: 0; max-width: 100%; height: 40px; }
+.odesk-x { border: 0; background: transparent; font-size: 1.6rem; line-height: 1; color: var(--od-muted); padding: 4px 8px; cursor: pointer; }
+
+.odesk-dialog { width: min(520px, calc(100% - 20px)); border: 0; border-radius: 18px; padding: 16px; color: var(--od-ink); box-shadow: 0 18px 60px #24100e55; }
+.odesk-dialog::backdrop { background: #1e100dcc; }
+.odesk-dialog:not([open]) { display: none; }
+.odesk-dhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.odesk-dhead h2 { margin: 0; font-size: 1.3rem; }
+.odesk-dtext { margin: 0 0 12px; font-size: 1.1rem; }
+.odesk-methods { border: 0; padding: 0; margin: 0 0 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.odesk-methods.is-column { grid-template-columns: 1fr; }
+.odesk-methods label { display: block; }
+.odesk-methods input { position: absolute; opacity: 0; }
+.odesk-methods span { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 56px; padding: 8px; border: 2px solid var(--od-line); border-radius: 14px; font-weight: 800; cursor: pointer; }
+.odesk-methods input:checked + span { border-color: var(--od-brand); background: #f6e7e4; color: var(--od-brand-dark); }
+.odesk-error { color: var(--od-bad); font-weight: 700; margin: 8px 0 0; min-height: 1.2em; }
+.odesk-items { list-style: none; padding: 0; margin: 0; max-height: 60vh; overflow: auto; display: grid; gap: 6px; }
+.odesk-items li { padding: 8px 10px; background: #f6f1e9; border-radius: 10px; }
+.odesk-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.odesk-chips button { border: 1px solid var(--od-brand); color: var(--od-brand); background: #fff; border-radius: 999px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+.odesk-field { display: block; font-weight: 800; margin: 8px 0 12px; }
+.odesk-field textarea { width: 100%; margin-top: 6px; border: 2px solid var(--od-line); border-radius: 12px; padding: 10px; font: inherit; }
+.odesk-timer { font-size: 2.6rem; font-weight: 900; text-align: center; margin: 6px 0; }
+.odesk-dialog audio { width: 100%; margin: 10px 0; }
+.odesk-toast { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 12px 14px; border-radius: 14px; background: #2b241f; color: #fff; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
+.odesk-toast.is-visible { opacity: 1; }
+.odesk-toast.is-bad { background: var(--od-bad); }
+.odesk.is-busy { cursor: progress; }
+.odesk.is-busy .odesk-btn { pointer-events: none; opacity: .75; }

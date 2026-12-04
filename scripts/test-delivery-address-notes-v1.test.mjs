@@ -31,15 +31,14 @@ test("guarda os 3 áudios e as 5 dicas escritas mais recentes por endereço", ()
 import { readFileSync } from "node:fs";
 test("servidor e app: dicas do endereço (texto e áudio) ligadas ao endereço do cliente", () => {
   const server = readFileSync("supabase/functions/delivery-ops-v1/index.ts", "utf8");
-  const app = readFileSync("site/entregador/driver.js", "utf8");
-  for (const action of ["driver_note_save", "driver_note_audio", "driver_note_delete"]) {
-    assert.match(server, new RegExp(`action === "${action}"`));
-    assert.match(server, new RegExp(`"${action}"`));
+  const app = readFileSync("site/entregador/order-desk.js", "utf8");
+  for (const action of ["desk_note_save", "desk_note_audio", "desk_note_delete"]) {
+    assert.match(server, new RegExp(`case "${action}"`));
+    assert.match(app, new RegExp(`"${action}"`));
   }
-  assert.match(server, /"driver_note_audio"\]\.includes\(clean\(input\.action, 48\)\)/);
-  assert.match(server, /address_notes: notesByAddress\.get\(addressId\)/);
+  assert.match(server, /"desk_photo", "desk_note_audio"\]\.includes\(clean\(input\.action, 48\)\)/);
+  assert.match(server, /customer_address_notes_v1/);
   assert.match(app, /Dicas do endereço/);
   assert.match(app, /audioBitsPerSecond: 32000/);
-  assert.match(app, /AUDIO_MAX_SECONDS = 30/);
-  assert.match(readFileSync("site/admin/delivery-admin.js", "utf8"), /Dicas do entregador/);
+  assert.match(app, /Math\.min\(rec\.seconds, 30\)/);
 });

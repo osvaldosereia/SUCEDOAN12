@@ -54,6 +54,4 @@ test("delivery-ops restores location confirmation and adds automatic locating", 
   assert.match(edge, /"auto_locate_orders"\) return respond/);
   assert.match(edge, /Deno\.env\.get\("GOOGLE_MAPS_API_KEY"\)/);
   assert.doesNotMatch(edge, /key=" \+|GOOGLE_MAPS_API_KEY\s*\)\s*;?\s*console/);
-  const admin = readFileSync(new URL("../site/admin/delivery-admin.js", import.meta.url), "utf8");
-  assert.match(admin, /api\("auto_locate_orders", "POST"/);
 });
