@@ -43,6 +43,15 @@
 .odesk-money strong { font-size: 1.8rem; font-weight: 950; }
 .odesk-money small { grid-column: 1 / -1; color: var(--od-muted); font-size: .95rem; }
 .odesk-hint { margin: 0; color: var(--od-muted); }
+.odesk-locator { display: grid; gap: 6px; }
+.odesk-locnote { margin: 0; text-align: center; color: var(--od-muted); font-size: .92rem; }
+.odesk-locnote.is-missing { color: var(--od-bad); font-weight: 800; }
+.odesk-btn-stack { flex-direction: column; gap: 2px; }
+.odesk-btn-stack small { font-size: .85rem; font-weight: 600; opacity: .85; }
+.odesk-locate { display: grid; gap: 10px; }
+.odesk-locate .odesk-dtext, .odesk-locate .odesk-error { margin: 0; }
+.odesk-locate .odesk-hint { text-align: center; }
+.odesk-reading { margin: 0; font-size: 1.15rem; font-weight: 800; text-align: center; }
 .odesk-actions { display: grid; gap: 10px; margin-top: 4px; }
 .odesk-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .odesk-notes { border-top: 1px solid var(--od-line); padding-top: 10px; }

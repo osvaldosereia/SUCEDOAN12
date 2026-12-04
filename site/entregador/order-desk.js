@@ -1,6 +1,7 @@
 // Mesa de entregas: o entregador digita o código do pedido e vê o cartão com tudo o que precisa.
 // Usada no app do entregador (link pessoal) e na aba Entregas do Admin. Quem monta informa como falar com o servidor.
 import { compressPhoto } from "./driver-photo.mjs";
+import { distanceLabel, judgeFix, watchBestPosition } from "./driver-gps.mjs";
 
 const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const RECENT_KEY = "dona-antonia-desk-recent";
@@ -33,6 +34,16 @@ const ERRORS = {
   driver_access_invalid: "Acesso inválido ou vencido. Peça um novo link à loja.",
   driver_access_revoked: "Seu acesso foi encerrado. Peça um novo link à loja.",
   admin_code_invalid: "A sessão do Admin venceu. Entre de novo.",
+  gps_denied: "O celular não deixou ler o GPS. Permita a localização para este site nas configurações do navegador e tente de novo.",
+  gps_unsupported: "Este celular não consegue ler o GPS pelo navegador.",
+  gps_timeout: "Não achei o sinal do GPS. Vá para um lugar aberto, sem nada em cima, e tente de novo.",
+  gps_unavailable: "Não achei o sinal do GPS. Vá para um lugar aberto, sem nada em cima, e tente de novo.",
+  invalid_location_coordinates: "Não consegui ler a posição do celular. Tente de novo.",
+  invalid_location_accuracy: "Não consegui medir a precisão do GPS. Tente de novo.",
+  location_outside_service_area: "A posição lida fica fora da região de entrega. Confira o GPS do celular e tente de novo.",
+  location_accuracy_too_low: "O GPS está pouco preciso. Vá para um lugar aberto e tente de novo.",
+  location_driver_only: "Só o celular do entregador, na porta do cliente, atualiza o localizador.",
+  location_save_failed: "Não consegui salvar o localizador. Tente de novo.",
 };
 const friendly = (code) => ERRORS[String(code || "")] || "Não foi possível concluir. Tente de novo.";
 
@@ -43,7 +54,8 @@ function remember(code) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify([code, ...recent().filter((x) => x !== code)].slice(0, 6))); } catch (_) { /* sem armazenamento */ }
 }
 
-export function mountOrderDesk(root, { call, upload }) {
+// canSaveLocation: só o app do entregador liga (o celular dele está na porta do cliente). geolocation: para testes.
+export function mountOrderDesk(root, { call, upload, canSaveLocation = false, geolocation = globalThis.navigator?.geolocation } = {}) {
   const state = { card: null, busy: false, toast: 0 };
   root.classList.add("odesk");
   root.innerHTML = `
@@ -79,12 +91,17 @@ export function mountOrderDesk(root, { call, upload }) {
     node.hidden = !list.length;
     node.innerHTML = list.length ? "Últimos: " + list.map((code) => `<button type="button" data-recent="${esc(code)}">${esc(code)}</button>`).join("") : "";
   }
-  async function run(work) {
+  // fail: quando a janela está aberta o aviso de erro vai dentro dela (o aviso da tela fica atrás da janela).
+  async function run(work, fail = null) {
     if (state.busy) return null;
     state.busy = true;
     root.classList.add("is-busy");
     try { return await work(); }
-    catch (error) { toast(friendly(error && error.message), true); return null; }
+    catch (error) {
+      const text = friendly(error && error.message);
+      if (fail) fail(text); else toast(text, true);
+      return null;
+    }
     finally { state.busy = false; root.classList.remove("is-busy"); }
   }
 
@@ -124,9 +141,14 @@ export function mountOrderDesk(root, { call, upload }) {
     const photo = card.photo
       ? `<img class="odesk-photo" src="${esc(card.photo.url)}" alt="Foto da frente da casa">`
       : `<div class="odesk-photo is-empty">Sem foto da frente da casa</div>`;
+    // Localizador: o botão do Maps usa só as coordenadas salvas. O entregador pode trocá-las pelo GPS do celular na porta do cliente.
+    const canLocate = canSaveLocation && ["ready", "out_for_delivery", "delivered"].includes(o.status);
+    const update = canLocate
+      ? `<button type="button" class="odesk-btn odesk-btn-outline odesk-btn-stack" data-act="save-location">📍 Atualizar o localizador<small>Toque quando estiver na porta do cliente</small></button>`
+      : "";
     const maps = card.maps_url
-      ? `<a class="odesk-btn odesk-btn-primary" href="${esc(card.maps_url)}" target="_blank" rel="noopener">🧭 Abrir no Maps</a>`
-      : `<button type="button" class="odesk-btn odesk-btn-primary" data-act="ask-location">📍 Pedir localização ao cliente</button>`;
+      ? `<div class="odesk-locator"><a class="odesk-btn odesk-btn-primary" href="${esc(card.maps_url)}" target="_blank" rel="noopener">🧭 Abrir no Maps</a>${card.location && card.location.label ? `<p class="odesk-locnote">Localizador ${esc(card.location.label)}</p>` : ""}${update}</div>`
+      : `<div class="odesk-locator"><p class="odesk-locnote is-missing">Este pedido ainda não tem localizador.</p><button type="button" class="odesk-btn odesk-btn-primary" data-act="ask-location">📍 Pedir localização ao cliente</button>${update}</div>`;
     const notes = (card.notes || []).map((n) => n.kind === "audio"
       ? `<li><audio controls preload="none" src="${esc(n.audio_url)}"></audio><button type="button" class="odesk-x" data-note-del="${esc(n.id)}" aria-label="Apagar áudio">×</button></li>`
       : `<li><span>📝 ${esc(n.text)}</span><button type="button" class="odesk-x" data-note-del="${esc(n.id)}" aria-label="Apagar dica">×</button></li>`).join("");
@@ -161,7 +183,7 @@ export function mountOrderDesk(root, { call, upload }) {
   function openDialog(html) { dialog.innerHTML = html; if (!dialog.open) dialog.showModal(); }
   const closeDialog = () => { if (dialog.open) dialog.close(); };
   dialog.addEventListener("click", (event) => { if (event.target === dialog || event.target.closest("[data-close]")) closeDialog(); });
-  dialog.addEventListener("close", () => { stopRecording(true); });
+  dialog.addEventListener("close", () => { stopRecording(true); stopGps(); });
   const head = (title) => `<header class="odesk-dhead"><h2>${esc(title)}</h2><button type="button" class="odesk-x" data-close aria-label="Fechar">×</button></header>`;
 
   function showItems() {
@@ -225,6 +247,74 @@ export function mountOrderDesk(root, { call, upload }) {
     if (done.requested) { toast(done.duplicate ? "Já pedimos há pouco." : "Pedido enviado ao cliente. Quando ele responder, busque o pedido de novo."); return; }
     toast("Fora das 24 h do cliente. Abrindo o WhatsApp.");
     if (done.phone) window.open(`https://wa.me/${done.phone.replace(/\D/g, "")}?text=${encodeURIComponent(done.text || "")}`, "_blank", "noopener");
+  }
+
+  // ---------- atualizar o localizador (GPS do celular do entregador, na porta do cliente) ----------
+  const gps = { token: 0, watch: null, fix: null };
+  function stopGps() { gps.token += 1; if (gps.watch) gps.watch.stop(); gps.watch = null; }
+  const locateStep = (html) => { const box = dialog.querySelector("[data-locate-step]"); if (box) box.innerHTML = html; };
+  const locateStart = (label) => `<button type="button" class="odesk-btn odesk-btn-ok" data-locate-start>${label}</button>`;
+  const locateCancel = `<button type="button" class="odesk-btn odesk-btn-outline" data-close>Cancelar</button>`;
+
+  function askSaveLocation() {
+    const hasPoint = Boolean(state.card.location);
+    stopGps();
+    // O texto de abertura fica dentro do passo: cada passo seguinte (lendo, fraco, longe, erro) troca tudo e mostra só o que importa.
+    openDialog(`${head("Atualizar o localizador")}<div class="odesk-locate" data-locate-step>
+      <p class="odesk-dtext">${hasPoint ? "O botão do Maps vai passar a levar para o lugar onde você está agora." : "Este pedido ainda não tem localizador."} Fique <b>na porta do cliente</b> e toque no botão.</p>
+      ${locateStart("📍 Estou na porta: salvar aqui")}</div>`);
+  }
+
+  // Lê o GPS por alguns segundos (a melhor leitura vale) e decide: salvar, pedir mais precisão ou perguntar se ficou longe.
+  async function readLocation() {
+    stopGps();
+    const token = gps.token;
+    locateStep(`<p class="odesk-reading" role="status">⏳ Lendo o GPS… fique parado alguns segundos.</p><p class="odesk-hint" data-gps-accuracy></p>${locateCancel}`);
+    const watch = watchBestPosition({
+      geolocation,
+      onUpdate: ({ accuracy }) => {
+        const node = token === gps.token ? dialog.querySelector("[data-gps-accuracy]") : null;
+        if (node) node.textContent = `Precisão agora: ${Math.round(accuracy)} m`;
+      },
+    });
+    gps.watch = watch;
+    let fix;
+    try { fix = await watch.promise; }
+    catch (error) {
+      if (token !== gps.token || (error && error.cancelled)) return;
+      gps.watch = null;
+      locateStep(`<p class="odesk-error">${esc(friendly(error && error.message))}</p>${locateStart("Tentar de novo")}${locateCancel}`);
+      return;
+    }
+    if (token !== gps.token) return;
+    gps.watch = null;
+    gps.fix = fix;
+    const verdict = judgeFix(fix, state.card.location);
+    if (verdict.action === "save") { await saveLocation(); return; }
+    if (verdict.action === "far") {
+      locateStep(`<p class="odesk-dtext">Este ponto fica a <b>${esc(distanceLabel(verdict.distance_m))}</b> do localizador que estava salvo. Você está mesmo na porta do cliente?</p>
+        <button type="button" class="odesk-btn odesk-btn-ok" data-locate-save>Sim, salvar aqui</button>${locateCancel}`);
+      return;
+    }
+    const measured = verdict.accuracy_m ? ` (erro de uns ${esc(verdict.accuracy_m)} m)` : "";
+    locateStep(`<p class="odesk-dtext">O GPS ainda está pouco preciso${measured}. Vá para um lugar aberto, sem nada em cima, e tente de novo.</p>
+      ${locateStart("Tentar de novo")}
+      ${verdict.can_force ? `<button type="button" class="odesk-btn odesk-btn-outline" data-locate-save>Salvar mesmo assim</button>` : `<p class="odesk-hint">O localizador que já estava salvo continua valendo.</p>`}${locateCancel}`);
+  }
+
+  async function saveLocation() {
+    const fix = gps.fix;
+    if (!fix || !state.card || state.busy) return;
+    locateStep(`<p class="odesk-reading" role="status">Salvando…</p>`);
+    const done = await run(
+      () => call("desk_save_location", { order_id: state.card.order.id, latitude: fix.latitude, longitude: fix.longitude, accuracy_m: Math.round(fix.accuracy * 10) / 10 }),
+      (text) => locateStep(`<p class="odesk-error">${esc(text)}</p>${locateStart("Tentar de novo")}${locateCancel}`),
+    );
+    if (!done) return;
+    gps.fix = null;
+    closeDialog();
+    toast("Localizador atualizado ✓ O Maps agora leva até aqui.");
+    await refresh();
   }
 
   // ---------- foto da casa ----------
@@ -317,6 +407,7 @@ export function mountOrderDesk(root, { call, upload }) {
     else if (act === "next-day") askNextDay();
     else if (act === "notice") notice();
     else if (act === "ask-location") askLocation();
+    else if (act === "save-location") askSaveLocation();
     else if (act === "note") askNote();
     else if (act === "audio") askAudio();
   });
@@ -327,6 +418,8 @@ export function mountOrderDesk(root, { call, upload }) {
     else if (event.target.closest("[data-save-note]")) saveNote();
     else if (event.target.closest("[data-record]")) toggleRecording();
     else if (event.target.closest("[data-save-audio]")) saveAudio();
+    else if (event.target.closest("[data-locate-start]")) readLocation();
+    else if (event.target.closest("[data-locate-save]")) saveLocation();
     const chip = event.target.closest("[data-chip]");
     if (chip) { const box = dialog.querySelector("textarea"); box.value = (box.value ? box.value.replace(/[ .]*$/, ". ") : "") + chip.dataset.chip; }
   });

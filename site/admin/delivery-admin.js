@@ -53,7 +53,7 @@
   function mountDesk() {
     if (state.desk) return Promise.resolve(state.desk);
     if (!state.deskLoading) {
-      state.deskLoading = import("../entregador/order-desk.js?v=1").then((module) => {
+      state.deskLoading = import("../entregador/order-desk.js?v=2").then((module) => {
         state.desk = module.mountOrderDesk($("delivery-desk-root"), { call, upload });
         return state.desk;
       }).catch((error) => {

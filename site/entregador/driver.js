@@ -1,5 +1,5 @@
 // App do entregador: acesso pelo link pessoal e a mesa de entregas (busca pelo código do pedido).
-import { mountOrderDesk } from "./order-desk.js";
+import { mountOrderDesk } from "./order-desk.js?v=2";
 
 (() => {
   "use strict";
@@ -58,7 +58,8 @@ import { mountOrderDesk } from "./order-desk.js";
       $("driver-main").hidden = false;
       if (!state.mounted) {
         state.mounted = true;
-        mountOrderDesk($("desk-root"), { call, upload });
+        // O celular do entregador está na porta do cliente: só aqui existe o botão "Atualizar o localizador" (GPS).
+        mountOrderDesk($("desk-root"), { call, upload, canSaveLocation: true });
       }
     } catch (error) {
       if (["driver_access_invalid", "driver_access_revoked"].includes(error.message)) {

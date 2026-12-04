@@ -13,6 +13,11 @@ import { incrementNotificationAttemptCount, sendAndPersistDeliveryNotice } from 
 import { normalizeDriverLocationInput, validateAddressPhoto } from "../_shared/delivery-driver-address-v1.mjs";
 import { buildOptimizeToursRequest, parseCoordinateText, parseDepot, parseOptimizeToursResponse, planLocal } from "../_shared/delivery-route-plan-v1.mjs";
 import { addressQuery, decideLocator, haversineMeters, pickLocatorEvidence, streetMentioned } from "../_shared/delivery-locator-v1.mjs";
+import {
+  LINK_MAX_AGE_MS, OPEN_ORDER_STATUSES, locationAckText, locationRequestTemplateComponents, locationRequestTemplateName, locationRequestText,
+  locationSourceLabel, normalizeDeskLocation, phoneVariants, planLocationCheck, sweepCandidates,
+} from "../_shared/delivery-location-v1.mjs";
+import { keysMatch } from "../_shared/order-alert-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = (() => {
@@ -47,6 +52,8 @@ const db = createClient(SUPABASE_URL, SERVICE_KEY, {
 type JsonRecord = Record<string, any>;
 type Channel = "0975" | "1018";
 const OP_SOURCES = ["vitrine", "storefront_v2", "manual_whatsapp", "papoai", "reorder"];
+// Só pedido do site recebe o pedido automático do localizador (pedido feito na conversa já tem o cliente falando com a loja).
+const SITE_SOURCES = ["vitrine", "storefront_v2"];
 const TEMPLATE_LANGUAGE = "pt_BR";
 
 class ApiFailure extends Error {
@@ -192,8 +199,27 @@ async function ordersByIds(ids: string[]) {
   }));
 }
 
+// Conversas do mesmo celular do pedido (o pedido do site quase nunca nasce ligado a uma conversa).
+// Guarda os ids em order.conversation_ids para o localizador achar o pin que o cliente já mandou.
+async function attachPhoneConversations(orders: JsonRecord[]) {
+  const phones = [...new Set(orders.flatMap((order) => phoneVariants(order.phone_e164 || asObject(order.delivery_address).phone)))];
+  if (!phones.length) return orders;
+  const wanted = [...new Set(phones.flatMap((phone) => [phone, phone.replace(/^\+/, "")]))];
+  const rows = await db.from("conversations").select("id,wa_contact_e164").in("wa_contact_e164", wanted).limit(500);
+  if (rows.error) throw rows.error;
+  const byPhone = new Map<string, string[]>();
+  for (const row of rows.data || []) {
+    for (const variant of phoneVariants(row.wa_contact_e164)) byPhone.set(variant, [...(byPhone.get(variant) || []), String(row.id)]);
+  }
+  for (const order of orders) {
+    const ids = phoneVariants(order.phone_e164 || asObject(order.delivery_address).phone).flatMap((variant) => byPhone.get(variant) || []);
+    order.conversation_ids = [...new Set(ids)];
+  }
+  return orders;
+}
+
 async function locationEvidenceForOrders(orders: JsonRecord[]) {
-  const conversations = [...new Set(orders.map((order) => uuid(order.conversation_id)).filter(Boolean))];
+  const conversations = [...new Set(orders.flatMap((order) => [uuid(order.conversation_id), ...(Array.isArray(order.conversation_ids) ? order.conversation_ids.map(uuid) : [])]).filter(Boolean))];
   const customers = [...new Set(orders.map((order) => uuid(order.customer_id)).filter(Boolean))];
   const queries = [];
   if (conversations.length) queries.push(db.from("customer_location_evidence_v1")
@@ -1954,16 +1980,42 @@ function deskCustomerName(order: JsonRecord) {
   return clean(customer.display_name || customer.name || customer.full_name || address.customer_name || address.recipient_name, 120);
 }
 
-// Se o cliente já mandou o pin no WhatsApp e ele ainda não foi ligado ao pedido, liga agora.
-async function deskAutoLocate(order: JsonRecord) {
+// Já temos o localizador deste pedido? Procura no cadastro do cliente (mesma rua e número com coordenada)
+// e nas conversas (pin que o cliente mandou, inclusive em outra conversa com o mesmo celular).
+// Achou: liga ao pedido. Não achou: devolve a decisão ("ask") para quem chamou decidir se pede ao cliente.
+async function resolveKnownLocation(orderIn: JsonRecord): Promise<{ resolved: boolean; via?: string; plan?: JsonRecord }> {
+  const order: JsonRecord = { ...orderIn };
+  const customerId = uuid(order.customer_id);
+  const addresses = customerId
+    ? await db.from("customer_addresses").select("id,street,number,city,postal_code,latitude,longitude,is_active,last_confirmed_at,updated_at")
+      .eq("customer_id", customerId).eq("is_active", true).not("latitude", "is", null).not("longitude", "is", null).limit(60)
+    : { data: [], error: null };
+  if (addresses.error) throw addresses.error;
+  await attachPhoneConversations([order]);
   const evidences = await locationEvidenceForOrders([order]);
-  const evidence: any = pickLocatorEvidence(order, evidences);
-  if (!evidence) return false;
-  const decision = decideLocator({ distanceM: null, streetMatch: streetMentioned(evidence, order.delivery_address) });
-  if (decision.action !== "confirm") return false;
-  await confirmLocation({ order_id: order.id, location_evidence_id: evidence.id }, "auto_whatsapp_pin");
-  return true;
+  const plan: JsonRecord = planLocationCheck({ order, savedAddresses: addresses.data || [], evidences });
+  if (plan.action === "has_point") return { resolved: true, via: String(plan.via), plan };
+  if (plan.action === "link_address") {
+    const linked = await db.from("orders").update({ delivery_customer_address_id: plan.address_id, updated_at: new Date().toISOString() })
+      .eq("id", order.id).is("delivery_location_evidence_id", null);
+    if (linked.error) throw linked.error;
+    return { resolved: true, via: "saved_address", plan };
+  }
+  if (plan.action === "link_pin") {
+    await confirmLocation({ order_id: order.id, location_evidence_id: plan.evidence_id }, "auto_whatsapp_pin");
+    return { resolved: true, via: "recent_pin", plan };
+  }
+  return { resolved: false, plan };
 }
+
+async function deskAutoLocate(order: JsonRecord) {
+  return (await resolveKnownLocation(order)).resolved;
+}
+
+const cuiabaDay = (value: string) => {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date(time)) : "";
+};
 
 async function deskCard(orderIn: JsonRecord) {
   let order = orderIn;
@@ -1977,8 +2029,8 @@ async function deskCard(orderIn: JsonRecord) {
   const [itemsQ, photoQ, addressQ, evidenceQ, caseQ, eventsQ, customerQ, notesQ] = await Promise.all([
     db.from("order_items").select("name_snapshot,quantity,metadata").eq("order_id", order.id).order("created_at", { ascending: true }),
     addressId ? db.from("customer_address_reference_photos_v1").select("storage_path,captured_at").eq("customer_address_id", addressId).order("captured_at", { ascending: false }).limit(1) : Promise.resolve({ data: [], error: null } as any),
-    addressId ? db.from("customer_addresses").select("latitude,longitude").eq("id", addressId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
-    evidenceId ? db.from("customer_location_evidence_v1").select("latitude,longitude").eq("id", evidenceId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
+    addressId ? db.from("customer_addresses").select("latitude,longitude,last_confirmed_at").eq("id", addressId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
+    evidenceId ? db.from("customer_location_evidence_v1").select("latitude,longitude,source,captured_at").eq("id", evidenceId).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
     db.from("order_delivery_return_cases").select("reason_label,failed_at,status,attempt_number").eq("order_id", order.id).order("failed_at", { ascending: false }).limit(1),
     db.from("delivery_desk_events_v1").select("kind,status,updated_at").eq("order_id", order.id),
     order.customer_id ? db.from("customers").select("name,marketing_opt_in,marketing_consent_updated_at").eq("id", order.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null } as any),
@@ -2004,8 +2056,16 @@ async function deskCard(orderIn: JsonRecord) {
     }
     notes.push({ id: row.id, kind: row.kind, text: row.text_body || "", audio_url, duration_seconds: row.duration_seconds || null, created_at: row.created_at });
   }
-  const point = evidenceQ.data?.latitude != null ? evidenceQ.data : addressQ.data;
+  const fromEvidence = evidenceQ.data?.latitude != null;
+  const point = fromEvidence ? evidenceQ.data : addressQ.data;
   const maps = mapsUrl(point?.latitude, point?.longitude);
+  // De onde vem o ponto do Maps (o app mostra isso e avisa se o ponto novo do GPS fica longe dele).
+  const location = maps
+    ? {
+      latitude: Number(point.latitude), longitude: Number(point.longitude),
+      label: locationSourceLabel(fromEvidence ? evidenceQ.data.source : "address", cuiabaDay(String((fromEvidence ? evidenceQ.data.captured_at : addressQ.data?.last_confirmed_at) || ""))),
+    }
+    : null;
   const address = asObject(order.delivery_address);
   const street = clean(address.street || address.address_line, 160);
   const main = [street, clean(address.number, 20)].filter(Boolean).join(", ") || clean(address.raw_text || address.formatted_address, 200) || "Endereço não informado";
@@ -2039,6 +2099,7 @@ async function deskCard(orderIn: JsonRecord) {
     },
     photo,
     maps_url: maps,
+    location,
     failure: openCase ? { label: clean(caseRow.reason_label, 120), at: caseRow.failed_at } : null,
     can_act: ["ready", "out_for_delivery"].includes(status),
     next_day: (() => { try { const date = nextDayFor(deliveryDate, serviceDateInCuiaba()); return { date, label: dateLabelBr(date) }; } catch { return null; } })(),
@@ -2166,19 +2227,207 @@ async function deskNoticeNext(caller: DeskCaller, input: JsonRecord) {
   return { sent: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
 }
 
-// Pedido de localização ao cliente (para o Maps), pelo número da conversa mais recente.
+// Como pedir o localizador ao cliente: texto livre se a conversa está dentro das 24 h; senão o modelo aprovado
+// (entregalocalizacao1018v1 / entregalocalizacao0975v1) do número em que ele conversou por último.
+type LocationRoute = { kind: "text"; target: JsonRecord } | { kind: "template"; whatsapp: { account: JsonRecord; channel: Channel; conversation_id: string | null }; templateName: string; to: string } | { kind: "none"; reason: string };
+
+async function locationRequestRoute(order: JsonRecord): Promise<LocationRoute> {
+  const target = await locationRequestTarget(order);
+  if (target) return { kind: "text", target };
+  const to = clean(order.phone_e164 || asObject(order.delivery_address).phone, 32);
+  if (!/^\+?\d{10,15}$/.test(to)) return { kind: "none", reason: "no_phone" };
+  try {
+    const whatsapp = await noticeWhatsappAccount(order);
+    const templateName = locationRequestTemplateName(whatsapp.channel);
+    if (!(await deskTemplateApproved(whatsapp.account.id, templateName))) return { kind: "none", reason: "template_unavailable" };
+    return { kind: "template", whatsapp, templateName, to };
+  } catch (error) {
+    console.error("location_request_route", jsonError(error));
+    return { kind: "none", reason: "no_account" };
+  }
+}
+
+async function deliverLocationRequest(order: JsonRecord, route: LocationRoute, source: string): Promise<{ ok: boolean; channel?: string; template?: boolean; reason?: string }> {
+  if (route.kind === "none") return { ok: false, reason: route.reason };
+  const name = deskCustomerName(order);
+  const code = clean(order.order_number, 30);
+  const text = locationRequestText({ name, code });
+  if (route.kind === "text") {
+    const result = await deskSendText(order, route.target, text, source);
+    return result.ok ? { ok: true, channel: route.target.channel } : { ok: false, reason: String((result as any).reason || "send_failed") };
+  }
+  try {
+    const sent: any = await sendTemplateViaMeta({
+      accessToken: META_TOKEN, phoneNumberId: String(route.whatsapp.account.phone_number_id), toE164: route.to, templateName: route.templateName,
+      languageCode: TEMPLATE_LANGUAGE, components: locationRequestTemplateComponents({ name, code }), graphVersion: META_VERSION, timeoutMs: 15000,
+    });
+    if (route.whatsapp.conversation_id) {
+      await deskPersistMessage(order, { account: route.whatsapp.account, conversation_id: route.whatsapp.conversation_id }, "template", sent.providerMessageId, text, source);
+    }
+    return { ok: true, channel: route.whatsapp.channel, template: true };
+  } catch (error: any) {
+    if (error instanceof MetaTransportError && error.uncertain === true) throw new ApiFailure("meta_send_uncertain", 409);
+    return { ok: false, reason: clean(error instanceof MetaTransportError ? error.code : "meta_send_error", 80) };
+  }
+}
+
+// Botão "Pedir localização ao cliente" do card.
 async function deskAskLocation(_caller: DeskCaller, input: JsonRecord) {
   if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) throw new ApiFailure("meta_transport_not_configured", 503);
   const order = await deskResolveOrder(input);
   if (await deskEventRecent(order.id, "location_request", 10)) return { requested: true, duplicate: true };
-  const target = await locationRequestTarget(order);
-  const code = clean(order.order_number, 30);
-  const text = `Olá! Aqui é da Dona Antônia. Para o entregador chegar certinho${code ? " com o pedido " + code : ""}, pode nos enviar a sua localização? Toque no clipe (📎) › Localização › Enviar localização atual. Obrigado! 😊`;
-  if (!target) return { requested: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
-  const result = await deskSendText(order, target, text, "delivery_location_request");
-  if (!result.ok) return { requested: false, manual: true, text, phone: phoneForCall(clean(order.phone_e164, 32)) };
-  await deskEventSave(order.id, "location_request", "accepted", target.channel);
-  return { requested: true, channel: target.channel };
+  const route = await locationRequestRoute(order);
+  const done = await deliverLocationRequest(order, route, "delivery_location_request");
+  if (!done.ok) {
+    return { requested: false, manual: true, text: locationRequestText({ name: deskCustomerName(order), code: clean(order.order_number, 30) }), phone: phoneForCall(clean(order.phone_e164, 32)) };
+  }
+  await deskEventSave(order.id, "location_request", "accepted", done.channel || "");
+  return { requested: true, channel: done.channel, template: done.template === true };
+}
+
+// Pedido novo do site: se o sistema não achou o localizador, pede uma vez ao cliente. Devolve o que aconteceu.
+async function askLocationAuto(order: JsonRecord): Promise<string> {
+  if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) return "not_configured";
+  // Sem janela de 24 h e sem modelo aprovado não há como pedir. Não marca nada: tenta de novo no próximo ciclo
+  // (o modelo pode ser aprovado a qualquer momento) até o pedido deixar de ser recém-chegado.
+  const route = await locationRequestRoute(order);
+  if (route.kind === "none") return route.reason;
+  const claim = await db.from("delivery_desk_events_v1").insert({ order_id: order.id, kind: "location_auto", status: "sending" });
+  if (claim.error) {
+    if (String(claim.error.code || "") !== "23505") console.error("location_auto_claim", jsonError(claim.error));
+    return "already";
+  }
+  try {
+    const done = await deliverLocationRequest(order, route, "delivery_location_auto");
+    if (done.ok) { await deskEventSave(order.id, "location_auto", "accepted", done.channel || ""); return "asked"; }
+    await deskEventSave(order.id, "location_auto", "failed", clean(done.reason, 120));
+    return "failed";
+  } catch (error) {
+    await deskEventSave(order.id, "location_auto", "failed", clean((error as any)?.message || (error as any)?.code, 120));
+    return "failed";
+  }
+}
+
+// Cliente mandou o localizador que pedimos: confirma que recebeu (uma vez). A conversa acabou de receber o pin, então a janela está aberta.
+async function sendLocationAck(order: JsonRecord): Promise<string> {
+  if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) return "not_configured";
+  const claim = await db.from("delivery_desk_events_v1").insert({ order_id: order.id, kind: "location_ack", status: "sending" });
+  if (claim.error) {
+    if (String(claim.error.code || "") !== "23505") console.error("location_ack_claim", jsonError(claim.error));
+    return "already";
+  }
+  try {
+    const target = await locationRequestTarget(order);
+    if (!target) { await deskEventSave(order.id, "location_ack", "skipped", "no_window"); return "skipped"; }
+    const result = await deskSendText(order, target, locationAckText({ name: deskCustomerName(order) }), "delivery_location_ack");
+    await deskEventSave(order.id, "location_ack", result.ok ? "accepted" : "failed", result.ok ? target.channel : clean((result as any).reason, 120));
+    return result.ok ? "sent" : "failed";
+  } catch (error) {
+    await deskEventSave(order.id, "location_ack", "failed", clean((error as any)?.message || (error as any)?.code, 120));
+    return "failed";
+  }
+}
+
+// Ciclo a cada 5 minutos (agendado no banco): para cada pedido novo do site, olha o cadastro do cliente e as conversas;
+// não achou, pede o localizador ao cliente. Também liga o pin que chegou depois do pedido e agradece quando foi resposta ao nosso pedido.
+async function locationSweep() {
+  const since = new Date(Date.now() - LINK_MAX_AGE_MS).toISOString();
+  const rows = await db.from("orders")
+    .select("id,order_number,status,created_at,phone_e164,delivery_address,customer_snapshot,customer_id,conversation_id,whatsapp_account_id,delivery_customer_address_id,delivery_location_evidence_id,source")
+    .in("source", OP_SOURCES).in("status", OPEN_ORDER_STATUSES).is("delivery_location_evidence_id", null)
+    .gte("created_at", since).order("created_at", { ascending: false }).limit(80);
+  if (rows.error) throw rows.error;
+  const orders = rows.data || [];
+  const summary: JsonRecord = { orders: orders.length, checked: 0, linked_address: 0, linked_pin: 0, already: 0, asked: 0, acked: 0, waiting: 0, failed: 0 };
+  if (!orders.length) return summary;
+  const events = await db.from("delivery_desk_events_v1").select("order_id,kind,status,detail,updated_at")
+    .in("order_id", orders.map((order: any) => String(order.id))).in("kind", ["location_auto", "location_ack"]);
+  if (events.error) throw events.error;
+  for (const item of sweepCandidates({ orders, events: events.data || [] })) {
+    summary.checked += 1;
+    try {
+      const found = await resolveKnownLocation(item.order);
+      if (found.resolved) {
+        if (found.via === "saved_address") summary.linked_address += 1;
+        else if (found.via === "recent_pin") {
+          summary.linked_pin += 1;
+          if (item.asked && !item.acked && (await sendLocationAck(item.order)) === "sent") summary.acked += 1;
+        } else summary.already += 1;
+        continue;
+      }
+      if (item.claimed || found.plan?.askable !== true || !SITE_SOURCES.includes(String(item.order.source))) { summary.waiting += 1; continue; }
+      const outcome = await askLocationAuto(item.order);
+      if (outcome === "asked") summary.asked += 1;
+      else if (outcome === "failed") summary.failed += 1;
+      else summary.waiting += 1;
+    } catch (error) {
+      summary.failed += 1;
+      console.error("location_sweep_order", jsonError(error));
+    }
+  }
+  return summary;
+}
+
+// Entregador na porta do cliente: o GPS do celular dele vira o localizador do endereço (e do Maps nas próximas entregas).
+async function deskSaveLocation(caller: DeskCaller, input: JsonRecord) {
+  // O GPS lido tem de ser o do celular do entregador, na porta do cliente. O Admin (no computador) não grava ponto por aqui.
+  if (caller.kind !== "driver") throw new ApiFailure("location_driver_only", 403);
+  const order = await deskResolveOrder(input);
+  if (String(order.status) === "cancelled") throw new ApiFailure("order_not_ready_for_delivery", 409);
+  let spot: { latitude: number; longitude: number; accuracy_m: number };
+  try { spot = normalizeDeskLocation(input); } catch (error) { throw new ApiFailure(jsonError(error), 400); }
+  const previous = await currentOrderPoint(order);
+  const now = new Date().toISOString();
+  const address = asObject(order.delivery_address);
+  const customerId = uuid(order.customer_id);
+  const inserted = await db.from("customer_location_evidence_v1").insert({
+    customer_id: customerId || null, conversation_id: uuid(order.conversation_id) || null, order_id: order.id,
+    source: "driver", direction: "internal", latitude: spot.latitude, longitude: spot.longitude,
+    label: "Localizador salvo pelo entregador",
+    address_text: [clean(address.street, 120), clean(address.number, 20), clean(address.neighborhood || address.district, 80), clean(address.city, 80)].filter(Boolean).join(", ") || null,
+    confidence: "confirmed", confirmation_source: "delivery_desk", confirmed_at: now, captured_at: now,
+    metadata: { accuracy_m: spot.accuracy_m, operator: caller.label, caller: caller.kind, previous_point: previous },
+  }).select("id").single();
+  if (inserted.error || !inserted.data?.id) { console.error("desk_location_insert", jsonError(inserted.error)); throw new ApiFailure("location_save_failed", 500); }
+  const evidenceId = String(inserted.data.id);
+  if (customerId) {
+    let confirmed: any;
+    try {
+      confirmed = await confirmLocation({ order_id: order.id, location_evidence_id: evidenceId }, "delivery_desk");
+    } catch (error) {
+      await db.from("customer_location_evidence_v1").delete().eq("id", evidenceId);
+      throw error;
+    }
+    const addressId = uuid(confirmed?.customer_address_id) || uuid(order.delivery_customer_address_id);
+    if (addressId) {
+      const mapsLink = await db.from("customer_addresses")
+        .update({ google_maps_url: `https://www.google.com/maps/search/?api=1&query=${spot.latitude}%2C${spot.longitude}`, updated_at: now }).eq("id", addressId);
+      if (mapsLink.error) console.error("desk_location_maps_url", jsonError(mapsLink.error));
+    }
+  } else {
+    // Cliente sem cadastro: o ponto fica só neste pedido.
+    const linked = await db.from("orders").update({ delivery_location_evidence_id: evidenceId, updated_at: now }).eq("id", order.id);
+    if (linked.error) {
+      await db.from("customer_location_evidence_v1").delete().eq("id", evidenceId);
+      throw new ApiFailure("location_save_failed", 500);
+    }
+  }
+  return { saved: true, accuracy_m: spot.accuracy_m, maps_url: mapsUrl(spot.latitude, spot.longitude) };
+}
+
+// Ponto que o Maps usa hoje neste pedido (para guardar o anterior no histórico do ponto novo).
+async function currentOrderPoint(order: JsonRecord) {
+  const evidenceId = uuid(order.delivery_location_evidence_id);
+  if (evidenceId) {
+    const row = await db.from("customer_location_evidence_v1").select("latitude,longitude,source").eq("id", evidenceId).maybeSingle();
+    if (!row.error && row.data?.latitude != null) return { latitude: Number(row.data.latitude), longitude: Number(row.data.longitude), source: String(row.data.source || "") };
+  }
+  const addressId = uuid(order.delivery_customer_address_id);
+  if (addressId) {
+    const row = await db.from("customer_addresses").select("latitude,longitude").eq("id", addressId).maybeSingle();
+    if (!row.error && row.data?.latitude != null) return { latitude: Number(row.data.latitude), longitude: Number(row.data.longitude), source: "address" };
+  }
+  return null;
 }
 
 // Agradecimento depois da entrega, com os botões "Sim, pode enviar" e "Agora não" para as promoções.
@@ -2321,6 +2570,7 @@ async function handleDeskAction(action: string, caller: DeskCaller, input: JsonR
     case "desk_photo": return await deskPhoto(caller, input);
     case "desk_notice_next": return await deskNoticeNext(caller, input);
     case "desk_ask_location": return await deskAskLocation(caller, input);
+    case "desk_save_location": return await deskSaveLocation(caller, input);
     case "desk_deliver": return await deskDeliver(caller, input);
     case "desk_fail": return await deskFail(caller, input);
     case "desk_next_day": return await deskNextDay(caller, input);
@@ -2353,6 +2603,12 @@ async function handle(req: Request) {
   const action = clean(input.action, 48);
   const driverActions = new Set(["driver_session", "driver_reorder", "driver_complete", "driver_next_notice", "driver_save_location", "driver_select_saved_location", "driver_upload_address_photo", "driver_start_run", "driver_fail", "driver_upload_proof_photo", "driver_set_payment", "driver_remove_address_photo", "driver_eta", "driver_note_save", "driver_note_audio", "driver_note_delete", "driver_ask_location"]);
   try {
+    // Chamado pelo agendamento do banco (a cada 5 minutos) com a chave interna, sem login de pessoa.
+    if (action === "location_sweep") {
+      if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);
+      if (!keysMatch(req.headers.get("x-alert-key"), Deno.env.get("ORDER_ALERT_KEY"))) return respond(req, { ok: false, error: "not_authorized" }, 401);
+      return respond(req, { ok: true, ...(await locationSweep()) });
+    }
     if (action.startsWith("desk_")) {
       const caller = await deskCaller(req);
       return respond(req, { ok: true, ...(await handleDeskAction(action, caller, input, req.method)) });
