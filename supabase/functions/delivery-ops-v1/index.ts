@@ -1934,7 +1934,7 @@ async function notifyNextStop(driver: JsonRecord, input: JsonRecord) {
 // Vale para a aba Entregas do Admin (dono e equipe) e para o login próprio de entregador (só esta mesa).
 // Não há mais link nem app do entregador, e a entrega não é dividida por entregador no sistema.
 // ============================================================================
-type DeskCaller = { kind: "admin" | "desk"; label: string; userId?: string };
+type DeskCaller = { kind: "admin" | "desk" | "guest"; label: string; userId?: string };
 const DESK_STATUS_LABELS: Record<string, string> = {
   created: "Pedido novo", storefront_received: "Pedido novo", received: "Pedido novo", confirmed: "Em separação", processing: "Em separação",
   ready: "Pronto para entrega", out_for_delivery: "Em entrega", delivered: "Entregue", cancelled: "Cancelado", returned: "Devolvido",
@@ -1971,6 +1971,11 @@ async function deskCaller(req: Request): Promise<DeskCaller> {
     const desk = await evaluateDeskUser(bearer, deskUserDeps);
     if (desk.status === "valid") return { kind: "desk", label: desk.name, userId: desk.userId };
     if (desk.status === "unavailable") throw new ApiFailure("desk_access_unavailable", 503);
+  }
+  // Decisão do dono: o entregador usa a mesa sem login, só com o código do pedido. Quem manda código do Admin errado continua recebendo 401.
+  if (!req.headers.get("x-admin-code")) {
+    if (deskGuestTooMany(req)) throw new ApiFailure("too_many_requests", 429);
+    return { kind: "guest", label: "Entregador (sem login)" };
   }
   throw new ApiFailure("admin_code_invalid", 401);
 }
@@ -2147,21 +2152,15 @@ async function deskFind(_caller: DeskCaller, input: JsonRecord) {
   return { card: await deskCard(order) };
 }
 
-const deskPublicHits = new Map<string, number[]>();
-function deskPublicTooMany(req: Request): boolean {
+const deskGuestHits = new Map<string, number[]>();
+function deskGuestTooMany(req: Request): boolean {
   const ip = clean(req.headers.get("cf-connecting-ip") || (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown", 64);
   const now = Date.now();
-  const hits = (deskPublicHits.get(ip) || []).filter((at) => now - at < 60_000);
+  const hits = (deskGuestHits.get(ip) || []).filter((at) => now - at < 60_000);
   hits.push(now);
-  deskPublicHits.set(ip, hits);
-  if (deskPublicHits.size > 2000) for (const [key, list] of deskPublicHits) if (!list.some((at) => now - at < 60_000)) deskPublicHits.delete(key);
-  return hits.length > 20;
-}
-
-async function deskPublicFind(input: JsonRecord) {
-  // só pelo código impresso (nunca pelo id interno) e sempre sem botões de ação
-  const order = await deskResolveOrder({ code: input.code });
-  return { card: { ...(await deskCard(order)), can_act: false, public_view: true } };
+  deskGuestHits.set(ip, hits);
+  if (deskGuestHits.size > 2000) for (const [key, list] of deskGuestHits) if (!list.some((at) => now - at < 60_000)) deskGuestHits.delete(key);
+  return hits.length > 60;
 }
 
 async function deskPhoto(caller: DeskCaller, input: JsonRecord) {
@@ -2667,11 +2666,6 @@ async function handle(req: Request) {
       if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);
       if (!keysMatch(req.headers.get("x-alert-key"), Deno.env.get("ORDER_ALERT_KEY"))) return respond(req, { ok: false, error: "not_authorized" }, 401);
       return respond(req, { ok: true, ...(await locationSweep()) });
-    }
-    // Consulta de um pedido pelo código, sem login: só mostra o cartão (nenhuma ação), com limite por aparelho.
-    if (action === "desk_public_find") {
-      if (deskPublicTooMany(req)) return respond(req, { ok: false, error: "too_many_requests" }, 429);
-      return respond(req, { ok: true, ...(await deskPublicFind(input)) });
     }
     if (action.startsWith("desk_")) {
       const caller = await deskCaller(req);

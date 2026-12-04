@@ -118,20 +118,19 @@ test("migração: lista própria dos entregadores, fechada para o público, e os
   assert.match(sql, /update public\.delivery_driver_access_v1\s+set revoked_at = now\(\)\s+where revoked_at is null;/);
 });
 
-test("consulta sem login: só o cartão, só pelo código, sem ações e com limite por aparelho", () => {
+test("sem login: o entregador usa a mesa inteira só com o código, com limite por aparelho", () => {
   const edge = read("supabase/functions/delivery-ops-v1/index.ts");
-  const at = edge.indexOf('action === "desk_public_find"');
-  assert.ok(at > 0 && at < edge.indexOf('if (action.startsWith("desk_"))'), "antes da conferência de login da mesa");
-  assert.match(edge, /if \(deskPublicTooMany\(req\)\) return respond\(req, \{ ok: false, error: "too_many_requests" \}, 429\)/);
-  const fn = edge.slice(edge.indexOf("async function deskPublicFind"), edge.indexOf("async function deskPhoto"));
-  assert.match(fn, /deskResolveOrder\(\{ code: input\.code \}\)/, "nunca pelo id interno");
-  assert.match(fn, /can_act: false/);
-  assert.equal((edge.match(/"desk_public_find"/g) || []).length, 1);
+  const start = edge.indexOf("async function deskCaller(req: Request)");
+  const body = edge.slice(start, edge.indexOf("function deskRpcError", start));
+  // só vira "sem login" quando não veio código do Admin; código do Admin errado continua 401
+  assert.match(body, /if \(!req\.headers\.get\("x-admin-code"\)\) \{\s+if \(deskGuestTooMany\(req\)\) throw new ApiFailure\("too_many_requests", 429\);\s+return \{ kind: "guest", label: "Entregador \(sem login\)" \};/);
+  assert.match(body, /throw new ApiFailure\("admin_code_invalid", 401\)/);
+  assert.match(edge, /return hits\.length > 60/);
+  // continua só a mesa: tudo fora de desk_* exige o Admin
+  assert.equal((edge.match(/await deskCaller\(req\)/g) || []).length, 1);
+  assert.match(edge, /await requireAdmin\(req\);\n    if \(action === "admin_dashboard"/);
   const js = read("site/admin/delivery-admin.js");
-  assert.match(js, /action !== "desk_find"\) return Promise\.reject/);
-  assert.match(js, /readOnly: true/);
-  const desk = read("site/entregador/order-desk.js");
-  const ro = desk.slice(desk.indexOf("if (readOnly) {"), desk.indexOf("host.innerHTML = `<article class=\"odesk-card\">"));
-  for (const gone of ["data-act=\"deliver\"", "data-act=\"fail\"", "data-photo", "data-act=\"save-location\"", "data-act=\"ask-location\"", "data-act=\"note\"", "tel:"]) assert.ok(!ro.includes(gone), gone);
+  assert.match(js, /mountOrderDesk\(root, \{ call: guestCall, upload: guestUpload, canSaveLocation: touchDevice\(\) \}\)/);
+  assert.match(js, /anonymous \? \{\} : \{ "x-admin-code"/);
   assert.match(read("site/admin/entregas.html"), /id="public-desk-root"/);
 });

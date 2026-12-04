@@ -53,9 +53,10 @@ function remember(code) {
 }
 
 // canSaveLocation: quem monta liga só em celular/tablet (o aparelho está na porta do cliente). geolocation: para testes.
-// readOnly: consulta sem login, só mostra o cartão (sem foto, ações, localizador do GPS nem dicas).
-export function mountOrderDesk(root, { call, upload, canSaveLocation = false, readOnly = false, geolocation = globalThis.navigator?.geolocation } = {}) {
-  const codeId = readOnly ? "odesk-code-public" : "odesk-code";
+let deskCount = 0;
+export function mountOrderDesk(root, { call, upload, canSaveLocation = false, geolocation = globalThis.navigator?.geolocation } = {}) {
+  // dois cartões podem existir na mesma página (sem login e com login): cada um com o seu id de campo
+  const codeId = "odesk-code-" + (++deskCount);
   const state = { card: null, busy: false, toast: 0 };
   root.classList.add("odesk");
   root.innerHTML = `
@@ -152,20 +153,6 @@ export function mountOrderDesk(root, { call, upload, canSaveLocation = false, re
     const notes = (card.notes || []).map((n) => n.kind === "audio"
       ? `<li><audio controls preload="none" src="${esc(n.audio_url)}"></audio><button type="button" class="odesk-x" data-note-del="${esc(n.id)}" aria-label="Apagar áudio">×</button></li>`
       : `<li><span>📝 ${esc(n.text)}</span><button type="button" class="odesk-x" data-note-del="${esc(n.id)}" aria-label="Apagar dica">×</button></li>`).join("");
-    if (readOnly) {
-      host.innerHTML = `<article class="odesk-card is-readonly">
-      ${photo}
-      <div class="odesk-head"><div><small>PEDIDO</small><h2>${esc(o.code)}</h2></div><span class="odesk-chip">${esc(o.status_label)}</span></div>
-      ${banner}${failure}${eggs}
-      <h3 class="odesk-name">${esc(o.customer_name)}</h3>
-      <p class="odesk-address"><strong>${esc(o.address.main)}</strong>${o.address.sub ? `<span>${esc(o.address.sub)}</span>` : ""}${o.address.reference ? `<span>Ref.: ${esc(o.address.reference)}</span>` : ""}</p>
-      <div class="odesk-money"><span>${o.payment.paid_ahead ? "JÁ PAGO" : "COBRAR"}</span><strong>${esc(o.total_label)}</strong><small>${esc(o.payment.label || "Forma a confirmar")}</small></div>
-      <button type="button" class="odesk-btn odesk-btn-outline" data-act="items">📋 Ver produtos (${o.item_count})</button>
-      ${card.maps_url ? `<div class="odesk-locator"><a class="odesk-btn odesk-btn-primary" href="${esc(card.maps_url)}" target="_blank" rel="noopener">🧭 Abrir no Maps</a></div>` : ""}
-      <p class="odesk-hint">Para confirmar a entrega, entre com seu e-mail e senha.</p>
-    </article>`;
-      return;
-    }
     host.innerHTML = `<article class="odesk-card">
       ${photo}
       <label class="odesk-btn odesk-btn-outline odesk-file">📷 ${card.photo ? "Trocar a foto da casa" : "Tirar foto da casa"}

@@ -35,23 +35,26 @@
   // O botão "Atualizar o localizador" lê o GPS do aparelho: só faz sentido no celular/tablet, na porta do cliente.
   const touchDevice = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
-  // Consulta sem login (tela de entrada da página de Entregas): só o cartão do pedido, nenhuma ação.
-  const publicCall = (action, payload) => {
-    if (action !== "desk_find") return Promise.reject(new Error("desk_public_only"));
-    return send("desk_public_find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: payload && payload.code }) }, true);
-  };
-  function mountPublicDesk() {
+  // Mesa sem login (tela de entrada da página de Entregas): o entregador só digita o código do pedido. Nada vai com credencial.
+  const guestCall = (action, payload) => send(action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) }, true);
+  function guestUpload(action, fields, file) {
+    const body = new FormData();
+    Object.entries(fields || {}).forEach(([name, value]) => body.append(name, value));
+    if (file) body.append(file.name, file.blob, file.filename);
+    return send(action, { method: "POST", body }, true);
+  }
+  function mountGuestDesk() {
     const root = $("public-desk-root");
     if (!root) return;
-    import("../entregador/order-desk.js?v=4").then((module) => module.mountOrderDesk(root, { call: publicCall, readOnly: true }))
-      .catch(() => { root.innerHTML = '<p class="delivery-empty">Não foi possível abrir a consulta. Recarregue a página.</p>'; });
+    import("../entregador/order-desk.js?v=5").then((module) => module.mountOrderDesk(root, { call: guestCall, upload: guestUpload, canSaveLocation: touchDevice() }))
+      .catch(() => { root.innerHTML = '<p class="delivery-empty">Não foi possível abrir a busca de pedidos. Recarregue a página.</p>'; });
   }
 
   // ---------- mesa de entregas ----------
   function mountDesk() {
     if (state.desk) return Promise.resolve(state.desk);
     if (!state.deskLoading) {
-      state.deskLoading = import("../entregador/order-desk.js?v=4").then((module) => {
+      state.deskLoading = import("../entregador/order-desk.js?v=5").then((module) => {
         state.desk = module.mountOrderDesk($("delivery-desk-root"), { call, upload, canSaveLocation: touchDevice() });
         return state.desk;
       }).catch((error) => {
@@ -74,7 +77,7 @@
     await load();
   }
   if (deskPage) {
-    mountPublicDesk();
+    mountGuestDesk();
     document.addEventListener("dona-admin-ready", () => { void openDeskPage(); });
     if ($("admin-app") && !$("admin-app").hidden) void openDeskPage();
   }
