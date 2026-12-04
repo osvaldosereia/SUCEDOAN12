@@ -856,6 +856,7 @@
   }
   function listMenu() {
     openSheet(`<div class="menu">
+      <button type="button" data-menu="fullscreen">⛶ Tela cheia</button>
       <button type="button" data-menu="push">🔔 Avisos com a tela fechada</button>
       <button type="button" data-menu="sound">${state.sound ? "🔔 Som de aviso: ligado" : "🔕 Som de aviso: desligado"}</button>
       <button type="button" data-menu="labels-manage">🏷️ Criar e editar etiquetas</button>
@@ -936,6 +937,7 @@
     else if (action === "ana-off") { closeSheet(); void setAna(false); }
     else if (action === "refresh") { closeSheet(); void refreshNow(); }
     else if (action === "push") void pushSheet();
+    else if (action === "fullscreen") void fullscreenSheet();
     else if (action === "sound") { state.sound = !state.sound; store.set(LS.sound, state.sound); if (state.sound) beep(); listMenu(); }
     else if (action === "admin") location.href = "./";
     else if (action === "logout") { closeSheet(); $("admin-logout").click(); }
@@ -971,6 +973,18 @@
   async function currentSubscription() {
     if (!pushSupported()) return null;
     try { const reg = await navigator.serviceWorker.getRegistration("./"); return reg ? await reg.pushManager.getSubscription() : null; } catch (_) { return null; }
+  }
+  // Tela cheia de verdade: no Android o navegador deixa pedir; no iPhone só instalando na tela inicial (abre sem nenhuma barra).
+  async function fullscreenSheet() {
+    const root = document.documentElement;
+    if (standalone()) { openSheet('<h3>⛶ Tela cheia</h3><p class="list-status" style="font-size:.92rem;padding:0 6px 10px">O atendimento já está aberto como aplicativo, sem as barras do navegador.</p>'); return; }
+    if (root.requestFullscreen && !isIos()) {
+      try { await root.requestFullscreen({ navigationUI: "hide" }); closeSheet(); return; } catch (_) { /* cai nas instruções */ }
+    }
+    const steps = isIos()
+      ? "Toque em Compartilhar (□↑) e depois em “Adicionar à Tela de Início”. Abra o atendimento pelo ícone novo: ele abre sem as barras do Safari."
+      : "No menu do navegador (⋮), escolha “Instalar app” ou “Adicionar à tela inicial”. Abra o atendimento pelo ícone novo: ele abre sem as barras do navegador.";
+    openSheet(`<h3>⛶ Tela cheia</h3><p class="list-status" style="font-size:.92rem;padding:0 6px 10px">${esc(steps)}</p>`);
   }
   async function pushSheet() {
     const sub = await currentSubscription();
@@ -1041,8 +1055,14 @@
 
   // Altura visível de verdade (sem as barras do navegador e acompanhando o teclado): o campo de escrever nunca fica escondido.
   const fitHeight = () => {
-    const height = Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight);
-    if (height > 200) document.documentElement.style.setProperty("--app-h", height + "px");
+    const root = document.documentElement;
+    const view = window.visualViewport;
+    const visible = Math.round(view ? view.height : window.innerHeight);
+    // Normal: a tela usa top/bottom 0 e o navegador cuida das barras. Teclado aberto sem a página encolher (iPhone): usa a área visível.
+    const keyboard = Boolean(view) && root.clientHeight - visible > 120 && visible > 120;
+    root.classList.toggle("kb-open", keyboard);
+    if (keyboard) { root.style.setProperty("--app-h", visible + "px"); root.style.setProperty("--app-top", Math.round(view.offsetTop || 0) + "px"); }
+    else { root.style.removeProperty("--app-h"); root.style.removeProperty("--app-top"); }
     if (window.scrollY) window.scrollTo(0, 0);
   };
   fitHeight();
