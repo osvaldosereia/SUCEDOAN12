@@ -31,6 +31,12 @@ revoke all on public.pix_receipt_reads_v1 from public, anon, authenticated;
 grant select, insert, update, delete on public.attendance_notes_v1 to service_role;
 grant select, insert, update, delete on public.pix_receipt_reads_v1 to service_role;
 
+-- Chave do Admin (Admin › WhatsApp › ANA): "Comprovante de Pix". Começa ligada; dá para desligar sem publicar nada.
+alter table public.whatsapp_ana_switches_v1 drop constraint if exists whatsapp_ana_switches_v1_feature_check;
+alter table public.whatsapp_ana_switches_v1 add constraint whatsapp_ana_switches_v1_feature_check
+  check (feature in ('ANA_BUTTONS','ANA_PHOTOS','ANA_VOICE','ANA_FOLLOWUP','ANA_ORDERS','ANA_PIX_RECEIPT'));
+insert into public.whatsapp_ana_switches_v1 (feature, mode) values ('ANA_PIX_RECEIPT', 'on') on conflict (feature) do nothing;
+
 -- A partir de agora: só mensagens novas (as de antes não viram aviso).
 insert into public.pix_receipt_reads_v1 (message_id, conversation_id, status, attempts)
 select m.id, m.conversation_id, 'skipped', 0

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  RECEIPT_SCHEMA, matchOrders, mediaKind, normalizeReceipt, pendingCandidates, receiptNote,
+  RECEIPT_SCHEMA, hasRecentOrder, matchOrders, mediaKind, normalizeReceipt, pendingCandidates, receiptNote,
 } from "../supabase/functions/_shared/pix-receipt-v1.mjs";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -94,4 +94,22 @@ test("comprovante: conversa mostra o aviso interno (cartão amarelo) e a API só
   assert.match(js, /if \(message\.direction === "internal"\) return noteHtml\(message\)/);
   assert.match(js, /Só a equipe vê/);
   assert.match(read("site/admin/atendimento.css"), /\.note-card \{/);
+});
+
+test("comprovante: só lê imagem de cliente com pedido recente (economiza a leitura) e tem chave no Admin", () => {
+  const now = Date.parse("2026-12-04T15:00:00Z");
+  const day = 86400000;
+  assert.equal(hasRecentOrder([{ created_at: new Date(now - 2 * day).toISOString(), status: "new" }], { now }), true);
+  assert.equal(hasRecentOrder([{ created_at: new Date(now - 9 * day).toISOString(), status: "new" }], { now }), false);
+  assert.equal(hasRecentOrder([{ created_at: new Date(now - 1 * day).toISOString(), status: "cancelled" }], { now }), false);
+  assert.equal(hasRecentOrder([], { now }), false);
+  assert.equal(hasRecentOrder(null, { now }), false);
+  const fn = read("supabase/functions/whatsapp-pix-receipt-v1/index.ts");
+  assert.match(fn, /no_recent_order/);
+  assert.match(fn, /feature", "ANA_PIX_RECEIPT"/);
+  assert.match(fn, /switch_off/);
+  assert.match(read("supabase/functions/_shared/ana-switches-v1.mjs"), /key: 'ANA_PIX_RECEIPT'/);
+  const sql = read("supabase/migrations/20261204200000_pix_receipts_v1.sql");
+  assert.match(sql, /'ANA_PIX_RECEIPT'\)\);/);
+  assert.match(sql, /values \('ANA_PIX_RECEIPT', 'on'\)/);
 });

@@ -6,6 +6,7 @@
 export const RECEIPT_WINDOW_MINUTES = 180;
 export const RECEIPT_MAX_ATTEMPTS = 3;
 export const RECEIPT_BATCH = 6;
+export const ORDER_RECENT_DAYS = 7;
 export const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 export const PDF_MAX_BYTES = 10 * 1024 * 1024;
 export const IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -108,4 +109,12 @@ export function mediaKind(mime) {
   if (IMAGE_MIMES.has(type)) return { kind: "image", mime: type, max: IMAGE_MAX_BYTES };
   if (type === "application/pdf") return { kind: "pdf", mime: type, max: PDF_MAX_BYTES };
   return null;
+}
+
+// Só vale ler a imagem de quem tem pedido recente (comprovante só faz sentido de quem comprou): evita gastar leitura em foto de produto, portão etc.
+export function hasRecentOrder(orders, { now = Date.now(), days = ORDER_RECENT_DAYS } = {}) {
+  return (Array.isArray(orders) ? orders : []).some((order) => {
+    const at = new Date(order?.created_at).getTime();
+    return Number.isFinite(at) && now - at <= days * 86400000 && String(order?.status || "") !== "cancelled";
+  });
 }

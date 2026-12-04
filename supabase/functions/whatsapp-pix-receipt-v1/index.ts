@@ -1,8 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { keysMatch } from "../_shared/order-alert-v1.mjs";
+import { effectiveSwitchMode } from "../_shared/ana-switches-v1.mjs";
 import {
   RECEIPT_BATCH, RECEIPT_INSTRUCTIONS, RECEIPT_MAX_ATTEMPTS, RECEIPT_SCHEMA, RECEIPT_WINDOW_MINUTES,
-  matchOrders, mediaKind, normalizeReceipt, pendingCandidates, receiptNote,
+  hasRecentOrder, matchOrders, mediaKind, normalizeReceipt, pendingCandidates, receiptNote,
 } from "../_shared/pix-receipt-v1.mjs";
 
 // Comprovante de Pix: a cada minuto o agendamento do banco chama action=sweep com a chave interna.
@@ -77,7 +78,20 @@ async function customerOrders(conversationId: string) {
   return orders.error ? null : (orders.data || []);
 }
 
-async function processMessage(apiKey: string, message: any, options: { dry?: boolean } = {}) {
+// Chave do Admin (Admin › WhatsApp › ANA) vale mais que o segredo do Supabase; sem nenhuma das duas, fica desligado.
+async function enabled() {
+  let override: string | undefined;
+  try {
+    const row = await db.from("whatsapp_ana_switches_v1").select("mode").eq("feature", "ANA_PIX_RECEIPT").maybeSingle();
+    if (!row.error && row.data?.mode) override = String(row.data.mode);
+  } catch { /* sem a tabela: vale o segredo */ }
+  return effectiveSwitchMode(override, Deno.env.get("ANA_PIX_RECEIPT")) === "on";
+}
+
+async function processMessage(apiKey: string, message: any, options: { dry?: boolean; force?: boolean } = {}) {
+  // Só lê imagem de cliente com pedido recente (os pedidos também servem para comparar o valor depois).
+  const orders = await customerOrders(message.conversation_id);
+  if (!options.force && !hasRecentOrder(orders)) return { status: "skipped", reason: "no_recent_order" };
   const cache = await db.from("attendance_media_cache_v1").select("object_path,mime_type").eq("message_id", message.id).maybeSingle();
   if (cache.error) throw cache.error;
   if (!cache.data) {
@@ -93,7 +107,6 @@ async function processMessage(apiKey: string, message: any, options: { dry?: boo
   const read = await readFile(apiKey, bytes, media);
   if (!read.ok) return { status: "retry", reason: read.error, detail: read.detail };
   if (!read.receipt.is_pix_receipt) return { status: "not_receipt", receipt: read.receipt };
-  const orders = await customerOrders(message.conversation_id);
   const match = orders && read.receipt.amount_cents != null ? matchOrders(read.receipt.amount_cents, orders) : (orders ? matchOrders(null, orders) : null);
   const note = receiptNote(read.receipt, match);
   if (options.dry) return { status: "receipt", receipt: read.receipt, note, dry: true };
@@ -115,13 +128,14 @@ async function record(message: any, outcome: any, attempts: number) {
 }
 
 async function sweep(input: any) {
+  if (!input.message_id && !(await enabled())) return { ok: true, processed: 0, skipped: "switch_off" };
   const apiKey = await openAiKey();
   if (!apiKey) return { ok: true, processed: 0, skipped: "openai_not_configured" };
   // Teste manual de uma mensagem (sem gravar nada com dry_run).
   if (input.message_id) {
     const found = await db.from("whatsapp_messages_v1").select("id,conversation_id,direction,message_type,created_at").eq("id", String(input.message_id)).maybeSingle();
     if (!found.data) return { ok: false, error: "message_not_found" };
-    const outcome = await processMessage(apiKey, found.data, { dry: input.dry_run !== false });
+    const outcome = await processMessage(apiKey, found.data, { dry: input.dry_run !== false, force: input.force === true });
     return { ok: true, outcome };
   }
   const since = new Date(Date.now() - RECEIPT_WINDOW_MINUTES * 60000).toISOString();

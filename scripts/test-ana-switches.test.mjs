@@ -11,8 +11,9 @@ test('chave do Admin vale mais que o segredo; sem linha vale o segredo', () => {
   assert.equal(effectiveSwitchMode(undefined, 'qualquer'), 'off');
   assert.equal(effectiveSwitchMode(undefined, undefined), 'off');
 });
-test('só as cinco chaves conhecidas', () => {
-  assert.equal(ANA_SWITCHES.length, 5);
+test('só as seis chaves conhecidas', () => {
+  assert.equal(ANA_SWITCHES.length, 6);
+  assert.ok(isSwitchKey('ANA_PIX_RECEIPT'));
   assert.ok(isSwitchKey('ANA_BUTTONS'));
   assert.ok(!isSwitchKey('ANA_X'));
 });
