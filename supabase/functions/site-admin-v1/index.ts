@@ -2982,7 +2982,18 @@ async function completeOrderSeparation(input: any) {
   }
 
   const applied = await db.rpc("ops2_apply_order_separation_stock_v2", { p_order_id: id });
-  if (applied.error) throw applied.error;
+  if (applied.error) {
+    // Saldo do produto no sistema menor do que o separado: diz qual produto é, em vez de uma mensagem genérica.
+    const below = /separation_stock_below_zero:([0-9a-f-]{36}):(-?[0-9.]+)/i.exec(String(applied.error.message || ""));
+    if (below) {
+      const product = await db.from("products").select("name,stock").eq("id", below[1]).maybeSingle();
+      const name = clean(product.data?.name, 120) || "um produto";
+      const missing = Math.abs(Number(below[2]));
+      return { error: "separation_stock_below_zero", status: 409, product_id: below[1],
+        message: `O estoque de "${name}" está em ${Number(product.data?.stock ?? 0)} no sistema, mas a separação usou mais ${Number.isFinite(missing) ? missing : ""} unidade(s) do que há. Corrija o estoque desse produto em Produtos e conclua a separação de novo.` };
+    }
+    throw applied.error;
+  }
   if (applied.data?.ok !== true) {
     const code = String(applied.data?.error || "separation_stock_update_failed");
     if (code.includes("stock_authority")) return { error: code, status: 409, message: "O saldo de estoque é controlado pelo cadastro de produtos do Supabase." };
