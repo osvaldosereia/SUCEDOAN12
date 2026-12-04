@@ -2,7 +2,8 @@
   "use strict";
   // Etiquetas de volume 10x15 cm para impressora térmica (uma por volume), a partir do pedido aberto em Pedidos.
   // Todas saem iguais: o total de volumes pode mudar, então a etiqueta não diz quantos são.
-  // No rodapé fica "VOLUMES" com 6 quadros (1 a 6) para a expedição marcar um X, com caneta, no total de volumes.
+  // No rodapé fica "VOLUMES" com 6 quadros (1 a 6) para a expedição marcar um X, com caneta, no total de volumes
+  // e, depois deles, uma linha sem quadro para escrever o número quando forem mais de 6.
   const MM = 72 / 25.4;
   const PAGE_W = Math.round(100 * MM * 100) / 100;   // 100 mm
   const PAGE_H = Math.round(150 * MM * 100) / 100;   // 150 mm
@@ -64,7 +65,35 @@
     return kept;
   }
 
+  // Rodapé igual na etiqueta e no pedido: "VOLUMES", 6 quadros numerados (a expedição faz um X no total)
+  // e, depois deles, um espaço só com a linha de baixo, sem quadro, para escrever o número quando passar de 6.
   const VOLUME_BOXES = 6;
+  const FOOTER = (() => {
+    const boxH = 104, gap = 14, boxW = 84;
+    const boxTop = PX_H - 44 - boxH;
+    const captionY = boxTop - 58;
+    return { boxH, gap, boxW, boxTop, captionY, top: captionY - 24 };
+  })();
+
+  // Desenha o rodapé e devolve até onde o conteúdo de cima pode descer.
+  function drawVolumeFooter(ctx) {
+    const { boxH, gap, boxW, boxTop, captionY } = FOOTER;
+    const margin = 60;
+    ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    ctx.font = `800 44px ${FONT}`; ctx.fillText("VOLUMES", margin, captionY);
+    ctx.lineWidth = 5;
+    ctx.font = `700 52px ${FONT}`; ctx.textAlign = "center";
+    for (let n = 1; n <= VOLUME_BOXES; n += 1) {
+      const x = margin + (n - 1) * (boxW + gap);
+      ctx.strokeRect(x, boxTop, boxW, boxH);
+      ctx.fillText(String(n), x + boxW / 2, boxTop + (boxH - 52) / 2 + 2);
+    }
+    const lineX = margin + VOLUME_BOXES * (boxW + gap);
+    ctx.fillRect(lineX, boxTop + boxH - 2.5, PX_W - margin - lineX, 5);
+    ctx.textAlign = "left";
+    return FOOTER.top;
+  }
+
   function drawLabel(data) {
     const canvas = document.createElement("canvas");
     canvas.width = PX_W; canvas.height = PX_H;
@@ -73,23 +102,7 @@
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top"; ctx.textAlign = "left";
     const margin = 60, inner = PX_W - margin * 2;
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PX_W - 28, PX_H - 28);
-
-    // rodapé: VOLUMES + 6 quadros numerados (a expedição faz um X no total de volumes)
-    const boxH = 104, gap = 14;
-    const boxW = Math.floor((inner - gap * (VOLUME_BOXES - 1)) / VOLUME_BOXES);
-    const rowW = boxW * VOLUME_BOXES + gap * (VOLUME_BOXES - 1);
-    const boxTop = PX_H - 44 - boxH;
-    const captionY = boxTop - 58;
-    ctx.font = `800 44px ${FONT}`; ctx.fillText("VOLUMES", margin, captionY);
-    ctx.lineWidth = 5;
-    ctx.font = `700 52px ${FONT}`; ctx.textAlign = "center";
-    for (let n = 1; n <= VOLUME_BOXES; n += 1) {
-      const x = margin + Math.round((inner - rowW) / 2) + (n - 1) * (boxW + gap);
-      ctx.strokeRect(x, boxTop, boxW, boxH);
-      ctx.fillText(String(n), x + boxW / 2, boxTop + (boxH - 52) / 2 + 2);
-    }
-    ctx.textAlign = "left";
-    const contentBottom = captionY - 24;
+    const contentBottom = drawVolumeFooter(ctx);
 
     // topo: pedido, o maior possível na largura
     ctx.font = `700 38px ${FONT}`; ctx.fillText("PEDIDO", margin, 44);
@@ -174,7 +187,7 @@
     dialog.innerHTML = `<div class="orders-dialog-body"><header class="orders-dialog-heading"><div><p class="eyebrow">Etiqueta 10x15 · impressora térmica</p><h2 id="order-labels-title">Etiquetas</h2></div><button class="icon-button" type="button" data-labels-close aria-label="Fechar">×</button></header>
       <p id="order-labels-note" class="admin-muted"></p>
       <label class="labels-count">Quantidade de etiquetas <input id="order-labels-count" type="number" min="1" max="12" step="1" inputmode="numeric"></label>
-      <p class="admin-muted">As etiquetas saem todas iguais. Marque um X, com caneta, no quadro do total de volumes.</p>
+      <p class="admin-muted">As etiquetas saem todas iguais. Marque um X, com caneta, no quadro do total de volumes (mais de 6: escreva o número na linha).</p>
       <p id="order-labels-status" class="form-message" role="status" aria-live="polite"></p>
       <footer class="orders-dialog-actions"><button id="order-labels-print" class="button button-primary" type="button">Imprimir</button><button id="order-labels-download" class="button button-outline" type="button">Baixar PDF</button><button class="button button-outline" type="button" data-labels-close>Fechar</button></footer></div>`;
     document.body.appendChild(dialog);
@@ -265,5 +278,5 @@
     return total;
   }
 
-  window.DonaOrderLabels = { printDirect, open, deliver, clampCount, drawLabel, buildPdf, phonePretty, describe };
+  window.DonaOrderLabels = { printDirect, open, deliver, clampCount, drawLabel, drawVolumeFooter, volumeFooterTop: FOOTER.top, buildPdf, phonePretty, describe };
 })();

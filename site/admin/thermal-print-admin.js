@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   // Impressão direta em impressora térmica (sem abrir a tela de impressão), via QZ Tray instalado no computador da loja.
-  // Duas impressoras (podem ser a mesma): etiqueta 10x15 cm (volumes da cesta) e pedido 10x15 cm (lista de produtos).
+  // Duas impressoras (podem ser a mesma): etiqueta 10x15 cm (volumes da cesta) e pedido 10x15 cm (uma folha com entrega, pagamento e volumes).
   // O nome de cada impressora é escolhido em "Impressoras" e fica guardado neste navegador.
   const QZ_SRC = "https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js";
   const STORE_KEY = "dona-thermal-printers-v1";
@@ -63,11 +63,11 @@
   async function printLabels(canvases) { return printCanvases("label", canvases, { widthMm: 100, heightMm: 150 }); }
 
   // ---------- pedido 10x15 cm ----------
-  // Mesmo papel da etiqueta (800x1200 px, ~203 dpi). Lista longa continua em outras folhas 10x15, cada uma com o código do pedido.
+  // Uma folha só, do mesmo tamanho da etiqueta (800x1200 px, ~203 dpi): dados da entrega, pagamento e total e, no rodapé,
+  // os mesmos quadros de VOLUMES da etiqueta. Não leva a lista de produtos.
   const PAGE_W = 800, PAGE_H = 1200;
   const MARGIN = 60, INNER = PAGE_W - MARGIN * 2;
-  const TOP = 44, FOOTER = 78;                       // reserva do rodapé ("Página 1 de 2")
-  const LIMIT = PAGE_H - FOOTER;
+  const TOP = 44;
   const fontOf = (weight, size) => `${weight} ${size}px ${FONT}`;
 
   // Quebra o texto em linhas dentro da largura; palavra maior que a linha é partida letra a letra.
@@ -100,121 +100,90 @@
     return kept;
   }
 
-  // Monta as folhas do pedido como listas de desenhos (sem tocar no canvas), para poder medir e testar.
-  // `ctx` só precisa de `font` e `measureText`.
+  // Monta a folha como uma lista de desenhos (sem tocar no canvas), para poder medir e testar.
+  // `ctx` só precisa de `font` e `measureText`. Tudo termina acima do rodapé de volumes.
   function layoutTicket(ctx, data) {
-    const pages = [];
-    let ops = null, y = 0;
+    const ops = [];
+    const limit = (window.DonaOrderLabels?.volumeFooterTop || 970) - 14;
     const measure = (font, value) => { ctx.font = font; return ctx.measureText(value).width; };
     const text = (value, x, top, font, align = "left") => ops.push({ type: "text", text: String(value), x, y: top, font, align });
     const rule = (top, height = 4) => ops.push({ type: "rect", x: MARGIN, y: top, w: INNER, h: height });
+    const lines = (value, font, max, width = INNER) => { ctx.font = font; return fitLines(ctx, value, width, max); };
+    let y = TOP;
 
-    // código do pedido, o maior que couber na largura
-    const code = (value, start, top) => {
-      let size = start;
-      while (measure(fontOf(900, size), value) > INNER && size > 56) size -= 6;
-      text(value, MARGIN, top, fontOf(900, size));
-      return size;
-    };
-    const header = (continued) => {
-      ops = []; pages.push(ops);
-      text("PEDIDO", MARGIN, TOP, fontOf(700, continued ? 28 : 34));
-      text("Dona Antônia", PAGE_W - MARGIN, TOP + 2, fontOf(700, 30), "right");
-      const top = TOP + (continued ? 34 : 42);
-      const size = code(data.number, continued ? 84 : 128, top);
-      y = top + size + (continued ? 14 : 16);
-      if (continued) { rule(y); y += 18; }
-    };
-    const room = (height) => { if (y + height > LIMIT) header(true); };
-    const block = (value, { size = 32, weight = 700, max = 4, step = size + 8 } = {}) => {
-      const font = fontOf(weight, size);
-      ctx.font = font;
-      for (const line of fitLines(ctx, value, INNER, max)) { room(step); text(line, MARGIN, y, font); y += step; }
-    };
+    // topo: pedido, o maior possível na largura
+    text("PEDIDO", MARGIN, y, fontOf(700, 34));
+    text("Dona Antônia", PAGE_W - MARGIN, y + 2, fontOf(700, 30), "right");
+    y += 42;
+    let size = 150;
+    while (measure(fontOf(900, size), data.number) > INNER && size > 56) size -= 6;
+    text(data.number, MARGIN, y, fontOf(900, size));
+    y += size + 16;
 
-    header(false);
+    const basketFont = fontOf(700, 34);
+    if (data.basket) { for (const line of lines(data.basket, basketFont, 2)) { text(line, MARGIN, y, basketFont); y += 42; } y += 4; }
 
     // entrega (o que mais importa para a rota) e, discreto, quando o pedido foi feito
     const deliveryFont = fontOf(900, 38), madeFont = fontOf(600, 24);
     const delivery = data.delivery ? "ENTREGA: " + data.delivery : "";
     const made = data.createdAt ? "Feito em " + data.createdAt : "";
     if (delivery) text(delivery, MARGIN, y, deliveryFont);
-    if (delivery && made && measure(deliveryFont, delivery) + measure(madeFont, made) + 24 <= INNER) { text(made, PAGE_W - MARGIN, y + 12, madeFont, "right"); made && (y += 46); }
+    if (delivery && made && measure(deliveryFont, delivery) + measure(madeFont, made) + 24 <= INNER) { text(made, PAGE_W - MARGIN, y + 12, madeFont, "right"); y += 46; }
     else {
       if (delivery) y += 46;
       if (made) { text(made, MARGIN, y, madeFont); y += 32; }
     }
     y += 4; rule(y); y += 18;
 
-    block(data.name, { size: 42, weight: 800, max: 2, step: 50 });
-    if (data.phone) block(data.phone, { size: 38, weight: 800, max: 1, step: 46 });
-    block(data.address, { size: 32, weight: 700, max: 4, step: 40 });
-    if (data.reference) block(data.reference, { size: 28, weight: 600, max: 2, step: 34 });
-    y += 10;
+    // cliente e endereço
+    const nameFont = fontOf(800, 44), phoneFont = fontOf(800, 40), addressFont = fontOf(700, 34), referenceFont = fontOf(600, 30);
+    const nameLines = lines(data.name, nameFont, 2);
+    const referenceLines = data.reference ? lines(data.reference, referenceFont, 2) : [];
 
-    // pagamento e total em destaque
+    // quadro do pagamento e total
     const total = (data.totals[data.totals.length - 1] || ["TOTAL", ""])[1];
-    const totalFont = fontOf(900, 52);
+    const totalFont = fontOf(900, 52), payFont = fontOf(800, 34);
     const totalWidth = measure(totalFont, total);
-    ctx.font = fontOf(800, 34);
-    const payLines = data.payment ? fitLines(ctx, data.payment, INNER - totalWidth - 70, 2) : [];
+    const payLines = data.payment ? lines(data.payment, payFont, 2, INNER - totalWidth - 70) : [];
     const boxH = 16 + 24 + 6 + Math.max(56, payLines.length * 40) + 16;
-    room(boxH + 20);
+
+    // o endereço ocupa o que sobrar (no mínimo 2 linhas), sem passar do quadro do pagamento
+    const below = (referenceLines.length ? referenceLines.length * 36 + 10 : 0) + boxH + 20;
+    const roomForAddress = limit - (y + nameLines.length * 52 + (data.phone ? 48 : 0)) - below;
+    const addressLines = lines(data.address, addressFont, Math.max(2, Math.min(5, Math.floor(roomForAddress / 42))));
+
+    for (const line of nameLines) { text(line, MARGIN, y, nameFont); y += 52; }
+    if (data.phone) { text(data.phone, MARGIN, y, phoneFont); y += 48; }
+    for (const line of addressLines) { text(line, MARGIN, y, addressFont); y += 42; }
+    if (referenceLines.length) { y += 6; for (const line of referenceLines) { text(line, MARGIN, y, referenceFont); y += 36; } y += 4; }
+    y += 6;
+
     ops.push({ type: "box", x: MARGIN, y, w: INNER, h: boxH, lineWidth: 5 });
     if (payLines.length) text("PAGAMENTO", MARGIN + 22, y + 16, fontOf(700, 24));
     text("TOTAL", PAGE_W - MARGIN - 22, y + 16, fontOf(700, 24), "right");
-    payLines.forEach((line, index) => text(line, MARGIN + 22, y + 48 + index * 40, fontOf(800, 34)));
+    payLines.forEach((line, index) => text(line, MARGIN + 22, y + 48 + index * 40, payFont));
     text(total, PAGE_W - MARGIN - 22, y + 42, totalFont, "right");
-    y += boxH + 22;
+    y += boxH + 18;
 
-    // produtos
-    room(40 + 46 + 12); text("PRODUTOS", MARGIN, y, fontOf(800, 28)); y += 34; rule(y, 3); y += 12;
-    const itemFont = fontOf(700, 28);
-    for (const item of data.items) {
-      const label = `${item.quantity}x ${item.name}`;
-      const price = brl.format(item.total);
-      const priceWidth = measure(itemFont, price);
-      ctx.font = itemFont;
-      const lines = fitLines(ctx, label, INNER - priceWidth - 18, 5);
-      room(lines.length * 34 + 10);
-      lines.forEach((line, index) => {
-        text(line, MARGIN, y, itemFont);
-        if (index === 0) text(price, PAGE_W - MARGIN, y, itemFont, "right");
-        y += 34;
-      });
-      y += 9;
+    // com o que sobrar: observações do pedido e, se couber, produtos/entrega
+    const noteFont = fontOf(700, 28);
+    if (data.notes && limit - y >= 36) {
+      for (const line of lines("Obs.: " + data.notes, noteFont, Math.min(5, Math.floor((limit - y) / 34)))) { text(line, MARGIN, y, noteFont); y += 34; }
+      y += 6;
     }
-    if (!data.items.length) { room(44); text("Sem produtos neste pedido.", MARGIN, y, fontOf(600, 28)); y += 44; }
-
-    // fechamento: valores, pagamento e observações ficam juntos na última folha.
-    // Pedido de uma folha só já mostra total e pagamento no quadro do topo: o fechamento fica só com o que falta (produtos, entrega, observações).
-    ctx.font = fontOf(700, 28);
-    const notes = data.notes ? fitLines(ctx, "Obs.: " + data.notes, INNER, 6) : [];
-    const notesH = notes.length ? 8 + notes.length * 34 : 0;
-    ctx.font = fontOf(800, 28);
-    const payment = data.payment ? fitLines(ctx, "Pagamento: " + data.payment, INNER, 2) : [];
     const parts = data.totals.slice(0, -1);
-    const fullH = 18 + parts.length * 40 + 54 + payment.length * 36 + 8 + notesH;
-    const compactH = parts.length || notes.length ? 18 + parts.length * 40 + notesH : 0;
-    const compact = pages.length === 1 && y + compactH <= LIMIT;
-    const before = pages.length;
-    if (!compact) room(fullH);
-    if (compact && !compactH) return pages;
-    if (pages.length === before) { rule(y, 3); y += 18; }   // folha nova já começa com a linha do cabeçalho
-    (compact ? parts : data.totals).forEach(([label, value], index, rows) => {
-      const last = !compact && index === rows.length - 1;
-      const font = fontOf(last ? 900 : 700, last ? 38 : 28);
-      text(label, MARGIN, y, font); text(value, PAGE_W - MARGIN, y, font, "right"); y += last ? 54 : 40;
-    });
-    if (!compact) for (const line of payment) { text(line, MARGIN, y, fontOf(800, 28)); y += 36; }
-    if (notes.length) { y += 8; for (const line of notes) { text(line, MARGIN, y, fontOf(700, 28)); y += 34; } }
-    return pages;
+    if (parts.length && limit - y >= parts.length * 38) {
+      for (const [label, value] of parts) { text(label, MARGIN, y, fontOf(700, 28)); text(value, PAGE_W - MARGIN, y, fontOf(700, 28), "right"); y += 38; }
+    }
+    return ops;
   }
 
-  function renderPage(ops, index, count) {
+  // A folha pronta (canvas): borda, o conteúdo e o rodapé de volumes igual ao da etiqueta.
+  function drawTicket(data) {
     const canvas = document.createElement("canvas");
     canvas.width = PAGE_W; canvas.height = PAGE_H;
     const ctx = canvas.getContext("2d");
+    const ops = layoutTicket(ctx, data);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PAGE_W, PAGE_H);
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.textBaseline = "top";
     ctx.lineWidth = 6; ctx.strokeRect(14, 14, PAGE_W - 28, PAGE_H - 28);
@@ -223,18 +192,8 @@
       else if (op.type === "box") { ctx.lineWidth = op.lineWidth || 4; ctx.strokeRect(op.x, op.y, op.w, op.h); }
       else { ctx.font = op.font; ctx.textAlign = op.align; ctx.fillText(op.text, op.x, op.y); }
     }
-    if (count > 1) {
-      ctx.font = fontOf(800, 32); ctx.textAlign = "right"; ctx.fillText(`Página ${index + 1} de ${count}`, PAGE_W - MARGIN, PAGE_H - 74);
-      if (index < count - 1) { ctx.textAlign = "left"; ctx.font = fontOf(700, 28); ctx.fillText("continua na próxima folha", MARGIN, PAGE_H - 72); }
-    }
+    window.DonaOrderLabels?.drawVolumeFooter?.(ctx);
     return canvas;
-  }
-
-  // Uma ou mais folhas 10x15 cm (canvas), na ordem de impressão.
-  function drawTicketPages(data) {
-    const probe = document.createElement("canvas").getContext("2d");
-    const pages = layoutTicket(probe, data);
-    return pages.map((ops, index) => renderPage(ops, index, pages.length));
   }
 
   const knownDate = (value) => (/n[ãa]o informada/i.test(String(value || "")) ? "" : String(value || ""));
@@ -243,25 +202,21 @@
     const order = detail?.order || {};
     const info = givenInfo || window.__donaOrderPrintInfo || {};
     const describe = window.DonaOrderLabels?.describe?.(detail) || {};
-    const items = (Array.isArray(detail?.items) ? detail.items : []).map((item) => ({
-      name: String(item.name || "Produto"), quantity: Number(item.quantity || 0), total: Number(item.line_total ?? Number(item.unit_price || 0) * Number(item.quantity || 0)),
-    }));
     const totals = [];
     const subtotal = Number(order.subtotal ?? NaN), delivery = Number(order.delivery_fee ?? NaN), total = Number(order.total ?? NaN);
     if (Number.isFinite(subtotal) && Number.isFinite(delivery) && delivery > 0) { totals.push(["Produtos", brl.format(subtotal)], ["Entrega", brl.format(delivery)]); }
-    totals.push(["TOTAL", brl.format(Number.isFinite(total) ? total : items.reduce((sum, item) => sum + item.total, 0))]);
+    totals.push(["TOTAL", Number.isFinite(total) ? brl.format(total) : "—"]);
     return {
-      number: describe.number || info.number || "", createdAt: knownDate(info.createdAt), name: describe.name || "Cliente", phone: describe.phone || "",
+      number: describe.number || info.number || "", basket: describe.basket || "", createdAt: knownDate(info.createdAt), name: describe.name || "Cliente", phone: describe.phone || "",
       address: describe.address || "", reference: describe.reference || "", delivery: knownDate(info.delivery), payment: info.payment || "",
-      notes: String(order.notes || order.customer_notes || order.observation || "").trim(), items, totals,
+      notes: String(order.notes || order.customer_notes || order.observation || "").trim(), totals,
     };
   }
 
   async function printTicket(detail, info) {
     if (!detail?.order) throw new Error("Abra um pedido antes de imprimir.");
-    return printTicketPages(drawTicketPages(ticketData(detail, info)));
+    return printCanvases("ticket", [drawTicket(ticketData(detail, info))], { widthMm: 100, heightMm: 150 });
   }
-  async function printTicketPages(pages) { return printCanvases("ticket", pages, { widthMm: 100, heightMm: 150 }); }
 
   // ---------- janela "Impressoras" ----------
   function ensureDialog() {
@@ -303,8 +258,8 @@
         const data = { number: "TESTE", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", basket: "Cesta de teste" };
         await printLabels([window.DonaOrderLabels.drawLabel(data)]);
       } else {
-        await printTicketPages(drawTicketPages({ number: "TESTE", createdAt: "", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", delivery: "", payment: "Pix",
-          notes: "", items: [{ name: "Arroz 5kg", quantity: 1, total: 25.9 }, { name: "Feijão 1kg", quantity: 2, total: 17.8 }], totals: [["TOTAL", brl.format(43.7)]] }));
+        await printCanvases("ticket", [drawTicket({ number: "TESTE", basket: "Cesta de teste", createdAt: "", name: "Cliente de teste", phone: "(65) 99999-9999", address: "Rua de teste, 123 · Centro", reference: "", delivery: "", payment: "Pix",
+          notes: "", totals: [["TOTAL", brl.format(43.7)]] })], { widthMm: 100, heightMm: 150 });
       }
       status("Teste enviado para a impressora.");
     } catch (error) { status(error instanceof Error ? error.message : "Não foi possível imprimir o teste."); }
@@ -326,7 +281,7 @@
   }
 
   window.DonaThermalPrint = {
-    isConfigured: (kind) => !!readConfig()[kind], printLabels, printTicket, openSettings, drawTicketPages, layoutTicket, ticketData,
+    isConfigured: (kind) => !!readConfig()[kind], printLabels, printTicket, openSettings, drawTicket, layoutTicket, ticketData,
   };
   document.addEventListener("click", async (event) => {
     if (event.target.closest("#orders-printers-open")) { openSettings(); return; }

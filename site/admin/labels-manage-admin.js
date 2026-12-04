@@ -39,7 +39,7 @@
         </section>
         <section class="labels-manage-section">
           <h3>Volumes por cesta</h3>
-          <p class="admin-muted">Quantas etiquetas saem para cada cesta do pedido. A etiqueta não mostra esse número: a expedição marca com X, a caneta, o quadro do total.</p>
+          <p class="admin-muted">Quantas etiquetas saem para cada cesta do pedido. A etiqueta não mostra esse número: a expedição marca com X, a caneta, o quadro do total (mais de 6: escreve o número na linha).</p>
           <div id="labels-manage-volumes" class="labels-manage-volumes" aria-live="polite"></div>
           <p id="labels-manage-volumes-status" class="form-message" role="status" aria-live="polite"></p>
           <div class="labels-manage-actions"><button id="labels-manage-save" class="button button-primary" type="button" disabled>Salvar volumes</button></div>

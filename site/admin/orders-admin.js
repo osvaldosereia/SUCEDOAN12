@@ -655,7 +655,7 @@
     }
   }
 
-  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 10x15 (uma ou mais folhas). Lança erro se não conseguir.
+  // Imprime direto: "label" = etiquetas 10x15, "ticket" = pedido 10x15 (uma folha). Lança erro se não conseguir.
   async function printKinds(orderId, kinds) {
     const thermal = window.DonaThermalPrint;
     if (!thermal) throw new Error("Impressão direta indisponível. Atualize a página (Ctrl+F5).");
