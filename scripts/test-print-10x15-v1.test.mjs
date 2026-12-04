@@ -190,8 +190,8 @@ test("Admin: pedido e etiqueta saem em 10x15 (térmica) ou A5 (Epson), escolhido
   const orders = readFileSync("site/admin/orders-admin.js", "utf8");
   assert.doesNotMatch(thermal + html + orders, /80 mm|80mm|TICKET_W/);
   assert.match(thermal, /"10x15": \{ widthMm: 100, heightMm: 150, density: 203/);
-  assert.match(thermal, /a5: \{ widthMm: 148, heightMm: 210, density: 300/);
-  assert.match(thermal, /printPages\("ticket", \(scale\) => drawTicket\(ticket, scale\), 1\)/);
+  assert.match(thermal, /a5: \{ widthMm: 148, heightMm: 210, density: 300, colorType: "color"/);
+  assert.match(thermal, /printPages\("ticket", \(scale, accents\) => drawTicket\(ticket, scale, accents\), 1\)/);
   assert.doesNotMatch(thermal, /Página|continua na próxima|PRODUTOS/, "pedido de uma folha, sem lista de produtos");
   assert.match(thermal, /return printPages\("label", draw, total\)/);
   assert.match(thermal, /Pedido · papel/);
@@ -238,7 +238,7 @@ test("A5: PDF e impressão usam a folha A5 quando o papel escolhido é A5", () =
   assert.match(labels, /ptW: Math\.round\(148 \* MM/);
   assert.match(labels, /ptH: Math\.round\(210 \* MM/);
   assert.match(labels, /paperOf\(\) === "a5"/);
-  assert.match(labels, /printLabels\(\(scale\) => drawLabel\(data, scale\), total\)/);
+  assert.match(labels, /printLabels\(\(scale, accents\) => drawLabel\(data, scale, accents\), total\)/);
 });
 
 test("Admin: janela Etiquetas com etiqueta avulsa por código e volumes de 1 a 6 por cesta", () => {
@@ -265,4 +265,25 @@ test("Impressão direta: confere o nome da impressora com o que o QZ Tray enxerg
   assert.match(thermal, /function explainPrintError/);
   assert.match(thermal, /O driver da impressora/);
   assert.match(thermal, /não aceitou o tamanho do papel/);
+});
+
+test("A5 colorida: detalhes coloridos só na folha A5 (usa um pouco de cada tinta); 10x15 térmica continua preto e branco", () => {
+  const { window } = loadAdminPrinting();
+  const labels = window.DonaOrderLabels;
+  const fills = (canvas) => canvas.calls.filter((call) => call.kind === "fillRect").length;
+  const data = { number: "DC077", name: "Ana", phone: "(65) 99999-9999", address: "Rua A, 1", reference: "", basket: "" };
+  const colors = (draw) => { const used = new Set(); const canvas = draw(); const ctx = canvas.getContext("2d"); return { canvas, used, ctx }; };
+  assert.deepEqual(Object.keys(labels.INK).sort(), ["brand", "cyan", "magenta", "yellow"]);
+  const read = readFileSync("site/admin/labels-admin.js", "utf8") + readFileSync("site/admin/thermal-print-admin.js", "utf8");
+  assert.match(read, /drawAccentBand/);
+  assert.match(read, /colorType: "color"/);
+  assert.match(read, /colorType: "blackwhite"/);
+  const plain = labels.drawLabel(data);
+  const accent = labels.drawLabel(data, 1, true);
+  assert.ok(fills(accent) > fills(plain), "a versão colorida tem a faixa de cores a mais");
+  assert.equal(fills(accent) - fills(plain), 4, "quatro blocos de cor no topo");
+  const ticketPlain = window.DonaThermalPrint.drawTicket(orderData());
+  const ticketAccent = window.DonaThermalPrint.drawTicket(orderData(), 1, true);
+  assert.equal(fills(ticketAccent) - fills(ticketPlain), 4);
+  void colors;
 });
