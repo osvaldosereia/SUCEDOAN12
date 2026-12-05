@@ -17,7 +17,7 @@ test("aviso da entrega concluída vai para a seção Alertas do Admin, não para
   assert.doesNotMatch(server, /STORE_ALERT_PHONE|STORE_ALERT_TEMPLATE|entregaconcluida1018v1/);
   assert.match(server, /delivery_store_alerts_v1"\)\.insert\(\{ stop_id: stopId/);
   assert.match(server, /from\("site_alerts_v1"\)\.insert\(\{\s+kind: "delivery_completed"/);
-  assert.equal((server.match(/alertStoreDeliveredInBackground\(stopId, order, method\)/g) || []).length, 2);
+  assert.equal((server.match(/alertStoreDeliveredInBackground\(stopId, order, method, /g) || []).length, 2);
   assert.match(server, /action === "admin_alerts" && req\.method === "GET"/);
   assert.match(server, /action === "admin_alerts_read" && req\.method === "POST"/);
 });

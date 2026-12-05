@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
 import { sameStopOrders } from "../_shared/delivery-same-stop-v1.mjs";
+import { punctuality, customerOrderCounts } from "../_shared/delivery-alert-card-v1.mjs";
 import { sendTemplateViaMeta, sendTextViaMeta, sendInteractiveViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import {
@@ -1100,10 +1101,63 @@ async function ensureAdminStopDispatched(stopId: string) {
   return refreshed.data;
 }
 
+// Detalhes ao vivo do pedido de cada alerta de entrega (cliente, endereço, produtos, prazo). Funciona também para alertas antigos.
+async function alertOrderDetails(ids: string[]) {
+  const out = new Map<string, JsonRecord>();
+  if (!ids.length) return out;
+  try {
+    const orders: any[] = await ordersByIds(ids);
+    const stamps = await db.from("orders").select("id,delivered_at,status").in("id", ids);
+    if (stamps.error) throw stamps.error;
+    const stampById = new Map((stamps.data || []).map((row: any) => [String(row.id), row]));
+    const addressIds = [...new Set(orders.map((order) => uuid(order.delivery_customer_address_id)).filter(Boolean))];
+    const customerIds = [...new Set(orders.map((order) => uuid(order.customer_id)).filter(Boolean))];
+    const [coords, history] = await Promise.all([
+      addressIds.length ? db.from("customer_addresses").select("id,latitude,longitude").in("id", addressIds) : Promise.resolve({ data: [], error: null } as any),
+      customerIds.length ? db.from("orders").select("customer_id,status").in("customer_id", customerIds).limit(2000) : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    const pointById = new Map((coords.data || []).map((row: any) => [String(row.id), row]));
+    const counts = customerOrderCounts(history.error ? [] : history.data || []);
+    for (const order of orders) {
+      const stamp: any = stampById.get(String(order.id)) || {};
+      const address = asObject(order.delivery_address);
+      const street = clean(address.street || address.address_line, 160);
+      const main = [street, clean(address.number, 20)].filter(Boolean).join(", ") || clean(address.raw_text || address.formatted_address, 200) || "";
+      const sub = [clean(address.complement, 100), clean(address.neighborhood || address.district, 100), [clean(address.city, 80), clean(address.state, 4)].filter(Boolean).join(" - ")].filter(Boolean).join(" · ");
+      const point: any = pointById.get(String(order.delivery_customer_address_id)) || null;
+      const phoneRaw = clean(order.phone_e164 || address.phone, 32);
+      const call = phoneForCall(phoneRaw);
+      const plannedDay = deliveryDateForOrder(order) || "";
+      const deliveredDay = stamp.delivered_at ? cuiabaDay(String(stamp.delivered_at)) : "";
+      const items = (order.items || []).slice(0, 60).map((item: JsonRecord) => ({ name: clean(item.name, 120), quantity: Number(item.quantity || 0) }));
+      const status = String(stamp.status || order.status || "");
+      out.set(String(order.id), {
+        customer_name: deskCustomerName(order),
+        phone_display: phoneDisplay(phoneRaw),
+        phone_call: call,
+        whatsapp_url: call ? "https://wa.me/" + call.replace(/\D/g, "") : "",
+        address: { main, sub },
+        maps_url: point ? mapsUrl(point.latitude, point.longitude) : "",
+        items,
+        item_count: (order.items || []).length,
+        delivery_date_label: dateLabelBr(plannedDay),
+        delivered_at: stamp.delivered_at || null,
+        punctuality: punctuality(plannedDay, deliveredDay),
+        customer_orders: counts.get(String(order.customer_id)) || 0,
+        status,
+        status_label: DESK_STATUS_LABELS[status] || status,
+      });
+    }
+  } catch (error) {
+    console.error("alert_order_details", jsonError(error));
+  }
+  return out;
+}
+
 // Seção "Alertas" do Admin: lista os avisos (mais novos primeiro) e marca como lidos.
 async function adminAlerts(input: JsonRecord) {
   const kind = clean(input.kind, 60);
-  const limit = Math.min(Math.max(Number(input.limit) || 100, 1), 200);
+  const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 100);
   let query = db.from("site_alerts_v1").select("id,kind,severity,title,body,order_id,payload,created_at,read_at").order("created_at", { ascending: false }).limit(limit);
   if (kind) query = query.eq("kind", kind);
   const [list, unread] = await Promise.all([
@@ -1112,7 +1166,11 @@ async function adminAlerts(input: JsonRecord) {
   ]);
   if (list.error) throw list.error;
   if (unread.error) throw unread.error;
-  return { alerts: list.data || [], unread: unread.count || 0 };
+  const rows: any[] = list.data || [];
+  const details = input.details === "0" || limit <= 1
+    ? new Map<string, JsonRecord>()
+    : await alertOrderDetails([...new Set(rows.filter((row) => row.kind === "delivery_completed").map((row) => uuid(row.order_id)).filter(Boolean))] as string[]);
+  return { alerts: rows.map((row) => ({ ...row, details: details.get(String(row.order_id)) || null })), unread: unread.count || 0 };
 }
 
 async function adminAlertsRead(input: JsonRecord) {
@@ -1153,7 +1211,7 @@ async function adminCompleteStop(input: JsonRecord) {
     p_idempotency_key: "driver-delivery-v1:" + stop.order_id,
   });
   if (result.error) throw new ApiFailure(jsonError(result.error), 409);
-  alertStoreDeliveredInBackground(stopId, order, method);
+  alertStoreDeliveredInBackground(stopId, order, method, clean(input.operator, 80) || "Admin");
   return result.data || {};
 }
 
@@ -1297,13 +1355,13 @@ async function driverComplete(driver: JsonRecord, input: JsonRecord) {
   } catch (error) {
     console.error("delivery_proof_metadata", jsonError(error));
   }
-  alertStoreDeliveredInBackground(stopId, order, method);
+  alertStoreDeliveredInBackground(stopId, order, method, clean(driver.name, 80));
   return result.data || {};
 }
 
 // Entrega concluída: o aviso vai para a seção "Alertas" do Admin (site_alerts_v1), não mais para o WhatsApp da loja.
 // A linha em delivery_store_alerts_v1 continua valendo como trava: uma entrega gera um único alerta.
-async function alertStoreDelivered(stopId: string, order: JsonRecord, method: string) {
+async function alertStoreDelivered(stopId: string, order: JsonRecord, method: string, operator = "") {
   try {
     const claim = await db.from("delivery_store_alerts_v1").insert({ stop_id: stopId, order_id: uuid(order.id) || null }).select("stop_id").maybeSingle();
     if (claim.error) {
@@ -1320,7 +1378,7 @@ async function alertStoreDelivered(stopId: string, order: JsonRecord, method: st
       title: "Pedido " + code + " entregue",
       body: [name, formatMoney(order.total), payment].filter(Boolean).join(" · "),
       order_id: uuid(order.id) || null,
-      payload: { order_code: code, customer_name: name, total: Number(order.total || 0), payment_label: payment, stop_id: stopId },
+      payload: { order_code: code, customer_name: name, total: Number(order.total || 0), payment_label: payment, stop_id: stopId, delivered_by: clean(operator, 80) || null },
     });
     if (saved.error) throw saved.error;
     await db.from("delivery_store_alerts_v1").update({ status: "accepted", updated_at: new Date().toISOString() }).eq("stop_id", stopId);
@@ -1329,8 +1387,8 @@ async function alertStoreDelivered(stopId: string, order: JsonRecord, method: st
     try { await db.from("delivery_store_alerts_v1").update({ status: "failed", last_error: clean((error as any)?.code || (error as any)?.message, 120), updated_at: new Date().toISOString() }).eq("stop_id", stopId); } catch (_) {}
   }
 }
-function alertStoreDeliveredInBackground(stopId: string, order: JsonRecord, method: string) {
-  const task = alertStoreDelivered(stopId, order, method);
+function alertStoreDeliveredInBackground(stopId: string, order: JsonRecord, method: string, operator = "") {
+  const task = alertStoreDelivered(stopId, order, method, operator);
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) runtime.waitUntil(task); else void task;
 }
@@ -2568,7 +2626,7 @@ async function deskDeliver(caller: DeskCaller, input: JsonRecord) {
   if (!DESK_PAYMENT_METHODS.includes(method)) throw new ApiFailure("payment_method_required", 400);
   const result = await db.rpc("ops_desk_deliver_order_v1", { p_order_id: order.id, p_method: method, p_operator: caller.label });
   if (result.error) throw new ApiFailure(deskRpcError(result.error), 409);
-  alertStoreDeliveredInBackground(order.id, order, method);
+  alertStoreDeliveredInBackground(order.id, order, method, caller.label);
   deskBackground(deskThanks(order));
   return { delivered: true, payment_method: method };
 }
