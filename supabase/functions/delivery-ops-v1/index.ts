@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
+import { sameStopOrders } from "../_shared/delivery-same-stop-v1.mjs";
 import { sendTemplateViaMeta, sendTextViaMeta, sendInteractiveViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import {
@@ -1099,6 +1100,30 @@ async function ensureAdminStopDispatched(stopId: string) {
   return refreshed.data;
 }
 
+// Seção "Alertas" do Admin: lista os avisos (mais novos primeiro) e marca como lidos.
+async function adminAlerts(input: JsonRecord) {
+  const kind = clean(input.kind, 60);
+  const limit = Math.min(Math.max(Number(input.limit) || 100, 1), 200);
+  let query = db.from("site_alerts_v1").select("id,kind,severity,title,body,order_id,payload,created_at,read_at").order("created_at", { ascending: false }).limit(limit);
+  if (kind) query = query.eq("kind", kind);
+  const [list, unread] = await Promise.all([
+    query,
+    db.from("site_alerts_v1").select("id", { count: "exact", head: true }).is("read_at", null),
+  ]);
+  if (list.error) throw list.error;
+  if (unread.error) throw unread.error;
+  return { alerts: list.data || [], unread: unread.count || 0 };
+}
+
+async function adminAlertsRead(input: JsonRecord) {
+  const ids = (Array.isArray(input.ids) ? input.ids : []).map((value: unknown) => uuid(value)).filter(Boolean).slice(0, 200);
+  const now = new Date().toISOString();
+  const update = db.from("site_alerts_v1").update({ read_at: now }).is("read_at", null);
+  const result = ids.length ? await update.in("id", ids) : await update;
+  if (result.error) throw result.error;
+  return { marked: true };
+}
+
 async function adminCompleteStop(input: JsonRecord) {
   const stopId = uuid(input.stop_id);
   if (!stopId) throw new ApiFailure("invalid_stop");
@@ -1276,41 +1301,29 @@ async function driverComplete(driver: JsonRecord, input: JsonRecord) {
   return result.data || {};
 }
 
-// Aviso à loja (0975) a cada entrega concluída: modelo aprovado enviado SOMENTE pelo canal 1018.
-const STORE_ALERT_PHONE = "+5565998150975";
-const STORE_ALERT_ACCOUNT_SLUG = "dona-antonia-1018";
-const STORE_ALERT_TEMPLATE = "entregaconcluida1018v1";
+// Entrega concluída: o aviso vai para a seção "Alertas" do Admin (site_alerts_v1), não mais para o WhatsApp da loja.
+// A linha em delivery_store_alerts_v1 continua valendo como trava: uma entrega gera um único alerta.
 async function alertStoreDelivered(stopId: string, order: JsonRecord, method: string) {
   try {
-    if (!META_TOKEN || !/^v\d+\.\d+$/.test(META_VERSION)) return;
     const claim = await db.from("delivery_store_alerts_v1").insert({ stop_id: stopId, order_id: uuid(order.id) || null }).select("stop_id").maybeSingle();
     if (claim.error) {
       if (String(claim.error.code || "") !== "23505") console.error("store_alert_claim", jsonError(claim.error));
       return;
     }
-    const accountResult = await db.from("whatsapp_accounts").select("id,phone_number_id,is_active").eq("slug", STORE_ALERT_ACCOUNT_SLUG).maybeSingle();
-    const account: any = accountResult.data;
-    const approved = account ? await db.from("whatsapp_templates_v1").select("status,category")
-      .eq("whatsapp_account_id", account.id).eq("name", STORE_ALERT_TEMPLATE).eq("language", TEMPLATE_LANGUAGE).maybeSingle() : null;
-    if (!account?.is_active || !/^\d{5,30}$/.test(String(account.phone_number_id || ""))
-      || String(approved?.data?.status || "").toUpperCase() !== "APPROVED" || String(approved?.data?.category || "").toUpperCase() !== "UTILITY") {
-      await db.from("delivery_store_alerts_v1").update({ status: "failed", last_error: "template_or_account_unavailable", updated_at: new Date().toISOString() }).eq("stop_id", stopId);
-      return;
-    }
     const customer: any = order.customer_snapshot || {};
-    const variables = [
-      clean(order.order_number || order.public_code || order.id, 30),
-      clean(customer.display_name || customer.name || customer.full_name || "Cliente", 80),
-      formatMoney(order.total),
-      paymentLabel(method || order.payment_method, order.delivery_paid_ahead === true),
-    ];
-    const sent = await sendTemplateViaMeta({
-      accessToken: META_TOKEN, phoneNumberId: String(account.phone_number_id), toE164: STORE_ALERT_PHONE,
-      templateName: STORE_ALERT_TEMPLATE, languageCode: TEMPLATE_LANGUAGE,
-      components: [{ type: "body", parameters: variables.map((text) => ({ type: "text", text })) }],
-      graphVersion: META_VERSION, timeoutMs: 15000,
+    const code = clean(order.order_number || order.public_code || order.id, 30);
+    const name = clean(customer.display_name || customer.name || customer.full_name || "Cliente", 80);
+    const payment = paymentLabel(method || order.payment_method, order.delivery_paid_ahead === true);
+    const saved = await db.from("site_alerts_v1").insert({
+      kind: "delivery_completed",
+      severity: "info",
+      title: "Pedido " + code + " entregue",
+      body: [name, formatMoney(order.total), payment].filter(Boolean).join(" · "),
+      order_id: uuid(order.id) || null,
+      payload: { order_code: code, customer_name: name, total: Number(order.total || 0), payment_label: payment, stop_id: stopId },
     });
-    await db.from("delivery_store_alerts_v1").update({ status: "accepted", provider_message_id: clean((sent as any)?.providerMessageId, 120) || null, updated_at: new Date().toISOString() }).eq("stop_id", stopId);
+    if (saved.error) throw saved.error;
+    await db.from("delivery_store_alerts_v1").update({ status: "accepted", updated_at: new Date().toISOString() }).eq("stop_id", stopId);
   } catch (error) {
     console.error("store_alert_failed", jsonError(error));
     try { await db.from("delivery_store_alerts_v1").update({ status: "failed", last_error: clean((error as any)?.code || (error as any)?.message, 120), updated_at: new Date().toISOString() }).eq("stop_id", stopId); } catch (_) {}
@@ -2048,6 +2061,27 @@ const cuiabaDay = (value: string) => {
   return Number.isFinite(time) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date(time)) : "";
 };
 
+// Outros pedidos abertos do mesmo cliente, no mesmo endereço e dia: o app do entregador avisa para levar todos juntos.
+async function deskSameStop(order: JsonRecord) {
+  try {
+    const customerId = uuid(order.customer_id);
+    if (!customerId || !["ready", "out_for_delivery"].includes(String(order.status))) return null;
+    const found = await db.from("orders").select("id").eq("customer_id", customerId).in("status", ["ready", "out_for_delivery"]).neq("id", order.id).limit(30);
+    if (found.error) throw found.error;
+    const ids = (found.data || []).map((row: any) => uuid(row.id)).filter(Boolean);
+    if (!ids.length) return null;
+    const others = sameStopOrders(order, await ordersByIds(ids), (row: JsonRecord) => deliveryDateForOrder(row) || "");
+    if (!others.length) return null;
+    return {
+      count: others.length + 1,
+      others: others.map((row: JsonRecord) => ({ code: clean(row.order_number, 40), total_label: formatMoney(row.total) })),
+    };
+  } catch (error) {
+    console.error("desk_same_stop", jsonError(error));
+    return null;
+  }
+}
+
 async function deskCard(orderIn: JsonRecord) {
   let order = orderIn;
   if (["ready", "out_for_delivery"].includes(String(order.status)) && !order.delivery_location_evidence_id && order.customer_id) {
@@ -2144,6 +2178,7 @@ async function deskCard(orderIn: JsonRecord) {
     next_day: (() => { try { const date = nextDayFor(deliveryDate, serviceDateInCuiaba()); return { date, label: dateLabelBr(date) }; } catch { return null; } })(),
     notice_at: events.get("next_notice")?.status === "accepted" ? events.get("next_notice")?.updated_at : null,
     notes,
+    same_stop: await deskSameStop(order),
   };
 }
 
@@ -2696,6 +2731,8 @@ async function handle(req: Request) {
     await requireAdmin(req);
     if (action === "admin_dashboard" && req.method === "GET") return respond(req, { ok: true, ...(await adminDashboard()) });
     if (action === "admin_delivery_history" && req.method === "GET") return respond(req, { ok: true, ...(await adminDeliveryHistory(clean(input.kind, 32))) });
+    if (action === "admin_alerts" && req.method === "GET") return respond(req, { ok: true, ...(await adminAlerts(input)) });
+    if (action === "admin_alerts_read" && req.method === "POST") return respond(req, { ok: true, ...(await adminAlertsRead(input)) });
     if (action === "admin_depot" && req.method === "GET") return respond(req, { ok: true, depot: await loadDepot() });
     if (action === "admin_team" && req.method === "GET") return respond(req, { ok: true, ...(await adminTeam()) });
     if (req.method !== "POST") return respond(req, { ok: false, error: "method_not_allowed" }, 405);

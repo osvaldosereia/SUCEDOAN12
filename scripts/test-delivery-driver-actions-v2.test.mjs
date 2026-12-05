@@ -13,12 +13,13 @@ test("servidor: trocar pagamento, remover foto e pedir novo dia (1 a 5, sem domi
   assert.match(server, /payment_already_paid_ahead/);
 });
 
-test("aviso da entrega concluída vai para o 0975 só pelo canal 1018, uma vez por parada", () => {
-  assert.match(server, /STORE_ALERT_PHONE = "\+5565998150975"/);
-  assert.match(server, /STORE_ALERT_ACCOUNT_SLUG = "dona-antonia-1018"/);
-  assert.match(server, /STORE_ALERT_TEMPLATE = "entregaconcluida1018v1"/);
+test("aviso da entrega concluída vai para a seção Alertas do Admin, não para o WhatsApp, uma vez por parada", () => {
+  assert.doesNotMatch(server, /STORE_ALERT_PHONE|STORE_ALERT_TEMPLATE|entregaconcluida1018v1/);
   assert.match(server, /delivery_store_alerts_v1"\)\.insert\(\{ stop_id: stopId/);
+  assert.match(server, /from\("site_alerts_v1"\)\.insert\(\{\s+kind: "delivery_completed"/);
   assert.equal((server.match(/alertStoreDeliveredInBackground\(stopId, order, method\)/g) || []).length, 2);
+  assert.match(server, /action === "admin_alerts" && req\.method === "GET"/);
+  assert.match(server, /action === "admin_alerts_read" && req\.method === "POST"/);
 });
 
 test("mesa de entregas: aviso de próxima entrega e pedido de localização saem pela conversa mais recente", () => {

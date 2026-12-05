@@ -139,6 +139,8 @@ export function mountOrderDesk(root, { call, upload, canSaveLocation = false, ge
       : noAct ? `<p class="odesk-banner">${esc(o.status_label)}. Ainda não dá para entregar.</p>` : "";
     const failure = card.failure ? `<p class="odesk-banner is-bad">Última tentativa: ${esc(card.failure.label)}</p>` : "";
     const eggs = o.has_eggs ? `<p class="odesk-banner is-eggs">🥚 ATENÇÃO: este pedido tem OVOS. Leve com cuidado.</p>` : "";
+    const multi = card.same_stop && card.same_stop.count > 1
+      ? `<p class="odesk-banner is-multi">📦 ATENÇÃO: este cliente tem ${esc(card.same_stop.count)} pedidos para este endereço hoje. Entregue todos juntos.<small>Outros pedidos: ${card.same_stop.others.map((x) => esc(x.code) + " (" + esc(x.total_label) + ")").join(", ")}</small></p>` : "";
     const photo = card.photo
       ? `<img class="odesk-photo" src="${esc(card.photo.url)}" alt="Foto da frente da casa">`
       : `<div class="odesk-photo is-empty">Sem foto da frente da casa</div>`;
@@ -158,7 +160,7 @@ export function mountOrderDesk(root, { call, upload, canSaveLocation = false, ge
       <label class="odesk-btn odesk-btn-outline odesk-file">📷 ${card.photo ? "Trocar a foto da casa" : "Tirar foto da casa"}
         <input type="file" accept="image/*" capture="environment" data-photo></label>
       <div class="odesk-head"><div><small>PEDIDO</small><h2>${esc(o.code)}</h2></div><span class="odesk-chip">${esc(o.status_label)}</span></div>
-      ${banner}${failure}${eggs}
+      ${banner}${failure}${multi}${eggs}
       <h3 class="odesk-name">${esc(o.customer_name)}</h3>
       ${phone}
       <p class="odesk-address"><strong>${esc(o.address.main)}</strong>${o.address.sub ? `<span>${esc(o.address.sub)}</span>` : ""}${o.address.reference ? `<span>Ref.: ${esc(o.address.reference)}</span>` : ""}</p>

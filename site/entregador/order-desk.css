@@ -33,6 +33,8 @@
 .odesk-banner { margin: 0; padding: 10px 12px; border-radius: 12px; background: #f1ebe3; font-weight: 800; }
 .odesk-banner.is-ok { background: #e6f3ea; color: var(--od-ok); }
 .odesk-banner.is-bad { background: #fbe9e7; color: var(--od-bad); }
+.odesk-banner.is-multi { background: #dbeafe; color: #123c78; font-size: 1.1rem; border: 2px solid #5b8fd6; }
+.odesk-banner.is-multi small { display: block; margin-top: 4px; font-size: .9rem; font-weight: 700; }
 .odesk-banner.is-eggs { background: #ffe9a8; color: #6b4a00; font-size: 1.1rem; border: 2px solid #e0b73a; }
 .odesk-name { margin: 2px 0 0; font-size: 1.5rem; line-height: 1.2; }
 .odesk-phone { display: block; text-align: center; padding: 14px; border-radius: 14px; background: #eef6ee; color: var(--od-ink); font-size: 1.6rem; font-weight: 900; text-decoration: none; }

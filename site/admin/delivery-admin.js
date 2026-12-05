@@ -46,7 +46,7 @@
   function mountGuestDesk() {
     const root = $("public-desk-root");
     if (!root) return;
-    import("../entregador/order-desk.js?v=5").then((module) => module.mountOrderDesk(root, { call: guestCall, upload: guestUpload, canSaveLocation: touchDevice() }))
+    import("../entregador/order-desk.js?v=6").then((module) => module.mountOrderDesk(root, { call: guestCall, upload: guestUpload, canSaveLocation: touchDevice() }))
       .catch(() => { root.innerHTML = '<p class="delivery-empty">Não foi possível abrir a busca de pedidos. Recarregue a página.</p>'; });
   }
 
@@ -54,7 +54,7 @@
   function mountDesk() {
     if (state.desk) return Promise.resolve(state.desk);
     if (!state.deskLoading) {
-      state.deskLoading = import("../entregador/order-desk.js?v=5").then((module) => {
+      state.deskLoading = import("../entregador/order-desk.js?v=6").then((module) => {
         state.desk = module.mountOrderDesk($("delivery-desk-root"), { call, upload, canSaveLocation: touchDevice() });
         return state.desk;
       }).catch((error) => {
