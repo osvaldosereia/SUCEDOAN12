@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="../entregador/order-desk.css?v=3">
   <link rel="stylesheet" href="delivery-admin.css?v=18">
   <link rel="stylesheet" href="alerts-admin.css?v=3">
+  <link rel="stylesheet" href="reports-admin.css?v=1">
   <link rel="stylesheet" href="postsale-admin.css?v=1">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
@@ -48,6 +49,7 @@
   <script src="orders-admin.js?v=30" defer></script>
   <script type="module" src="delivery-admin.js?v=25"></script>
   <script src="alerts-admin.js?v=3" defer></script>
+  <script src="reports-admin.js?v=1" defer></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
   <script src="order-message-admin.js?v=4" defer></script>
   <script src="separation-message-admin.js?v=5" defer></script>
@@ -57,7 +59,7 @@
   <script src="whatsapp-conversations.js?v=22" defer></script>
   <script src="quick-balance-admin.js?v=7" defer></script>
   <script src="cards-admin.js?v=3" defer></script>
-  <script src="admin.js?v=41" defer></script>
+  <script src="admin.js?v=42" defer></script>
 </head>
 <body class="admin-page">
   <main id="admin-login" class="admin-login-main">
@@ -96,6 +98,9 @@
           <p class="nav-group-label">Geral</p>
           <button class="nav-tab active" type="button" aria-current="page" data-view="overview">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7"/><path d="M5 9v12h14V9M9 21v-7h6v7"/></svg></span><span>Visão geral</span>
+          </button>
+          <button class="nav-tab" type="button" data-view="reports">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span>Relatórios</span>
           </button>
         </div>
         <div class="nav-group">
@@ -458,7 +463,32 @@
         <div id="orders-list" class="orders-list"></div>
       </section>
 
-      <section class="admin-view alerts-admin-view" data-panel="alerts" hidden>
+            <section class="admin-view reports-admin-view" data-panel="reports" hidden>
+        <div class="rp-top">
+          <div class="rp-tabs" role="tablist" aria-label="Tipo de relatório">
+            <button class="rp-tab active" type="button" data-report-tab="live">Agora</button>
+            <button class="rp-tab" type="button" data-report-tab="sales">Vendas</button>
+            <button class="rp-tab" type="button" data-report-tab="products">Produtos</button>
+            <button class="rp-tab" type="button" data-report-tab="customers">Clientes</button>
+            <button class="rp-tab" type="button" data-report-tab="operations">Operação</button>
+            <button class="rp-tab" type="button" data-report-tab="behavior">Navegação</button>
+          </div>
+          <div id="reports-period" class="rp-presets" hidden>
+            <button class="rp-preset" type="button" data-report-preset="7">7 dias</button>
+            <button class="rp-preset active" type="button" data-report-preset="30">30 dias</button>
+            <button class="rp-preset" type="button" data-report-preset="90">90 dias</button>
+            <button class="rp-preset" type="button" data-report-preset="month">Este mês</button>
+            <button class="rp-preset" type="button" data-report-preset="custom">Escolher datas</button>
+          </div>
+        </div>
+        <div id="reports-custom" class="rp-custom" hidden>
+          <label>De <input type="date" id="reports-from"></label>
+          <label>até <input type="date" id="reports-to"></label>
+          <button class="rp-btn" type="button" id="reports-apply">Aplicar</button>
+        </div>
+        <div id="reports-body" aria-live="polite"></div>
+      </section>
+<section class="admin-view alerts-admin-view" data-panel="alerts" hidden>
         <div class="section-title alerts-heading">
           <div><h2>Alertas</h2><p>Avisos do sistema. Aqui você acompanha, sem receber mensagem no WhatsApp.</p></div>
           <button id="alerts-mark-read" class="button button-outline" type="button">Marcar tudo como lido</button>

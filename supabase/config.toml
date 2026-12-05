@@ -19,6 +19,9 @@ verify_jwt = true
 [functions.admin-orders-v1]
 verify_jwt = false
 
+[functions.admin-reports-v1]
+verify_jwt = false
+
 [functions.admin-products-live-v1]
 verify_jwt = false
 
