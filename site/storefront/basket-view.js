@@ -433,11 +433,15 @@
         if (!cards) return "";
         return '<section class="bv-aisle" aria-label="' + esc(group.title) + '"><h3 class="bv-aisle-title">' + esc(group.title) + "</h3>" +
           '<div class="bv-cards">' + cards + "</div></section>";
-      }).join("") + (optional.length
-        ? '<section class="bv-aisle bv-extra" aria-label="Quer colocar mais alguma coisa?"><h3 class="bv-aisle-title">Quer colocar mais alguma coisa?</h3>' +
+      }).join("");
+      // Opcionais: NÃO fazem parte da cesta. Ficam depois do fecho verde, num bloco azul à parte (pedido do dono em 04/12/2026:
+      // a fileira de produtos logo após os da cesta confundia, parecia fazer parte dela).
+      const optionalSection = optional.length
+        ? '<section class="bv-aisle bv-optional" aria-label="Produtos opcionais, fora da cesta"><h3 class="bv-optional-title">Quer colocar mais alguma coisa?</h3>' +
+          '<p class="bv-optional-note">Estes produtos <strong>não fazem parte da cesta</strong>. Só entram no pedido se você tocar em “Colocar na cesta”.</p>' +
           '<div class="bv-cards">' +
           optional.map((item) => removedMarkup(data, item, baseOf(data, item).fallback, true)).join("") + "</div></section>"
-        : "");
+        : "";
       // "Leve também": todos juntos, depois dos produtos da cesta, um bloco por corredor.
       const leveBlocks = info ? groups.filter((group) => group.key).map((group) => leveMarkup(data, info, group.key, group.title)).join("") : "";
       const leveSection = leveBlocks
@@ -450,7 +454,7 @@
         '<div class="bv-list' + (data.changing ? " is-busy" : "") + '">' + sections + "</div>" +
         // Fecho bem visível: daqui para baixo nada faz parte da cesta.
         '<div class="bv-end" role="note"><strong>✓ Fim da ' + esc(basketTitle(data)) + "</strong><span>" + count + " " + (count === 1 ? "produto" : "produtos") +
-        " · " + money(Number(data.totalCents || 0)) + "</span></div>" + leveSection;
+        " · " + money(Number(data.totalCents || 0)) + "</span></div>" + optionalSection + leveSection;
     }
 
     function basketTitle(data) {

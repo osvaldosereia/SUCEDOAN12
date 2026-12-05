@@ -312,6 +312,17 @@ body.basket-detail-open .toast {
 /* Produtos que não vêm na cesta, oferecidos no fim da lista. */
 .bv-extra-note { margin: -4px 2px 10px; color: #5f544b; font-size: 1rem; }
 .bv-card.is-optional .bv-restore { background: #1d5a85; }
+/* Opcionais: bloco azul à parte, depois do fecho da cesta, para não parecer que fazem parte dela. */
+.bv-optional {
+  margin: 26px -6px 0;
+  padding: 16px 12px 14px;
+  border-top: 6px solid #3d6f99;
+  border-radius: 22px;
+  background: #e8f0f6;
+}
+.bv-optional-title { margin: 0; color: #1d3f5c; font-size: 1.4rem; line-height: 1.2; }
+.bv-optional-note { margin: 6px 2px 12px; color: #2d4e69; font-size: 1.05rem; line-height: 1.35; }
+.bv-optional .bv-card { border-color: #c9d8e5; }
 
 /* Celular: produtos da cesta também verticais, em 2 colunas (pedido do dono em 30/11/2026).
    Foto grande em cima; − e +, Tirar e Trocar ou adicionar empilhados na largura do cartão. */
