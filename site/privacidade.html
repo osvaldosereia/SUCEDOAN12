@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacidade | Dona Antônia</title>
+  <meta name="robots" content="index,follow">
+  <style>
+    body{margin:0;background:#faf6f1;color:#2b2420;font:16px/1.6 system-ui,sans-serif}
+    main{max-width:720px;margin:0 auto;padding:28px 18px 60px}
+    h1{font-size:1.7rem;margin:0 0 6px;color:#7e3029}h2{font-size:1.1rem;margin:26px 0 6px}
+    a{color:#7e3029;font-weight:700}small{color:#6b6258}
+    button{padding:10px 16px;border-radius:10px;border:1px solid #7e3029;background:#7e3029;color:#fff;font:inherit;font-weight:700;cursor:pointer;margin:4px 8px 4px 0}
+    button.secondary{background:#fff;color:#7e3029}
+    #track-status{font-weight:700;margin-top:8px}
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="/">← Voltar para a loja</a></p>
+  <h1>Privacidade</h1>
+  <small>Em linguagem simples. Última atualização: 05/12/2026.</small>
+
+  <h2>O que guardamos</h2>
+  <p>Quando você faz um pedido, guardamos o que é preciso para entregar e emitir a nota fiscal: nome, CPF ou CNPJ, telefone, endereço, o que comprou e a forma de pagamento. Se informar o mês do aniversário, guardamos só o mês, para oferecer um desconto nele.</p>
+  <p>Enquanto você navega, guardamos quais páginas viu, de onde chegou (por exemplo, um link do WhatsApp ou do Instagram), em quais botões e links clicou e quanto tempo ficou. Não guardamos o que você digita nos campos.</p>
+
+  <h2>Para quê</h2>
+  <p>Para entregar seu pedido, melhorar o site, entender quais cestas e produtos interessam e, se você aceitou receber mensagens, mandar ofertas e avisos que façam sentido para você.</p>
+
+  <h2>O que não fazemos</h2>
+  <p>Não vendemos nem repassamos seus dados. Não usamos pixels ou anúncios de terceiros para acompanhar sua navegação: tudo fica no sistema da própria Dona Antônia.</p>
+
+  <h2>Por quanto tempo</h2>
+  <p>Os dados de navegação são apagados depois de 13 meses. Dados de pedidos ficam pelo tempo exigido para notas fiscais e obrigações legais.</p>
+
+  <h2>Seus direitos</h2>
+  <p>Você pode pedir para ver, corrigir ou apagar seus dados, e parar de receber mensagens a qualquer momento, falando com a gente pelo WhatsApp da loja.</p>
+
+  <h2>Desligar o acompanhamento neste aparelho</h2>
+  <button type="button" id="track-off">Não quero ser rastreado</button>
+  <button type="button" id="track-on" class="secondary">Voltar a permitir</button>
+  <p id="track-status" role="status"></p>
+</main>
+<script>
+  (function () {
+    var KEY = "dona-track-off", status = document.getElementById("track-status");
+    function show() { try { status.textContent = localStorage.getItem(KEY) === "1" ? "Acompanhamento desligado neste aparelho." : "Acompanhamento ligado."; } catch (e) { status.textContent = ""; } }
+    document.getElementById("track-off").onclick = function () { try { localStorage.setItem(KEY, "1"); } catch (e) {} show(); };
+    document.getElementById("track-on").onclick = function () { try { localStorage.removeItem(KEY); } catch (e) {} show(); };
+    show();
+  })();
+</script>
+</body>
+</html>

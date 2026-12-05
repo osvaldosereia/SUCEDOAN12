@@ -56,7 +56,8 @@
   <script src="storefront/basket-view.js?v=10" defer></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
-  <script src="storefront/checkout.js?v=48" defer></script>
+  <script src="storefront/track.js?v=1" defer></script>
+  <script src="storefront/checkout.js?v=49" defer></script>
   <script src="app.js?v=75" defer></script>
   <script src="experimento.js?v=12" defer></script>
   <script src="mobile-navigation.js?v=5" defer></script>
@@ -417,11 +418,9 @@
               <input id="customer-document" name="document" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Somente para cadastro">
             </div>
             <p id="customer-document-note" class="registration-document-note registration-field-wide" hidden></p>
-            <label id="customer-address-label-field" class="registration-field registration-field-wide" for="customer-address-label" hidden>Nome do endereço *
-              <input id="customer-address-label" name="address_label" maxlength="60" placeholder="Ex.: Casa, Trabalho">
-            </label>
+            <input id="customer-address-label" name="address_label" type="hidden" value="Casa">
             <label class="registration-field registration-field-wide" for="customer-postal-code">CEP
-              <input id="customer-postal-code" name="postal_code" inputmode="numeric" autocomplete="postal-code" maxlength="12" placeholder="Opcional. Preenche rua, bairro e cidade.">
+              <input id="customer-postal-code" name="postal_code" inputmode="numeric" autocomplete="postal-code" maxlength="12" placeholder="Digite o CEP e preenchemos o resto">
               <small id="customer-postal-hint" class="registration-hint" role="status" aria-live="polite"></small>
             </label>
             <label class="registration-field registration-field-wide" for="customer-street">Rua ou avenida *
@@ -440,11 +439,18 @@
                 <option value="Várzea Grande">Várzea Grande</option>
               </select>
             </label>
-            <label class="registration-field registration-field-wide" for="customer-complement">Complemento
-              <input id="customer-complement" name="complement" autocomplete="address-line2" maxlength="180">
+            <label class="registration-field registration-field-wide" for="customer-complement">Complemento ou ponto de referência
+              <input id="customer-complement" name="complement" autocomplete="address-line2" maxlength="180" placeholder="Opcional. Ex.: apto 12, perto da padaria">
             </label>
-            <label class="registration-field registration-field-wide" for="customer-reference">Referência para entrega
-              <input id="customer-reference" name="reference" maxlength="220" placeholder="Opcional">
+            <input id="customer-reference" name="reference" type="hidden" value="">
+            <label id="customer-birthday-field" class="registration-field registration-field-wide" for="customer-birthday-month">Mês do seu aniversário 🎂
+              <select id="customer-birthday-month" name="birthday_month" autocomplete="off">
+                <option value="">Escolha o mês e ganhe desconto no seu aniversário</option>
+                <option value="1">Janeiro</option><option value="2">Fevereiro</option><option value="3">Março</option>
+                <option value="4">Abril</option><option value="5">Maio</option><option value="6">Junho</option>
+                <option value="7">Julho</option><option value="8">Agosto</option><option value="9">Setembro</option>
+                <option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
+              </select>
             </label>
           </div>
           <p id="registration-help" class="helper registration-help">O endereço de entrega é obrigatório. Atendemos Cuiabá e Várzea Grande.</p>

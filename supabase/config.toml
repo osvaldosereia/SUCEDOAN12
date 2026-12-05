@@ -67,6 +67,9 @@ verify_jwt = false
 [functions.site-maintenance-v1]
 verify_jwt = false
 
+[functions.site-track-v1]
+verify_jwt = false
+
 [functions.site-order-message-admin-v1]
 verify_jwt = false
 

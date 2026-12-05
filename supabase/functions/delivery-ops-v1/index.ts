@@ -3,6 +3,7 @@ import { verifyAdminRequest } from "../_shared/admin-access-v1.ts";
 import { deliveryDateForOrder, isScheduledForDate, serviceDateInCuiaba } from "../_shared/delivery-date-v1.mjs";
 import { sameStopOrders } from "../_shared/delivery-same-stop-v1.mjs";
 import { punctuality, customerOrderCounts } from "../_shared/delivery-alert-card-v1.mjs";
+import { ADMIN_TASKS } from "../_shared/admin-tasks-v1.mjs";
 import { sendTemplateViaMeta, sendTextViaMeta, sendInteractiveViaMeta, MetaTransportError } from "../_shared/whatsapp-meta-transport-v1.mjs";
 import { validateNoteText, validateNoteAudio, notesToPrune, AUDIO_KEEP_PER_ADDRESS } from "../_shared/delivery-address-notes-v1.mjs";
 import {
@@ -1154,10 +1155,37 @@ async function alertOrderDetails(ids: string[]) {
   return out;
 }
 
+// Cria (uma única vez) os alertas de tarefas definidos em admin-tasks-v1.mjs. O id vem da chave da tarefa, então nunca duplica.
+let adminTasksSyncedAt = 0;
+async function adminTaskId(key: string) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("admin-task:" + key)));
+  const hex = Array.from(bytes.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+async function syncAdminTasks() {
+  if (Date.now() - adminTasksSyncedAt < 5 * 60 * 1000) return;
+  adminTasksSyncedAt = Date.now();
+  try {
+    const rows = [];
+    for (const task of ADMIN_TASKS) {
+      rows.push({
+        id: await adminTaskId(task.key), kind: "task", severity: "warning", title: task.title.slice(0, 160), body: task.why.slice(0, 600),
+        payload: { task_key: task.key, priority: task.priority, steps: task.steps, copy: task.copy || null, links: task.links || [] },
+      });
+    }
+    const saved = await db.from("site_alerts_v1").upsert(rows, { onConflict: "id", ignoreDuplicates: true });
+    if (saved.error) throw saved.error;
+  } catch (error) {
+    adminTasksSyncedAt = 0;
+    console.error("admin_tasks_sync", jsonError(error));
+  }
+}
+
 // Seção "Alertas" do Admin: lista os avisos (mais novos primeiro) e marca como lidos.
 async function adminAlerts(input: JsonRecord) {
   const kind = clean(input.kind, 60);
   const limit = Math.min(Math.max(Number(input.limit) || 50, 1), 100);
+  await syncAdminTasks();
   let query = db.from("site_alerts_v1").select("id,kind,severity,title,body,order_id,payload,created_at,read_at").order("created_at", { ascending: false }).limit(limit);
   if (kind) query = query.eq("kind", kind);
   const [list, unread] = await Promise.all([
@@ -1176,8 +1204,9 @@ async function adminAlerts(input: JsonRecord) {
 async function adminAlertsRead(input: JsonRecord) {
   const ids = (Array.isArray(input.ids) ? input.ids : []).map((value: unknown) => uuid(value)).filter(Boolean).slice(0, 200);
   const now = new Date().toISOString();
+  // "Marcar tudo como lido" não conclui tarefas: elas só saem quando a própria tarefa é marcada como feita.
   const update = db.from("site_alerts_v1").update({ read_at: now }).is("read_at", null);
-  const result = ids.length ? await update.in("id", ids) : await update;
+  const result = ids.length ? await update.in("id", ids) : await update.neq("kind", "task");
   if (result.error) throw result.error;
   return { marked: true };
 }

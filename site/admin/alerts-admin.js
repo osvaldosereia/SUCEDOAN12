@@ -8,7 +8,7 @@
   const $ = (id) => document.getElementById(id);
   const state = { kind: "", loading: false, byId: new Map() };
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const KIND_LABELS = { delivery_completed: "Cesta entregue" };
+  const KIND_LABELS = { delivery_completed: "Cesta entregue", task: "Tarefa" };
   const money = (value) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value) || 0);
   const safeUrl = (value, prefix) => (typeof value === "string" && value.startsWith(prefix) ? value : "");
 
@@ -113,6 +113,30 @@
     </li>`;
   }
 
+  // Tarefa para a equipe: o que fazer, por quê, passo a passo, texto para copiar e links úteis.
+  function taskCard(alert) {
+    const p = alert.payload || {};
+    const done = Boolean(alert.read_at);
+    const steps = Array.isArray(p.steps) ? p.steps : [];
+    const links = (Array.isArray(p.links) ? p.links : []).filter((link) => safeUrl(link && link.url, "https://"));
+    const copy = typeof p.copy === "string" && p.copy ? p.copy : "";
+    return `<li class="alerts-item is-task${done ? " is-done" : " is-unread"}" data-alert-id="${esc(alert.id)}">
+      <div class="alerts-card-head">
+        <span class="alerts-dot" aria-hidden="true"></span>
+        <strong>${esc(alert.title)}</strong>
+        <span class="alerts-chip ${done ? "is-ok" : "is-warn"}">${done ? "Feita" : "Para fazer"}</span>
+      </div>
+      <p class="alerts-why">${esc(alert.body)}</p>
+      ${done ? "" : `<ol class="alerts-steps">${steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>`}
+      ${copy && !done ? `<pre class="alerts-copy-text">${esc(copy)}</pre>` : ""}
+      <div class="alerts-actions">
+        ${done ? "" : links.map((link) => `<a class="alerts-btn is-main" href="${esc(link.url)}" target="_blank" rel="noopener">${esc(link.label || "Abrir")}</a>`).join("")}
+        ${copy && !done ? '<button type="button" class="alerts-btn" data-alert-act="copytext">📋 Copiar texto</button>' : ""}
+        ${done ? "" : '<button type="button" class="alerts-btn is-quiet" data-alert-act="read">✓ Marcar como feita</button>'}
+      </div>
+    </li>`;
+  }
+
   function genericCard(alert) {
     return `<li class="alerts-item${alert.read_at ? "" : " is-unread"}" data-severity="${esc(alert.severity)}" data-alert-id="${esc(alert.id)}">
       <div class="alerts-card-head"><span class="alerts-dot" aria-hidden="true"></span><strong>${esc(alert.title)}</strong><time datetime="${esc(alert.created_at)}">${esc(fullDate(alert.created_at))}</time></div>
@@ -126,8 +150,12 @@
     const list = $("alerts-list");
     if (!list) return;
     state.byId = new Map(alerts.map((alert) => [alert.id, alert]));
+    // Tarefas pendentes primeiro (por prioridade); o resto segue do mais novo para o mais antigo.
+    const rank = (alert) => (alert.kind === "task" && !alert.read_at ? (Number(alert.payload && alert.payload.priority) || 9) : 100);
+    const ordered = alerts.slice().sort((a, b) => rank(a) - rank(b));
+    const card = (alert) => (alert.kind === "delivery_completed" ? deliveryCard(alert) : alert.kind === "task" ? taskCard(alert) : genericCard(alert));
     list.innerHTML = alerts.length
-      ? alerts.map((alert) => (alert.kind === "delivery_completed" ? deliveryCard(alert) : genericCard(alert))).join("")
+      ? ordered.map(card).join("")
       : '<li class="alerts-empty">Nenhum alerta por enquanto.</li>';
   }
 
@@ -157,14 +185,14 @@
     }
   }
 
-  async function copySummary(alert, button) {
+  async function copySummary(alert, button, idleLabel) {
     try {
-      await navigator.clipboard.writeText(summaryText(alert));
+      await navigator.clipboard.writeText(alert.text != null ? String(alert.text) : summaryText(alert));
       button.textContent = "✓ Copiado";
     } catch (_) {
       button.textContent = "Não copiou";
     }
-    setTimeout(() => { button.textContent = "📋 Copiar resumo"; }, 1800);
+    setTimeout(() => { button.textContent = idleLabel || "📋 Copiar resumo"; }, 1800);
   }
 
   // Só o número de não lidos, para a bolinha no menu (sem abrir a lista).
@@ -187,6 +215,7 @@
     if (!button || !alert) return;
     if (button.dataset.alertAct === "read") void markRead([alert.id]);
     if (button.dataset.alertAct === "copy") void copySummary(alert, button);
+    if (button.dataset.alertAct === "copytext") void copySummary({ text: alert.payload && alert.payload.copy }, button, "📋 Copiar texto");
     if (button.dataset.alertAct === "open" && alert.order_id) window.DonaOrdersAdmin?.openOrder?.(alert.order_id);
   });
   document.addEventListener("dona-admin-ready", () => { void refreshBadge(); setInterval(refreshBadge, 60000); });

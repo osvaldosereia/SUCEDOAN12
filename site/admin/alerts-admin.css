@@ -37,3 +37,8 @@
 .alerts-empty{padding:18px;text-align:center;color:#6b6258}
 .alerts-badge{margin-left:auto;min-width:20px;padding:1px 6px;border-radius:999px;background:#b3261e;color:#fff;font-size:.75rem;font-weight:800;text-align:center}
 @media (max-width:640px){.alerts-btn{flex:1 1 calc(50% - 8px);justify-content:center}.alerts-btn.is-quiet{margin-left:0}}
+.alerts-item.is-task{border-left:5px solid #c58a00;background:#fffaf0}
+.alerts-item.is-task.is-done{opacity:.65;border-left-color:#1f6b3a;background:var(--surface)}
+.alerts-why{margin:0;color:#4a423a}
+.alerts-steps{margin:0;padding-left:20px;display:grid;gap:4px}
+.alerts-copy-text{margin:0;padding:10px 12px;border-radius:10px;background:#f1ebe3;white-space:pre-wrap;font:inherit;font-size:.92rem}

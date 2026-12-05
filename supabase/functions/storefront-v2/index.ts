@@ -1103,6 +1103,19 @@ async function resolveCode(req:Request,v:any){
   const h=await sha(c),now=new Date().toISOString(),q=await db.from("storefront_identity_tokens").update({redeemed_at:now,last_used_at:now,use_count:1}).eq("token_hash",h).eq("short_code",c).is("redeemed_at",null).gt("expires_at",now).select("phone_e164,expires_at").maybeSingle();if(q.error)throw q.error;if(ih)await db.from("storefront_identity_resolve_attempts").insert({ip_hash:ih,success:Boolean(q.data)});if(!q.data)return {error:"code_expired_or_invalid",status:404};return {phone_e164:q.data.phone_e164,expires_at:q.data.expires_at};
 }
 async function resolveToken(v:any){const t=String(v??"").trim();if(!/^[A-Za-z0-9_-]{24,160}$/.test(t))return {error:"invalid_token",status:400};const h=await sha(t),now=new Date().toISOString(),q=await db.from("storefront_identity_tokens").update({redeemed_at:now,last_used_at:now,use_count:1}).eq("token_hash",h).is("redeemed_at",null).gt("expires_at",now).select("phone_e164,expires_at").maybeSingle();if(q.error)throw q.error;if(!q.data)return {error:"token_expired_or_invalid",status:404};return {phone_e164:q.data.phone_e164,expires_at:q.data.expires_at}}
+// Liga o navegador (código anônimo do site) ao cliente confirmado pelo servidor e guarda o evento. Nunca atrapalha o pedido.
+async function linkVisitor(visitorRaw:any,customerId:any,orderId:any,event:string,props:any={}){
+  try{
+    const visitor=String(visitorRaw||"").toLowerCase();
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(visitor)||!customerId)return;
+    const now=new Date().toISOString();
+    const link=await db.from("site_visitor_links_v1").upsert({visitor_id:visitor,customer_id:customerId,last_linked_at:now,...(orderId?{last_order_id:orderId}:{})},{onConflict:"visitor_id"});
+    if(link.error){console.error("visitor_link_failed",link.error.code||"unknown");return}
+    // O que este navegador fez antes de se identificar passa a valer para o cliente.
+    await db.from("site_events_v1").update({customer_id:customerId}).eq("visitor_id",visitor).is("customer_id",null);
+    await db.from("site_events_v1").insert({visitor_id:visitor,customer_id:customerId,event,order_id:orderId||null,props});
+  }catch(e){console.error("visitor_link_error",txt((e as any)?.message,120))}
+}
 async function recordOpsEvent(eventType:string,summary:string,orderId:any,payload:any={},idempotencyKey:string|null=null){
   const oid=uid(orderId);if(!oid)return;
   try{await db.rpc("ops_record_event_v1",{
@@ -1421,6 +1434,13 @@ async function registerCustomer(req:Request,p:any){
     }
     consentRecorded = true;
   }
+  await linkVisitor(p?.visitor_id,r.data.customer_id,null,"registration_completed",{source:txt(p?.source,30)||null});
+  // Mês de aniversário (1 a 12) é opcional e nunca impede o cadastro.
+  const birthdayMonth=Number(p?.birthday_month);
+  if(Number.isInteger(birthdayMonth)&&birthdayMonth>=1&&birthdayMonth<=12){
+    const saved=await db.from("customers").update({birthday_month:birthdayMonth}).eq("id",r.data.customer_id);
+    if(saved.error)console.error("birthday_month_save_failed",saved.error.code||"unknown");
+  }
   const customer=checkoutReady(publicCheckoutCustomer(await loadCustomerForCheckout(r.data.customer_id)));
   return {ok:true,registration_complete:true,customer,consent_recorded:consentRecorded,bling_job_id:r.data.bling_job_id||null};
 }
@@ -1636,7 +1656,11 @@ async function submit(req:Request,p:any){
     const stockConflictItems=STOCK_CONFLICT_CODES.has(e)?await stockConflictDetailsFromError(created.error,items):[];
     return {error:e||"order_failed",status:ORDER_CONFLICT_CODES.has(e)?409:400,minimum_order_cents:MINIMUM_ORDER_CENTS,stock_adjustment:stockAdjustment,adjusted_items:adjustedItems,stock_conflict_items:stockConflictItems.length?stockConflictItems:adjustedItems}
   }
-  const orderId=created.data?.order_id;let papoaiLink:any=null;let publicOrderLink:any=null;let canonicalOrderNumber:any=created.data?.order_number||null;
+  const orderId=created.data?.order_id;let papoaiLink:any=null;
+  if(orderId&&!editOrderId){
+    const placed=await db.from("orders").select("customer_id,total,payment_method,basket_name_snapshot").eq("id",orderId).maybeSingle();
+    if(placed.data?.customer_id)await linkVisitor(p?.visitor_id,placed.data.customer_id,orderId,"order_completed",{total:Number(placed.data.total||0),payment:placed.data.payment_method||null,basket:placed.data.basket_name_snapshot||null});
+  }let publicOrderLink:any=null;let canonicalOrderNumber:any=created.data?.order_number||null;
   if(orderId&&ph&&!editOrderId){try{const linked=await db.rpc("ops2_link_storefront_order_from_identity_v1",{p_order_id:orderId});if(!linked.error)papoaiLink=linked.data||null}catch(e){console.error("papoai_identity_order_link",txt((e as any)?.message,180))}}
   if(orderId){
     try{

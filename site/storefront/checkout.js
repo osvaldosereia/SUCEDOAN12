@@ -160,6 +160,12 @@
       updateConfirmOrderAvailability();
     }
 
+    // Nome automático do endereço extra (rua e número), cabe nos 60 caracteres que o servidor aceita.
+    function autoAddressLabel(address) {
+      const text = [address.street, address.number].filter(Boolean).join(", ").trim();
+      return (text || "Outro endereço").slice(0, 60);
+    }
+
     function showRegistrationForm(customer, mode) {
       registrationMode = mode || (customer ? "add_address" : "new");
       const existingAddressMode = registrationMode === "add_address";
@@ -174,6 +180,8 @@
       $("customer-postal-code").value = address.postal_code || "";
       $("customer-reference").value = address.reference || "";
       $("customer-address-label").value = existingAddressMode ? "Outro endereço" : "Casa";
+      if ($("customer-birthday-field")) $("customer-birthday-field").hidden = existingAddressMode;
+      if ($("customer-birthday-month")) $("customer-birthday-month").value = "";
       $("cancel-customer-address").hidden = !existingAddressMode || !state.customer;
       if (existingAddressMode && state.customer) {
         previousCheckoutAddressId = state.customer.address && state.customer.address.id || "";
@@ -195,8 +203,7 @@
       $("customer-document-note").hidden = existingAddressMode;
       $("customer-marketing-consent").hidden = existingAddressMode;
       $("customer-marketing-opt-in").checked = false;
-      $("customer-address-label-field").hidden = !existingAddressMode;
-      $("customer-address-label").required = existingAddressMode;
+      // O nome do endereço (Casa, Trabalho…) não é mais perguntado: o sistema monta sozinho.
 
       $("registration-title").textContent = existingAddressMode
         ? "Adicionar outro endereço"
@@ -952,7 +959,7 @@
             body: {
               phone,
               document_last4: verifiedCustomerDocumentLast4,
-              label: $("customer-address-label").value.trim(),
+              label: autoAddressLabel(address),
               ...address
             }
           });
@@ -968,8 +975,10 @@
               phone,
               name: $("customer-name").value.trim(),
               document: $("customer-document-field").hidden ? "" : $("customer-document").value.trim(),
-              label: $("customer-address-label").value.trim() || "Casa",
+              label: "Casa",
               ...address,
+              visitor_id: window.DonaTrack && window.DonaTrack.visitorId ? window.DonaTrack.visitorId() : "",
+              birthday_month: Number($("customer-birthday-month") && $("customer-birthday-month").value) || null,
               marketing_opt_in: $("customer-marketing-opt-in").checked ? true : null,
               source: "checkout"
             }
@@ -1170,6 +1179,7 @@
             delivery_date: deliveryDate,
             payment_method: payment.value,
             expected_total_cents: expectedTotal,
+            visitor_id: window.DonaTrack && window.DonaTrack.visitorId ? window.DonaTrack.visitorId() : "",
             ...(editMode ? { edit_token: editMode.token, edit_version: editMode.version } : {}),
             customer_details: {
               name: customer.masked === true ? "" : customer.display_name || "",
