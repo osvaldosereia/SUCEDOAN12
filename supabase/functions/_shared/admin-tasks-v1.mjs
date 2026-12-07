@@ -77,6 +77,20 @@ export const ADMIN_TASKS = [
     links: [{ label: "Abrir o SQL Editor do Supabase", url: "https://supabase.com/dashboard/project/ssbesxgaijknwsjbsbcz/sql/new" }],
   },
   {
+    key: "cancel_intent_enable",
+    priority: 1,
+    title: "Ligar o aviso de \"cliente pediu para cancelar\" (ANA lê o WhatsApp)",
+    why: "A ANA lê as mensagens de texto dos clientes e, quando alguém pede para cancelar o pedido, cria um aviso aqui e uma nota na conversa. No modo automático ela também cancela sozinha o pedido que AINDA NÃO foi separado. Pedido já separado ou em rota nunca é cancelado sozinho (a nota fiscal e o Bling já podem existir): vira aviso urgente para você decidir. Já instalado, mas DESLIGADO. Áudios ainda não são lidos.",
+    steps: [
+      "Comece pelo modo \"alert\" (só avisa). Rode o comando abaixo e acompanhe alguns dias: confira se os avisos fazem sentido.",
+      "Se estiver confiante, troque para \"auto\" para ela cancelar sozinha os pedidos ainda não separados.",
+      "Quando ela cancelar, o aviso diz para você responder ao cliente: a ANA não manda mensagem nenhuma por conta própria.",
+      "Para desligar a qualquer momento, rode o terceiro comando.",
+    ],
+    copy: "-- 1) só avisar\nupdate cancel_intent_settings_v1 set mode='alert', updated_at=now() where id=1;\n\n-- 2) avisar e cancelar sozinha o que ainda não foi separado\nupdate cancel_intent_settings_v1 set mode='auto', updated_at=now() where id=1;\n\n-- 3) desligar\nupdate cancel_intent_settings_v1 set mode='off', updated_at=now() where id=1;",
+    links: [{ label: "Abrir o SQL Editor do Supabase", url: "https://supabase.com/dashboard/project/ssbesxgaijknwsjbsbcz/sql/new" }],
+  },
+  {
     key: "fix_ncm_and_pending_invoice",
     priority: 1,
     title: "Corrigir o NCM de 2 produtos e a nota 000507 do DC104 (pendente no Bling)",
