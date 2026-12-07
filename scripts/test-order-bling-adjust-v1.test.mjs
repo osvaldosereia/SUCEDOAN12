@@ -54,3 +54,15 @@ test("duplicar mantém produtos indisponíveis numa lista para substituir e a tr
   assert.match(ui, /PRODUTOS PARA SUBSTITUIR/);
   assert.match(ui, /ainda sem substituição/);
 });
+
+test("pedido preso atrás de outra nota mostra qual pedido e qual nota estão travando", async () => {
+  assert.match(source, /fiscalLockHolderNote/);
+  assert.match(source, /fiscal_auto_blocked_by/);
+  const { orderFiscalStatus } = await import("../supabase/functions/_shared/order-fiscal-status-v1.mjs");
+  const status = orderFiscalStatus({
+    bling_verified: true, fiscal_auto_attempted: true, fiscal_auto_stage: "blocked",
+    fiscal_auto_error: "fiscal_operation_in_progress",
+    fiscal_auto_blocked_by: "Aguardando a nota 000507 do pedido DC104, que ainda não foi autorizada no Bling.",
+  });
+  assert.match(status.detail, /000507 do pedido DC104/);
+});

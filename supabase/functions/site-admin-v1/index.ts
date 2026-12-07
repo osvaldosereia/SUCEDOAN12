@@ -2947,8 +2947,14 @@ async function runSeparationFiscalIntegration(orderId: string) {
     fiscal = { attempted: true, ok: false, error: clean((error as Error)?.message || error, 300) || "fiscal_issue_failed" };
   }
 
+  let fiscalBlockedBy = "";
+  if (fiscal?.ok !== true && String(fiscal?.error || "") === "fiscal_operation_in_progress") {
+    fiscalBlockedBy = await fiscalLockHolderNote(orderId);
+  }
+
   try {
     await markSeparationFiscalMetadata(orderId, {
+      fiscal_auto_blocked_by: fiscalBlockedBy || null,
       bling_verified: true, bling_order_id: blingVerified.bling_order_id || null,
       fiscal_auto_attempted: fiscal?.attempted === true, fiscal_auto_ok: fiscal?.ok === true,
       fiscal_auto_authorized: fiscal?.authorized === true, fiscal_auto_stage: fiscal?.stage || null,
@@ -2966,6 +2972,25 @@ async function runSeparationFiscalIntegration(orderId: string) {
       "Abra o pedido e revise a pendência fiscal antes de liberar a expedição.", fiscal);
   }
   return { bling_verified: blingVerified, fiscal_auto: fiscal };
+}
+
+// Quando a fila fiscal está presa por outro pedido, diz qual é para o Admin mostrar ao dono.
+async function fiscalLockHolderNote(currentOrderId: string): Promise<string> {
+  try {
+    const cfg = await db.from("fiscal_runtime_config").select("dispatch_fiscal_canary_enabled,dispatch_invoice_canary_source_order_id").eq("id", 1).maybeSingle();
+    const holderId = uuid(cfg.data?.dispatch_invoice_canary_source_order_id);
+    if (!holderId || cfg.data?.dispatch_fiscal_canary_enabled !== true || holderId === currentOrderId) return "";
+    const [order, job] = await Promise.all([
+      db.from("orders").select("order_number").eq("id", holderId).maybeSingle(),
+      db.from("dispatch_fiscal_jobs").select("bling_invoice_number,status").eq("order_id", holderId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const number = clean(order.data?.order_number, 20);
+    if (!number) return "";
+    const invoice = clean(job.data?.bling_invoice_number, 20);
+    return "Aguardando a nota" + (invoice ? " " + invoice : "") + " do pedido " + number + ", que ainda não foi autorizada no Bling. Abra essa nota no Bling, veja o erro e corrija; depois use \"Tentar a nota de novo\".";
+  } catch (_error) {
+    return "";
+  }
 }
 
 function blingUnresolvedProducts(data: any) {

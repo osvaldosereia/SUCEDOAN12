@@ -62,7 +62,7 @@ export function orderFiscalStatus(metadata) {
     return { state: "attention", label: "NF-e não emitida", detail: fiscalReasonText(metadata.fiscal_auto_error || "fiscal_invoice_sending_disabled"), at };
   }
   if (metadata.fiscal_auto_attempted !== undefined || stage) {
-    return { state: "attention", label: "NF-e com pendência", detail: fiscalReasonText(metadata.fiscal_auto_error || stage) + fiscalBlockersText(metadata.fiscal_auto_blockers), at, can_resend: true, resend_label: "Tentar a nota de novo" };
+    return { state: "attention", label: "NF-e com pendência", detail: fiscalReasonText(metadata.fiscal_auto_error || stage) + fiscalBlockersText(metadata.fiscal_auto_blockers) + (metadata.fiscal_auto_blocked_by ? " " + String(metadata.fiscal_auto_blocked_by) : ""), at, can_resend: true, resend_label: "Tentar a nota de novo" };
   }
   return { state: "pending", label: "No Bling, aguardando NF-e", detail: "", at };
 }
