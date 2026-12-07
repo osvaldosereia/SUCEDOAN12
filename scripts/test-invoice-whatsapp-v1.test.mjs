@@ -93,3 +93,14 @@ test("Admin: reenvio só com nota autorizada e com a chave geral ligada", () => 
   assert.match(admin, /dispatch_fiscal_status !== "authorized"/);
   assert.match(admin, /O envio da nota pelo WhatsApp está desligado/);
 });
+
+test("tarefas manuais dos Alertas: chaves únicas e todas com passos", async () => {
+  const { ADMIN_TASKS } = await import("../supabase/functions/_shared/admin-tasks-v1.mjs");
+  const keys = ADMIN_TASKS.map((task) => task.key);
+  assert.equal(new Set(keys).size, keys.length);
+  for (const key of ["run_pending_migrations", "invoice_whatsapp_enable", "fix_ncm_and_pending_invoice", "fix_product_gtins", "ana_offers_decision"]) assert.ok(keys.includes(key), key);
+  for (const task of ADMIN_TASKS) {
+    assert.ok(task.title && task.why && Array.isArray(task.steps) && task.steps.length >= 2, task.key);
+    assert.ok(task.title.length <= 160 && task.why.length <= 600, task.key + " tamanho");
+  }
+});
