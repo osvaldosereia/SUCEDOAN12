@@ -37,3 +37,11 @@ test("cadastro de produto no Bling só acontece quando o operador confirma", () 
   assert.match(source, /input\.create_missing_products === true/);
   assert.match(ui, /window\.confirm\("O Bling não aceitou o pedido porque estes produtos/);
 });
+
+test("duplicar pedido multiplica as quantidades e usa o checkout normal", () => {
+  assert.match(source, /action === "order_duplicate"/);
+  assert.match(source, /create_vitrine_cart_order_v3/);
+  assert.match(source, /qty: Math\.min\(999, Math\.round\(Number\(row\.qty \|\| 1\) \* multiplier\)\)/);
+  assert.match(source, /delete customer\.expected_total_cents/);
+  assert.match(ui, /data-order-duplicate/);
+});

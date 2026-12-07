@@ -250,6 +250,9 @@
           ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : (order.fiscal_status.resend_label || "Reenviar ao Bling")) + "</button>"
           : "")
         + (adjustable ? "<button class='button button-outline order-adjust-value' type='button' data-order-adjust='" + esc(order.id) + "'>Ajustar valor</button>" : "");
+      const duplicateAction = ["expedition", "delivered"].includes(state.stage)
+        ? "<button class='button button-outline order-duplicate' type='button' data-order-duplicate='" + esc(order.id) + "'>Novo pedido igual a este</button>"
+        : "";
       const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
       const phone = order.phone_e164 || order.phone || "";
       const sourcePhone = order.source_whatsapp_phone_e164 || "";
@@ -286,7 +289,7 @@
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + valueActions + conversationAction + printActions + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + valueActions + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -699,6 +702,51 @@
     form.elements.amount.focus();
   }
 
+  function openDuplicateDialog(id) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order) return;
+    let dialog = $("order-duplicate-dialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "order-duplicate-dialog";
+      dialog.className = "order-adjust-dialog";
+      document.body.appendChild(dialog);
+    }
+    const today = new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
+    dialog.innerHTML = "<form method='dialog' class='order-adjust-form'>" +
+      "<h3>Novo pedido igual ao " + esc(orderNumber(order)) + "</h3>" +
+      "<p class='order-adjust-current'>Cria um pedido novo, em <strong>Novo</strong>, com os mesmos produtos, cliente e endereço. Preços e estoque são os de hoje.</p>" +
+      "<label class='order-adjust-field'>Quantidade (multiplica todos os produtos)<input type='number' name='quantity' min='1' max='50' step='1' value='1' inputmode='numeric'></label>" +
+      "<label class='order-adjust-field'>Data da entrega<input type='date' name='date' min='" + today + "' value='" + today + "'></label>" +
+      "<p class='order-adjust-preview' aria-live='polite'>O cliente recebe o aviso de pedido recebido, como em qualquer pedido novo.</p>" +
+      "<div class='order-adjust-actions'><button class='button button-outline' type='button' data-dup-cancel>Cancelar</button><button class='button button-primary' type='button' data-dup-save>Criar pedido</button></div>" +
+    "</form>";
+    const form = dialog.querySelector("form");
+    dialog.querySelector("[data-dup-cancel]").addEventListener("click", () => dialog.close());
+    dialog.querySelector("[data-dup-save]").addEventListener("click", async (event) => {
+      const quantity = Math.round(Number(form.elements.quantity.value));
+      const date = form.elements.date.value;
+      if (!(quantity >= 1 && quantity <= 50)) { toast("Informe a quantidade de 1 a 50."); return; }
+      if (!date) { toast("Escolha a data da entrega."); return; }
+      const saveButton = event.currentTarget;
+      saveButton.disabled = true;
+      saveButton.textContent = "Criando…";
+      try {
+        const result = await api("POST", "order_duplicate", { order_id: id, quantity: quantity, delivery_date: date });
+        dialog.close();
+        toast(result.message || "Pedido criado.");
+        await loadOrders();
+      } catch (error) {
+        toast(error.message || "Não foi possível criar o pedido.");
+        saveButton.disabled = false;
+        saveButton.textContent = "Criar pedido";
+      }
+    });
+    dialog.showModal();
+    form.elements.quantity.focus();
+    form.elements.quantity.select();
+  }
+
   async function confirmOrder(id) {
     if (!window.confirm("Confirmar o pedido e enviá-lo para Separar?")) return;
     try {
@@ -889,6 +937,7 @@
     if (button.dataset.orderDelete) deleteOrder(button.dataset.orderDelete);
     if (button.dataset.orderResend) resendToBling(button.dataset.orderResend);
     if (button.dataset.orderAdjust) openAdjustDialog(button.dataset.orderAdjust);
+    if (button.dataset.orderDuplicate) openDuplicateDialog(button.dataset.orderDuplicate);
   });
   $("separation-items").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-replacement-choice]");

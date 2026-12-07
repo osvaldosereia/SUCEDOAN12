@@ -3137,6 +3137,80 @@ async function adjustOrderTotal(input: any, adjustedBy = "Admin") {
   };
 }
 
+const DUPLICATE_PAYMENT_LABELS: Record<string, string> = {
+  pix: "PIX", cash: "Dinheiro", credit_card: "Cartão de crédito", food_card: "Cartão alimentação/refeição",
+};
+
+// Cria um pedido novo (normal, em "Novo") com os mesmos produtos de um pedido anterior, multiplicando as quantidades.
+// Passa pelo mesmo caminho do checkout: preço e estoque de hoje, mínimo do pedido e reserva de estoque.
+async function duplicateOrder(input: any, createdBy = "Admin") {
+  const id = uuid(input.order_id || input.id);
+  if (!id) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
+  const multiplier = Math.round(Number(input.quantity));
+  if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 50) {
+    return { error: "invalid_quantity", status: 400, message: "Informe a quantidade de 1 a 50." };
+  }
+  const date = clean(input.delivery_date, 12);
+  const todayCuiaba = new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
+  const lastDay = new Date(Date.now() - 4 * 3600 * 1000 + 60 * 86400000).toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayCuiaba || date > lastDay) {
+    return { error: "invalid_delivery_date", status: 400, message: "Escolha uma data de entrega de hoje até os próximos 60 dias." };
+  }
+  const found = await db.from("orders")
+    .select("id,order_number,status,phone_e164,payment_method,checkout_snapshot,cancelled_at")
+    .eq("id", id).maybeSingle();
+  if (found.error) throw found.error;
+  const source = found.data;
+  if (!source) return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  if (source.cancelled_at || String(source.status) === "cancelled") {
+    return { error: "order_cancelled", status: 409, message: "Este pedido foi cancelado e não pode ser duplicado." };
+  }
+  const snapshot = source.checkout_snapshot && typeof source.checkout_snapshot === "object" ? source.checkout_snapshot : {};
+  const cart = Array.isArray(snapshot.cart) ? snapshot.cart.filter((row: any) => row && typeof row === "object") : [];
+  const customer = snapshot.customer && typeof snapshot.customer === "object" ? { ...snapshot.customer } : null;
+  if (!cart.length || !customer || !source.phone_e164) {
+    return { error: "order_not_duplicable", status: 409, message: "Este pedido não guarda a lista original de produtos, então não dá para duplicar." };
+  }
+  const items = cart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
+  delete customer.expected_total_cents;
+  delete customer.coupon_code;
+  customer.duplicated_from_order = source.order_number || null;
+  const payment = DUPLICATE_PAYMENT_LABELS[String(source.payment_method || "")] || clean(snapshot.payment_label, 60) || "";
+  const label = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })
+    .format(new Date(date + "T12:00:00Z"));
+  const created = await db.rpc("create_vitrine_cart_order_v3", {
+    p_phone: source.phone_e164, p_payment_method: payment, p_items: items, p_customer_snapshot: customer,
+    p_delivery: { date, label, reason: "admin_duplicate", time_zone: "America/Cuiaba", cutoff_hour: 11 },
+  });
+  if (created.error) {
+    const code = clean(String(created.error.message || "").split("\n")[0], 80);
+    if (code === "product_unavailable" || code.includes("insufficient")) {
+      let detail: any = {};
+      try { detail = JSON.parse(String(created.error.details || "{}")); } catch {}
+      const product = uuid(detail?.product_id)
+        ? await db.from("products").select("name").eq("id", detail.product_id).maybeSingle() : null;
+      const name = clean(product?.data?.name, 120) || "um produto";
+      return { error: "product_unavailable", status: 409,
+        message: "Sem estoque para " + multiplier + "x este pedido: \"" + name + "\" tem " + Number(detail?.available ?? 0) + " disponível e o pedido precisa de " + Number(detail?.requested ?? 0) + ". Ajuste o estoque ou use uma quantidade menor." };
+    }
+    if (code.includes("minimum")) return { error: code, status: 409, message: "O pedido novo ficou abaixo do valor mínimo da loja." };
+    return { error: code || "order_duplicate_failed", status: 409, message: "Não foi possível criar o pedido novo (" + (code || "erro") + ")." };
+  }
+  const newId = uuid(created.data?.order_id);
+  if (!newId) return { error: "order_duplicate_failed", status: 502, message: "O pedido novo não foi confirmado. Confira a lista antes de tentar de novo." };
+  const row = await db.from("orders").select("order_number,checkout_snapshot").eq("id", newId).maybeSingle();
+  try {
+    await db.from("orders").update({
+      checkout_snapshot: { ...(row.data?.checkout_snapshot || {}), duplicated_from: {
+        order_id: id, order_number: source.order_number || null, quantity: multiplier, by: clean(createdBy, 80), at: new Date().toISOString() } },
+    }).eq("id", newId);
+  } catch {}
+  return {
+    order_id: newId, order_number: row.data?.order_number || null, total_cents: Number(created.data?.total_cents || 0),
+    message: "Pedido " + (row.data?.order_number || "") + " criado em Novo.",
+  };
+}
+
 async function completeOrderSeparation(input: any) {
   const id = uuid(input.order_id);
   const expected = clean(input.expected_order_updated_at, 80);
@@ -6578,6 +6652,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_separation_item") result = await setOrderSeparationItem(input);
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
     else if (req.method === "POST" && action === "order_resend_bling") result = await resendOrderToBling(input);
+    else if (req.method === "POST" && action === "order_duplicate") result = await duplicateOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_adjust_total") result = await adjustOrderTotal(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "print_jobs_claim") result = await printJobsClaim(input);
     else if (req.method === "POST" && action === "print_jobs_finish") result = await printJobsFinish(input);

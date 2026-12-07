@@ -552,3 +552,5 @@
 .order-adjust-preview { min-height: 1.3em; margin: 0; font-weight: 700; color: #2f6b3a; }
 .order-adjust-preview.is-error { color: #a1281d; }
 .order-adjust-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.order-card-action .order-duplicate { width: 100%; }
