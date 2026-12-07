@@ -135,7 +135,7 @@
     box.innerHTML =
       '<p>Usamos dados de navegação, só no nosso sistema, para melhorar o site e suas ofertas. Não vendemos seus dados. ' +
       '<a href="/site/privacidade.html">Saiba mais</a></p>' +
-      '<div><button type="button" data-privacy="ok">Entendi</button><button type="button" data-privacy="off">Não quero ser rastreado</button></div>';
+      '<div><button type="button" data-privacy="ok">Entendi</button><button type="button" data-privacy="off">Não permitir</button></div>';
     const style = document.createElement("style");
     style.textContent =
       "#privacy-notice{position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;max-width:560px;margin:0 auto;padding:12px 14px;" +
