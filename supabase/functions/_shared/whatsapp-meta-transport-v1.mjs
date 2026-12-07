@@ -126,6 +126,16 @@ function validateTemplateRequest({ accessToken, phoneNumberId, toE164, templateN
       return { type: 'body', parameters: parameters.map((parameter) => safeTextParameter(parameter, 1024)) };
     }
 
+    if (type === 'header') {
+      // Cabeçalho de documento (PDF já enviado à Meta): só id e nome do arquivo.
+      const parameters = component.parameters ?? [];
+      const doc = Array.isArray(parameters) && parameters.length === 1 ? parameters[0] : null;
+      const id = String(doc?.document?.id ?? '').trim();
+      const filename = String(doc?.document?.filename ?? '').trim();
+      if (doc?.type !== 'document' || !/^[A-Za-z0-9._:-]{3,240}$/.test(id) || filename.length > 240 || /[\u0000-\u001f\u007f\\/]/.test(filename)) throw invalidRequest();
+      return { type: 'header', parameters: [{ type: 'document', document: filename ? { id, filename } : { id } }] };
+    }
+
     if (type === 'button') {
       if (String(component.sub_type||'').toLowerCase()==='url') {
         const index=String(component.index??''),parameters=component.parameters??[];

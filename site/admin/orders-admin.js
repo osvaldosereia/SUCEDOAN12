@@ -116,7 +116,24 @@
     if (!fiscal || !fiscal.label) return "";
     const icon = fiscal.state === "ok" ? "✓" : fiscal.state === "pending" ? "…" : "!";
     return "<span class='order-fiscal-status is-" + esc(fiscal.state) + "'><span>NOTA FISCAL</span><strong>" + icon + " " + esc(fiscal.label) + "</strong>" +
-      (fiscal.detail ? "<small>" + esc(fiscal.detail) + "</small>" : "") + "</span>";
+      (fiscal.detail ? "<small>" + esc(fiscal.detail) + "</small>" : "") + invoiceWhatsappLine(order) + "</span>";
+  }
+
+  const invoiceWhatsappDetails = {
+    modelo_nota_fiscal_nao_aprovado: "aguardando a Meta aprovar o modelo da nota",
+    danfe_indisponivel: "o PDF da nota ainda não está disponível no Bling",
+    sem_telefone: "o cliente não tem WhatsApp cadastrado",
+  };
+
+  function invoiceWhatsappLine(order) {
+    const info = order.invoice_whatsapp;
+    if (!info || order.fiscal_status?.state !== "ok") return "";
+    const reason = info.detail ? (invoiceWhatsappDetails[info.detail] || info.detail) : "";
+    if (info.status === "sent") return "<small class='order-invoice-wa is-ok'>Nota enviada ao cliente pelo WhatsApp" + (info.sent_at ? " em " + esc(new Date(info.sent_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : "") + "</small>";
+    if (info.status === "failed") return "<small class='order-invoice-wa is-bad'>Não consegui enviar a nota pelo WhatsApp" + (reason ? ": " + esc(reason) : "") + "</small>";
+    if (info.status === "sending") return "<small class='order-invoice-wa'>Enviando a nota pelo WhatsApp… se passar de 10 minutos, confira antes de reenviar.</small>";
+    if (info.status === "skipped") return "<small class='order-invoice-wa is-bad'>Nota não enviada pelo WhatsApp" + (reason ? ": " + esc(reason) : "") + "</small>";
+    return "<small class='order-invoice-wa'>Nota na fila para o WhatsApp do cliente" + (reason ? " (" + esc(reason) + ")" : "") + "</small>";
   }
 
   function orderNumber(order) {
@@ -250,6 +267,9 @@
           ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : (order.fiscal_status.resend_label || "Reenviar ao Bling")) + "</button>"
           : "")
         + (adjustable ? "<button class='button button-outline order-adjust-value' type='button' data-order-adjust='" + esc(order.id) + "'>Ajustar valor</button>" : "");
+      const invoiceAction = order.fiscal_status?.state === "ok" && state.stage !== "new"
+        ? "<button class='button button-outline order-invoice-wa-send' type='button' data-order-invoice-wa='" + esc(order.id) + "'>" + (order.invoice_whatsapp?.status === "sent" ? "Reenviar nota no WhatsApp" : "Enviar nota no WhatsApp") + "</button>"
+        : "";
       const pendingList = pendingReplacements(order);
       const pendingBlock = pendingList.length
         ? "<span class='order-card-pending'><span>PRODUTOS PARA SUBSTITUIR (" + pendingList.length + ")</span>" +
@@ -299,7 +319,7 @@
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + pendingAction + valueActions + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + pendingAction + valueActions + invoiceAction + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -609,6 +629,21 @@
     } finally {
       state.deletingOrderId = "";
       renderList();
+    }
+  }
+
+  async function sendInvoiceWhatsapp(id, button) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order) return;
+    if (order.invoice_whatsapp?.status === "sent" && !window.confirm("A nota já foi enviada ao cliente. Enviar de novo?")) return;
+    if (button) button.disabled = true;
+    try {
+      const result = await api("POST", "order_invoice_whatsapp", { order_id: id });
+      toast(result.message || "Pedido na fila.");
+      await loadOrders();
+    } catch (error) {
+      toast(error.message || "Não foi possível enviar a nota.");
+      if (button) button.disabled = false;
     }
   }
 
@@ -1049,6 +1084,7 @@
     if (button.dataset.orderAdjust) openAdjustDialog(button.dataset.orderAdjust);
     if (button.dataset.orderDuplicate) openDuplicateDialog(button.dataset.orderDuplicate);
     if (button.dataset.orderPending) openPendingDialog(button.dataset.orderPending);
+    if (button.dataset.orderInvoiceWa) sendInvoiceWhatsapp(button.dataset.orderInvoiceWa, button);
   });
   $("separation-items").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-replacement-choice]");

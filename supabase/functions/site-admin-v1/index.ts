@@ -2377,6 +2377,54 @@ async function attachOrderFiscalStatus(orders: any[]) {
   return rows.map((order) => ({ ...order, fiscal_status: byOrder.get(uuid(order.id)) || null }));
 }
 
+// Situação do envio da nota fiscal ao WhatsApp do cliente (fila invoice-whatsapp-v1).
+async function attachOrderInvoiceWhatsapp(orders: any[]) {
+  const rows = Array.isArray(orders) ? orders : [];
+  const ids = rows.map((order) => uuid(order.id)).filter(Boolean);
+  if (!ids.length) return rows;
+  const result = await db.from("invoice_whatsapp_events_v1")
+    .select("order_id,status,detail,channel,sent_at,invoice_number,updated_at").in("order_id", ids).order("updated_at", { ascending: true });
+  if (result.error) {
+    console.error("order_invoice_whatsapp", clean(result.error.message, 200));
+    return rows;
+  }
+  const byOrder = new Map<string, any>();
+  for (const row of result.data || []) byOrder.set(uuid(row.order_id), {
+    status: clean(row.status, 20), detail: clean(row.detail, 160) || null, channel: clean(row.channel, 20) || null,
+    sent_at: row.sent_at || null, invoice_number: clean(row.invoice_number, 20),
+  });
+  return rows.map((order) => ({ ...order, invoice_whatsapp: byOrder.get(uuid(order.id)) || null }));
+}
+
+async function resendInvoiceWhatsapp(input: any) {
+  const orderId = uuid(input?.order_id);
+  if (!orderId) throw new Error("order_required");
+  const control = await db.from("order_fiscal_controls")
+    .select("dispatch_fiscal_status,bling_invoice_number").eq("order_id", orderId).maybeSingle();
+  if (control.error) throw control.error;
+  const invoiceNumber = clean(control.data?.bling_invoice_number, 20);
+  if (control.data?.dispatch_fiscal_status !== "authorized" || !invoiceNumber) {
+    return { sent: false, message: "A nota fiscal deste pedido ainda não foi autorizada." };
+  }
+  const setting = await db.from("invoice_whatsapp_settings_v1").select("mode").eq("id", 1).maybeSingle();
+  const mode = String(setting.data?.mode || "off");
+  if (mode === "off") return { sent: false, message: "O envio da nota pelo WhatsApp está desligado. Ele liga depois que a Meta aprovar o modelo da nota." };
+  const order = await db.from("orders").select("phone_e164,customers(primary_whatsapp_e164)").eq("id", orderId).maybeSingle();
+  const phone = clean((order.data as any)?.customers?.primary_whatsapp_e164 || order.data?.phone_e164, 30);
+  if (!phone) return { sent: false, message: "O pedido não tem WhatsApp do cliente." };
+  const now = new Date().toISOString();
+  const existing = await db.from("invoice_whatsapp_events_v1").select("id,status").eq("order_id", orderId).eq("invoice_number", invoiceNumber).maybeSingle();
+  if (existing.data?.id) {
+    if (existing.data.status === "sending") return { sent: false, message: "A nota está sendo enviada agora. Aguarde alguns minutos." };
+    const update = await db.from("invoice_whatsapp_events_v1").update({ status: "pending", attempts: 0, manual: true, detail: null, phone, updated_at: now }).eq("id", existing.data.id);
+    if (update.error) throw update.error;
+  } else {
+    const insert = await db.from("invoice_whatsapp_events_v1").insert({ order_id: orderId, invoice_number: invoiceNumber, phone, status: "pending", manual: true });
+    if (insert.error) throw insert.error;
+  }
+  return { sent: true, queued: true, message: "A nota fiscal entrou na fila e sai para o WhatsApp do cliente em até 3 minutos." };
+}
+
 // Pós-venda: quem comprou em cada dia do mês (relatório compacto do Admin). A consulta fica no banco.
 async function postsaleReport(input: any) {
   const month = clean(input?.month, 7) || todayInCuiaba().slice(0, 7);
@@ -2418,7 +2466,7 @@ async function ordersList(input: any) {
     .order("created_at", { ascending: false })
     .limit(200);
   if (result.error) throw result.error;
-  const orders = await attachOrderFiscalStatus(await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || []))));
+  const orders = await attachOrderInvoiceWhatsapp(await attachOrderFiscalStatus(await attachOrderWhatsappNotices(await attachPublicOrderCodes(await attachOrderWhatsappSource(result.data || [])))));
   return { orders: stage === "expedition" ? await attachOpenReturnCases(orders) : orders, stage };
 }
 
@@ -6806,6 +6854,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
     else if (req.method === "POST" && action === "order_resend_bling") result = await resendOrderToBling(input);
     else if (req.method === "POST" && action === "order_replace_pending") result = await replacePendingProduct(input);
+    else if (req.method === "POST" && action === "order_invoice_whatsapp") result = await resendInvoiceWhatsapp(input);
     else if (req.method === "POST" && action === "order_duplicate") result = await duplicateOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_adjust_total") result = await adjustOrderTotal(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "print_jobs_claim") result = await printJobsClaim(input);

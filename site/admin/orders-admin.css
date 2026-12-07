@@ -569,3 +569,7 @@
 .pending-results p { margin: 0; color: #6b5a50; font-size: .85rem; }
 .pending-chosen { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: #f4f9f1; }
 .pending-chosen p { margin: 0; }
+
+.order-invoice-wa { display: block; margin-top: 4px; color: #6b5a50; font-weight: 600; }
+.order-invoice-wa.is-ok { color: #1f6b3a; }
+.order-invoice-wa.is-bad { color: #a1281d; }
