@@ -197,7 +197,7 @@ function validateInteractive(interactive) {
   if (interactive.type === 'cta_url') {
     const params = interactive.action?.parameters;
     if (interactive.action?.name !== 'cta_url' || !textOk(params?.display_text, 20) || typeof params?.url !== 'string'
-      || !/^https:\/\/www\.donaantonia\.com\.br\/[^\s]{0,300}$/.test(params.url)) throw invalidRequest();
+      || !(/^https:\/\/www\.donaantonia\.com\.br\/[^\s]{0,300}$/.test(params.url) || /^https:\/\/g\.page\/r\/[A-Za-z0-9_-]{6,40}\/review$/.test(params.url))) throw invalidRequest();
     return interactive;
   }
   if (interactive.type === 'list') {

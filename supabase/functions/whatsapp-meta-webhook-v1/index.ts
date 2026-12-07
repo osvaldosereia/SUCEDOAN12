@@ -4,7 +4,8 @@ import { redactWebhookPayload } from "../_shared/whatsapp-core-v1.mjs";
 import { classifyCustomerConfirmation } from "../_shared/ana-customer-confirmation-v1.mjs";
 import { findPostorderReply } from "../_shared/order-postorder-quickreply-v1.mjs";
 import { findPromoReply } from "../_shared/delivery-desk-v1.mjs";
-import {sendTextViaMeta} from "../_shared/whatsapp-meta-transport-v1.mjs";
+import {sendTextViaMeta,sendInteractiveViaMeta} from "../_shared/whatsapp-meta-transport-v1.mjs";
+import { findRatingReply, ratingReply, reviewInteractive } from "../_shared/postsale-v1.mjs";
 import { fetchMetaMediaInfo, fetchMetaMediaResponse } from "../_shared/whatsapp-meta-media-v1.mjs";
 import { cacheInboundMetaMedia } from "../_shared/whatsapp-inbound-media-cache-v1.mjs";
 import { isExactMarketingOptOutReply } from "../_shared/marketing-optout-keyword-v1.mjs";
@@ -321,6 +322,28 @@ async function acknowledgePromoReply(message: any, outcome: any) {
     });
   } catch (error) {
     console.warn("promo_reply_ack_failed", String((error as Error)?.name || "unavailable").slice(0, 80));
+  }
+}
+
+// Nota da entrega (botões Ótima / Boa / Ruim do modelo avaliacao_entrega_v1): grava a nota; "Ruim" vira alerta no Admin.
+async function applyPostsaleRating(payload: any, message: any, ingestResult: any) {
+  if (message?.event_type !== "message.received" || message?.message?.direction !== "inbound" || ingestResult?.duplicate === true) return null;
+  const reply = findRatingReply(payload, message?.provider_message_id);
+  if (!reply) return null;
+  const applied = await db.rpc("postsale_apply_rating_v1", { p_event_id: reply.eventId, p_rating: reply.rating });
+  if (applied.error || applied.data?.ok !== true) return { recognized: true, ok: false };
+  return { recognized: true, ok: true, already: applied.data.already === true, rating: String(applied.data.rating || reply.rating), name: String(applied.data.name || "") };
+}
+
+async function acknowledgePostsaleRating(message: any, outcome: any) {
+  if (!META_ACCESS_TOKEN || !outcome?.recognized || !outcome.ok || outcome.already === true) return;
+  const answer = ratingReply(outcome.rating, outcome.name);
+  try {
+    const base = { accessToken: META_ACCESS_TOKEN, phoneNumberId: String(message.phone_number_id || ""), toE164: String(message.phone_e164 || ""), graphVersion: META_GRAPH_VERSION, timeoutMs: 9000 };
+    if (answer.kind === "review") await sendInteractiveViaMeta({ ...base, interactive: reviewInteractive(answer.text, answer.button || "Avaliar no Google") });
+    else await sendTextViaMeta({ ...base, text: answer.text });
+  } catch (error) {
+    console.warn("postsale_rating_ack_failed", String((error as Error)?.name || "unavailable").slice(0, 80));
   }
 }
 
@@ -713,6 +736,14 @@ Deno.serve(async (req: Request) => {
       if (promoReply?.recognized === true) {
         await acknowledgePromoReply(message, promoReply);
         // Resposta ao botão do agradecimento: a assistente não responde por cima.
+        continue;
+      }
+      const matchedPostsaleRating = findRatingReply(payload, message?.provider_message_id);
+      if (matchedPostsaleRating && result?.duplicate === true) continue;
+      const postsaleRating = await applyPostsaleRating(payload, message, result);
+      if (postsaleRating?.recognized === true) {
+        await acknowledgePostsaleRating(message, postsaleRating);
+        // Resposta ao botão da pesquisa de entrega: a assistente não responde por cima.
         continue;
       }
       const marketingOptOut = await applyMarketingOptOut(message, result);

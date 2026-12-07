@@ -134,7 +134,7 @@
     box.setAttribute("aria-label", "Aviso de privacidade");
     box.innerHTML =
       '<p>Usamos dados de navegação, só no nosso sistema, para melhorar o site e suas ofertas. Não vendemos seus dados. ' +
-      '<a href="/privacidade.html">Saiba mais</a></p>' +
+      '<a href="/site/privacidade.html">Saiba mais</a></p>' +
       '<div><button type="button" data-privacy="ok">Entendi</button><button type="button" data-privacy="off">Não quero ser rastreado</button></div>';
     const style = document.createElement("style");
     style.textContent =
