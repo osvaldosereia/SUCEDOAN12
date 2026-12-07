@@ -1173,6 +1173,28 @@ async function syncAdminTasks() {
         payload: { task_key: task.key, priority: task.priority, steps: task.steps, copy: task.copy || null, links: task.links || [] },
       });
     }
+    // Produtos ativos que ainda não existem no Bling travam o envio de pedidos. Um aviso por semana enquanto houver.
+    const unlinked = await db.from("products").select("name,sku,gtin,sync_status,updated_at")
+      .eq("is_active", true).is("bling_product_id", null).order("name").limit(60);
+    if (!unlinked.error) {
+      const stale = (unlinked.data || []).filter((row: any) => !(row.sync_status === "pending_bling" && Date.now() - Date.parse(row.updated_at || "") < 24 * 3600 * 1000));
+      if (stale.length) {
+        const week = new Date(Date.now() - 4 * 3600 * 1000);
+        const yearStart = Date.UTC(week.getUTCFullYear(), 0, 1);
+        const weekKey = week.getUTCFullYear() + "-W" + Math.floor((week.getTime() - yearStart) / (7 * 86400000));
+        const noGtin = stale.filter((row: any) => String(row.gtin || "").replace(/\D/g, "").length < 8);
+        rows.push({
+          id: await adminTaskId("bling_unlinked_products:" + weekKey), kind: "task", severity: "warning",
+          title: stale.length + " produto(s) ativo(s) ainda não estão no Bling",
+          body: "Pedido com produto que não existe no Bling não consegue ser enviado ao Bling nem gerar nota. Produtos: " + stale.slice(0, 6).map((row: any) => row.name).join("; ") + (stale.length > 6 ? " e mais " + (stale.length - 6) : "") + ".",
+          payload: { task_key: "bling_unlinked_products", priority: 1, steps: [
+            "Produto sem código de barras válido (GTIN) não é cadastrado no Bling: abra o produto no Admin e preencha o código de barras." + (noGtin.length ? " Sem código de barras agora: " + noGtin.slice(0, 5).map((row: any) => row.name).join("; ") + "." : ""),
+            "Os demais entram sozinhos na fila do Bling (roda a cada 2 minutos). Se continuarem aqui na semana que vem, peça ao Claude para revisar a fila.",
+            "Em um pedido já separado, use o botão \"Reenviar ao Bling\" depois que o produto estiver cadastrado.",
+          ], copy: null, links: [] },
+        });
+      }
+    }
     const saved = await db.from("site_alerts_v1").upsert(rows, { onConflict: "id", ignoreDuplicates: true });
     if (saved.error) throw saved.error;
   } catch (error) {
