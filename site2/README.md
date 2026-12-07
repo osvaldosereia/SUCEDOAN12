@@ -19,7 +19,11 @@ Abra `http://localhost:3000`. As telas administrativas não leem nem escrevem em
 
 ## Estado da liberação
 
-O checkout contém a implementação greenfield e **ainda não está liberado para pedidos reais**. As migrations previstas e os gateways necessários estão aplicados/publicados no Supabase canônico `ssbesxgaijknwsjbsbcz`. O proprietário recusou criar staging; ainda faltam configurar e publicar os Flows nos dois números, preencher posições de cesta sem opção elegível, validar fotos no Flow e homologar pedido, webhook e Bling. O painel `/configuracoes/fluxos` cria rascunhos, envia o JSON fixado no projeto e mostra os erros de validação da Meta; não publica Flow nem envia mensagens. Não confundir `pnpm typecheck`/build local com homologação operacional. A sequência de liberação está em `docs/planning/staging-cutover.md`.
+O Admin greenfield está publicado no GitHub Pages em `https://donaantonia.com.br/site2/`; uma checagem somente leitura em 07/12/2026 recebeu HTTP 200 em `/site2/` e `/site2/login/`. Isso comprova a entrega dos arquivos, não uma sessão Auth ou uma jornada operacional de pedido.
+
+O Supabase canônico `ssbesxgaijknwsjbsbcz` tem sete migrations greenfield e os gateways necessários aplicados/publicados. A leitura agregada mais recente encontrou cinco cestas ativas para WhatsApp, 130 posições: 125 prontas e cinco sem qualquer alternativa marcada como disponível no WhatsApp. Há dois registros ativos de conta WhatsApp com os campos básicos preenchidos, mas ainda não houve validação individual pela Graph API dos dois números esperados. Também não há bindings greenfield de Flow. O proprietário recusou criar staging; nenhuma alteração comercial será inferida desses números agregados.
+
+O painel `/configuracoes/fluxos` cria rascunhos e mostra os erros de validação da Meta; não publica Flow nem envia mensagens. Ainda faltam a revisão comercial das cinco posições pendentes, a autenticação do operador, a validação dos dois WABAs e a homologação segura da jornada de pedido, webhook e Bling. Não confundir `pnpm typecheck`/build local com homologação operacional. A sequência de liberação está em `docs/planning/staging-cutover.md`.
 
 ## Verificações focadas
 
@@ -45,13 +49,13 @@ As credenciais nunca são registradas em Git. Integrações reais ficam desligad
 
 A publicação desejada é no GitHub Pages já usado pelo domínio, em `https://donaantonia.com.br/site2/`. Não há mudança de DNS nem serviço de hospedagem adicional planejados. O site atual e o Admin legado em `/site/admin/` devem permanecer intactos.
 
-**O código ainda não está pronto para upload no GitHub Pages.** GitHub Pages hospeda arquivos estáticos e não executa SSR, cookies de servidor nem Server Actions. Enviar a pasta-fonte `site2` ou a pasta `.next` não publica uma aplicação funcional. A listagem e a ficha de produto já usam sessão do navegador e as Edge Functions autenticadas; o restante da migração segue em andamento.
+**A exportação estática do Admin já foi publicada.** GitHub Pages hospeda arquivos estáticos e não executa SSR, cookies de servidor nem Server Actions. A checagem pública de 07/12/2026 recebeu HTTP 200 para `/site2/login/` e `/site2/`; não houve tentativa de login nesta checagem. Enviar a pasta-fonte `site2` ou a pasta `.next` não publica uma aplicação funcional.
 
-Antes de publicar, será necessário gerar uma exportação estática do Next.js e adaptar as telas para usar o cliente Supabase no navegador com a chave publicável e as Edge Functions/RPCs autenticadas já existentes. IDs de telas de detalhe deverão funcionar em rotas estáticas. Nenhuma chave `service_role`, token Meta, token Bling ou outro secret pode entrar no bundle.
+O artefato publicado é gerado pelo Next.js com exportação estática e `basePath=/site2`. As telas usam a sessão do navegador e as Edge Functions/RPCs autenticadas já existentes. A autorização efetiva depende dos gateways/RPCs protegidos no backend; o export não inclui o middleware Next. Nenhuma chave `service_role`, token Meta, token Bling ou outro secret pode entrar no bundle.
 
-Para gerar a exportação quando todas as rotas estiverem migradas, defina `NEXT_OUTPUT_EXPORT=1` e `NEXT_PUBLIC_BASE_PATH=/site2` antes de executar `pnpm build`. A configuração em `next.config.ts` habilita `output: export`, `trailingSlash` e imagens sem otimizador remoto apenas nesse modo. As rotas de detalhe de produtos, cestas, pedidos e vínculos Meta já usam `?id=` e não geram páginas com IDs comerciais. A build agora compila o código, mas para porque o export estático não aceita Server Actions; Atendimento, Ana, Clientes e respostas rápidas ainda precisam ser migrados. Não publique o diretório `out/` até esses bloqueios serem removidos.
+Para regenerar a exportação após alterações, defina `NEXT_OUTPUT_EXPORT=1` e `NEXT_PUBLIC_BASE_PATH=/site2` antes de executar `pnpm build`. A configuração em `next.config.ts` habilita `output: export`, `trailingSlash` e imagens sem otimizador remoto nesse modo. As rotas de detalhe de produtos, cestas, pedidos e vínculos Meta usam `?id=` e não geram páginas com IDs comerciais. O build registrado gerou 19 rotas; qualquer nova alteração precisa de nova exportação e publicação do conteúdo gerado, nunca do diretório `.next` ou da branch de desenvolvimento inteira.
 
-Quando a exportação estiver pronta, apenas o conteúdo gerado para `site2/` deverá ser acrescentado à branch publicada pelo GitHub Pages. Não mesclar esta branch inteira sobre `main`: ela também contém código de desenvolvimento e está divergente da branch do site. Consulte `docs/superpowers/plans/2026-10-28-github-pages-static-admin.md` antes da publicação.
+Para atualizar a publicação, acrescente somente o conteúdo gerado para `site2/` à branch servida pelo GitHub Pages. Não mescle esta branch inteira sobre `main`: ela também contém código de desenvolvimento e diverge da branch do site. Consulte `docs/superpowers/plans/2026-10-28-github-pages-static-admin.md` antes de qualquer nova publicação.
 
 ## Desenvolvimento local
 
