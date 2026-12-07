@@ -2851,18 +2851,25 @@ async function runSeparationFiscalIntegration(orderId: string) {
       payload: snapshot, target_key: "verified", canary: false,
     });
     if (verified.error || verified.data?.ok !== true) {
-      throw new Error(String(verified.error || verified.data?.error || "bling_order_verification_failed"));
+      const failure: any = new Error(String(verified.error || verified.data?.error || "bling_order_verification_failed"));
+      failure.unresolved = blingUnresolvedProducts(verified.data);
+      failure.blockers = blingBlockerCodes(verified.data);
+      throw failure;
     }
     blingVerified = { attempted: true, ok: true, bling_order_id: verified.data?.bling_order_id || null };
     await markSeparationFiscalMetadata(orderId, {
       bling_verified: true, bling_order_id: blingVerified.bling_order_id, verified_at: new Date().toISOString(),
+      bling_verify_error: null, bling_verify_unresolved: [], bling_verify_blockers: [],
     });
   } catch (error) {
     const reason = clean((error as Error)?.message || error, 300) || "bling_order_verification_failed";
-    blingVerified = { attempted: true, ok: false, error: reason };
+    const unresolved = Array.isArray((error as any)?.unresolved) ? (error as any).unresolved : [];
+    const blockers = Array.isArray((error as any)?.blockers) ? (error as any).blockers : [];
+    blingVerified = { attempted: true, ok: false, error: reason, unresolved_products: unresolved, blockers };
     try {
       await markSeparationFiscalMetadata(orderId, {
         bling_verified: false, bling_verify_error: reason, bling_verify_failed_at: new Date().toISOString(),
+        bling_verify_unresolved: unresolved, bling_verify_blockers: blockers,
       });
     } catch {}
     await openSeparationFiscalAttention(orderId, "order_bling_verified_pending",
@@ -2958,6 +2965,145 @@ async function runSeparationFiscalIntegration(orderId: string) {
       "Abra o pedido e revise a pendência fiscal antes de liberar a expedição.", fiscal);
   }
   return { bling_verified: blingVerified, fiscal_auto: fiscal };
+}
+
+function blingUnresolvedProducts(data: any) {
+  const rows = Array.isArray(data?.unresolved_products) ? data.unresolved_products : [];
+  return rows.slice(0, 20).map((row: any) => ({
+    product_id: uuid(row?.product_id) || null, name: clean(row?.name, 160), sku: clean(row?.sku, 80),
+    reason: clean(row?.reason, 60),
+  }));
+}
+
+function blingBlockerCodes(data: any) {
+  const rows = [...(Array.isArray(data?.blockers) ? data.blockers : []), ...(Array.isArray(data?.write_blockers) ? data.write_blockers : [])];
+  return [...new Set(rows.map((row: any) => clean(typeof row === "string" ? row : row?.code || row?.error || "", 80)).filter(Boolean))].slice(0, 20);
+}
+
+async function separationCompletedFor(orderId: string) {
+  const result = await db.from("order_separation_completions_v1")
+    .select("completed_at,metadata").eq("order_id", orderId).maybeSingle();
+  if (result.error) throw result.error;
+  const done = Boolean(result.data?.completed_at) && result.data?.metadata?.stock_applied === true;
+  return { done, metadata: result.data?.metadata || {} };
+}
+
+// Cadastra no Bling os produtos do pedido que ainda não têm vínculo (mesmo caminho do cadastro automático de produtos).
+async function createMissingBlingProducts(productIds: string[], orderId: string) {
+  const ids = [...new Set(productIds.map((value) => uuid(value)).filter(Boolean))];
+  if (!ids.length) return { queued: 0 };
+  const found = await db.from("products").select("*").in("id", ids);
+  if (found.error) throw found.error;
+  const jobs = (found.data || []).map((product: any) => ({
+    domain: "product", operation: "create_product", source_id: product.id,
+    idempotency_key: "vitrine_canonical:product:create:" + product.id + ":" + String(product.updated_at),
+    payload: { product: {
+      id: product.id, sku: product.sku || "", gtin: product.gtin || "", name: product.name || "",
+      description: product.description_short || product.description_long || "", active: product.is_active !== false,
+      sale_price_cents: Math.round(Number(product.price || 0) * 100), stock_quantity: Number(product.stock || 0),
+      image_url: product.image_url || "", metadata: product.metadata || {}, expiration_date: product.validity_date || null,
+    }, requested_from: "admin_resend", source_order_id: orderId },
+  }));
+  if (!jobs.length) return { queued: 0 };
+  const queued = await separationFiscalHubCall("enqueue_jobs", { jobs });
+  if (queued.error) return { error: queued.error, queued: 0 };
+  const processed = await separationFiscalHubCall("process_product_jobs", { limit: Math.min(10, jobs.length) });
+  return { queued: Number(queued.data?.queued || jobs.length), processed: processed.error ? { error: processed.error } : processed.data };
+}
+
+async function resendOrderToBling(input: any) {
+  const id = uuid(input.order_id || input.id);
+  if (!id) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
+  const found = await orderById(id);
+  if (found.error) return found;
+  const separation = await separationCompletedFor(id);
+  if (!separation.done) {
+    return { error: "separation_not_completed", status: 409,
+      message: "O pedido só vai ao Bling quando a separação é concluída. Conclua a separação primeiro." };
+  }
+  if (separation.metadata?.fiscal_auto_authorized === true) {
+    return { error: "invoice_already_authorized", status: 409, message: "A nota fiscal deste pedido já foi autorizada. Não é preciso reenviar." };
+  }
+  let result: any = await runSeparationFiscalIntegration(id);
+  let createdProducts: any = null;
+  const unresolved = (result?.bling_verified?.unresolved_products || []).filter((row: any) => row.reason === "product_not_linked" && row.product_id);
+  if (result?.bling_verified?.ok !== true && input.create_missing_products === true && unresolved.length) {
+    createdProducts = await createMissingBlingProducts(unresolved.map((row: any) => row.product_id), id);
+    result = await runSeparationFiscalIntegration(id);
+  }
+  const ok = result?.bling_verified?.ok === true;
+  const stillUnresolved = result?.bling_verified?.unresolved_products || [];
+  return {
+    sent: ok, order_id: id, bling_order_id: result?.bling_verified?.bling_order_id || null,
+    fiscal_auto: result?.fiscal_auto || null, created_products: createdProducts,
+    unresolved_products: stillUnresolved,
+    can_create_products: !ok && stillUnresolved.some((row: any) => row.reason === "product_not_linked" && row.product_id),
+    error_code: ok ? null : String(result?.bling_verified?.error || "bling_order_verification_failed"),
+    message: ok ? "Pedido enviado ao Bling." : "O Bling não aceitou o pedido. " + (stillUnresolved.length
+      ? "Produtos sem cadastro no Bling: " + stillUnresolved.map((row: any) => row.name || row.sku).filter(Boolean).slice(0, 5).join(", ") + "."
+      : "Veja o motivo no cartão do pedido."),
+  };
+}
+
+// Desconto (entra como desconto na nota) ou acréscimo (entra como despesa extra). O Bling recebe a diferença entre
+// o valor do pedido e a soma dos produtos, então basta ajustar o total e reenviar quando o pedido já foi ao Bling.
+async function adjustOrderTotal(input: any, adjustedBy = "Admin") {
+  const id = uuid(input.order_id || input.id);
+  if (!id) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
+  const kind = String(input.kind || "").toLowerCase();
+  if (kind !== "discount" && kind !== "extra") return { error: "invalid_adjustment_kind", status: 400, message: "Escolha desconto ou acréscimo." };
+  const amountCents = Math.round(Number(input.amount_cents));
+  if (!Number.isFinite(amountCents) || amountCents <= 0 || amountCents > 5000000) {
+    return { error: "invalid_adjustment_amount", status: 400, message: "Informe um valor maior que zero." };
+  }
+  const found = await db.from("orders")
+    .select("id,order_number,status,total,discount,other_expenses,updated_at,checkout_snapshot")
+    .eq("id", id).maybeSingle();
+  if (found.error) throw found.error;
+  const order = found.data;
+  if (!order) return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  if (!["storefront_received", "confirmed", "processing", "ready"].includes(String(order.status))) {
+    return { error: "order_adjust_not_allowed", status: 409, message: "Este pedido já saiu para entrega ou foi encerrado. O valor não pode mais ser mudado aqui." };
+  }
+  const separation = await separationCompletedFor(id);
+  if (separation.metadata?.fiscal_auto_authorized === true) {
+    return { error: "invoice_already_authorized", status: 409, message: "A nota fiscal já foi autorizada. Cancele ou corrija a nota no Bling antes de mudar o valor." };
+  }
+  const beforeCents = cents(order.total);
+  const afterCents = kind === "discount" ? beforeCents - amountCents : beforeCents + amountCents;
+  if (afterCents < 0) return { error: "adjustment_exceeds_total", status: 409, message: "O desconto é maior que o valor do pedido." };
+
+  const snapshot = order.checkout_snapshot && typeof order.checkout_snapshot === "object" ? order.checkout_snapshot : {};
+  const history = Array.isArray(snapshot.admin_adjustments) ? snapshot.admin_adjustments : [];
+  const entry = {
+    kind, amount_cents: amountCents, before_cents: beforeCents, after_cents: afterCents,
+    reason: clean(input.reason, 160) || null, by: clean(adjustedBy, 80), at: new Date().toISOString(),
+  };
+  const saved = await db.from("orders").update({
+    total: afterCents / 100,
+    discount: kind === "discount" ? Math.round((Number(order.discount || 0) + amountCents / 100) * 100) / 100 : order.discount,
+    other_expenses: kind === "extra" ? Math.round((Number(order.other_expenses || 0) + amountCents / 100) * 100) / 100 : order.other_expenses,
+    checkout_snapshot: { ...snapshot, admin_adjustments: [...history, entry].slice(-20) },
+    updated_at: new Date().toISOString(),
+  }).eq("id", id).eq("updated_at", order.updated_at).select("id").maybeSingle();
+  if (saved.error) throw saved.error;
+  if (!saved.data) return { error: "order_changed", status: 409, message: "O pedido mudou em outra tela. Atualize a lista e tente de novo." };
+
+  let bling: any = null;
+  if (separation.done) {
+    try {
+      const result: any = await runSeparationFiscalIntegration(id);
+      bling = { sent: result?.bling_verified?.ok === true, error: result?.bling_verified?.ok === true ? null : String(result?.bling_verified?.error || "") };
+    } catch (error) {
+      bling = { sent: false, error: clean((error as Error)?.message || error, 200) };
+    }
+  }
+  return {
+    order_id: id, order_number: order.order_number, kind, before_cents: beforeCents, after_cents: afterCents,
+    bling, message: bling && bling.sent !== true
+      ? "Valor ajustado, mas o Bling não aceitou o pedido. Use \"Reenviar ao Bling\"."
+      : "Valor do pedido ajustado.",
+  };
 }
 
 async function completeOrderSeparation(input: any) {
@@ -6400,6 +6546,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_set_separator") result = await setOrderSeparator(input);
     else if (req.method === "POST" && action === "order_separation_item") result = await setOrderSeparationItem(input);
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
+    else if (req.method === "POST" && action === "order_resend_bling") result = await resendOrderToBling(input);
+    else if (req.method === "POST" && action === "order_adjust_total") result = await adjustOrderTotal(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "print_jobs_claim") result = await printJobsClaim(input);
     else if (req.method === "POST" && action === "print_jobs_finish") result = await printJobsFinish(input);
     else if (req.method === "POST" && action === "order_cancel") result = await cancelSiteOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));

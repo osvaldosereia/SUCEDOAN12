@@ -535,3 +535,20 @@
 .thermal-guide summary { cursor: pointer; font-weight: 800; color: #7e3029; }
 .thermal-guide ol { margin: 8px 0 10px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.4; }
 .thermal-guide a { color: #7e3029; }
+
+/* Reenviar ao Bling e ajustar valor do pedido */
+.order-card-action .order-resend-bling, .order-card-action .order-adjust-value { width: 100%; }
+.order-adjust-dialog { width: min(420px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: 14px; box-shadow: 0 18px 50px rgba(40, 20, 10, .35); }
+.order-adjust-dialog::backdrop { background: rgba(30, 18, 12, .5); }
+.order-adjust-form { display: grid; gap: 12px; padding: 20px; }
+.order-adjust-form h3 { margin: 0; font-size: 1.05rem; }
+.order-adjust-current { margin: 0; color: var(--muted, #6b5a50); }
+.order-adjust-kinds { display: grid; gap: 8px; }
+.order-adjust-kinds label { display: flex; align-items: baseline; gap: 8px; padding: 9px 11px; border: 1px solid #e3d6c8; border-radius: 10px; cursor: pointer; font-weight: 700; }
+.order-adjust-kinds label:has(input:checked) { border-color: #7e3029; background: #fbf1ea; }
+.order-adjust-kinds small { color: #7a6a5f; font-weight: 400; }
+.order-adjust-field { display: grid; gap: 4px; font-size: .85rem; font-weight: 700; }
+.order-adjust-field input { min-height: 42px; padding: 8px 10px; border: 1px solid #d9c9b8; border-radius: 9px; font: inherit; }
+.order-adjust-preview { min-height: 1.3em; margin: 0; font-weight: 700; color: #2f6b3a; }
+.order-adjust-preview.is-error { color: #a1281d; }
+.order-adjust-actions { display: flex; gap: 8px; justify-content: flex-end; }

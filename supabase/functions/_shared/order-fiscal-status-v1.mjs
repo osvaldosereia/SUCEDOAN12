@@ -32,7 +32,12 @@ export function orderFiscalStatus(metadata) {
     return { state: "ok", label: "NF-e autorizada", detail: "", at };
   }
   if (metadata.bling_verified !== true) {
-    return { state: "attention", label: "Não enviado ao Bling", detail: fiscalReasonText(metadata.bling_verify_error || "bling_not_verified"), at };
+    const missing = (Array.isArray(metadata.bling_verify_unresolved) ? metadata.bling_verify_unresolved : [])
+      .filter((row) => row && row.reason === "product_not_linked")
+      .map((row) => String(row.name || row.sku || "").trim()).filter(Boolean);
+    const detail = fiscalReasonText(metadata.bling_verify_error || "bling_not_verified")
+      + (missing.length ? " Sem cadastro no Bling: " + missing.slice(0, 4).join(", ") + (missing.length > 4 ? " e mais " + (missing.length - 4) : "") + "." : "");
+    return { state: "attention", label: "Não enviado ao Bling", detail, at, can_resend: true, can_create_products: missing.length > 0 };
   }
   if (["processing", "queued", "generating", "generated", "authorizing"].includes(stage)) {
     return { state: "pending", label: "NF-e em processamento", detail: "", at };

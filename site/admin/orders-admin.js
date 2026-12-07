@@ -14,7 +14,7 @@
   function orderMatchesCode(order, key) {
     return [order.order_number, order.public_code, orderNumber(order)].map(codeKey).some((code) => code && (/^\d+$/.test(key) ? code.endsWith(key) : code.includes(key)));
   }
-  const state = { stage: "new", orders: [], currentOrder: null, separation: null, busy: false, refreshTimer: 0, separatorKey: "", replacementSearch: null, deletingOrderId: "", searchCode: "", visibleOrderCount: 5 };
+  const state = { stage: "new", orders: [], currentOrder: null, separation: null, busy: false, refreshTimer: 0, separatorKey: "", replacementSearch: null, deletingOrderId: "", searchCode: "", visibleOrderCount: 5, resendingOrderId: "" };
   const separatorNames = { jose: "José", claudio: "Cláudio", jovenil: "Jovenil", kelly: "Kelly" };
 
   async function api(method, action, payload) {
@@ -244,6 +244,12 @@
       const deleteAction = cancelable
         ? "<button class='button button-outline order-delete' type='button' data-order-delete='" + esc(order.id) + "'" + (state.deletingOrderId === order.id ? " disabled" : "") + ">Excluir</button>"
         : "";
+      const adjustable = ["storefront_received", "received", "confirmed", "processing", "ready"].includes(String(order.status || ""))
+        && !delivered && !notDelivered && order.fiscal_status?.state !== "ok";
+      const valueActions = (order.fiscal_status?.can_resend
+          ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : "Reenviar ao Bling") + "</button>"
+          : "")
+        + (adjustable ? "<button class='button button-outline order-adjust-value' type='button' data-order-adjust='" + esc(order.id) + "'>Ajustar valor</button>" : "");
       const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
       const phone = order.phone_e164 || order.phone || "";
       const sourcePhone = order.source_whatsapp_phone_e164 || "";
@@ -280,7 +286,7 @@
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + conversationAction + printActions + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + valueActions + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -593,6 +599,104 @@
     }
   }
 
+  async function resendToBling(id, createMissing) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order || state.resendingOrderId) return;
+    state.resendingOrderId = String(id);
+    renderList();
+    try {
+      const result = await api("POST", "order_resend_bling", { order_id: id, create_missing_products: createMissing === true });
+      if (result.sent) {
+        toast("Pedido " + orderNumber(order) + " enviado ao Bling.");
+      } else {
+        const missing = (result.unresolved_products || []).filter((row) => row.reason === "product_not_linked");
+        if (result.can_create_products && !createMissing
+          && window.confirm("O Bling não aceitou o pedido porque estes produtos não têm cadastro lá:\n\n" + missing.slice(0, 8).map((row) => "• " + (row.name || row.sku)).join("\n") + "\n\nCadastrar esses produtos no Bling e reenviar o pedido?")) {
+          state.resendingOrderId = "";
+          await resendToBling(id, true);
+          return;
+        }
+        toast(result.message || "O Bling não aceitou o pedido.");
+      }
+      await loadOrders();
+    } catch (error) {
+      toast(error.message || "Não foi possível reenviar ao Bling.");
+    } finally {
+      state.resendingOrderId = "";
+      renderList();
+    }
+  }
+
+  function brlToCents(text) {
+    const clean = String(text || "").replace(/[^0-9,.-]/g, "");
+    if (!clean) return 0;
+    const normalized = clean.includes(",") ? clean.replace(/\./g, "").replace(",", ".") : clean;
+    const value = Number(normalized);
+    return Number.isFinite(value) ? Math.round(value * 100) : 0;
+  }
+
+  function openAdjustDialog(id) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order) return;
+    const total = Math.round(Number(order.total || 0) * 100);
+    let dialog = $("order-adjust-dialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "order-adjust-dialog";
+      dialog.className = "order-adjust-dialog";
+      document.body.appendChild(dialog);
+    }
+    dialog.innerHTML = "<form method='dialog' class='order-adjust-form'>" +
+      "<h3>Ajustar valor do pedido " + esc(orderNumber(order)) + "</h3>" +
+      "<p class='order-adjust-current'>Valor atual: <strong>" + esc(money(order.total)) + "</strong></p>" +
+      "<div class='order-adjust-kinds' role='radiogroup'>" +
+        "<label><input type='radio' name='kind' value='discount' checked> Desconto <small>entra como desconto na nota</small></label>" +
+        "<label><input type='radio' name='kind' value='extra'> Acréscimo <small>entra como despesa extra na nota</small></label>" +
+      "</div>" +
+      "<label class='order-adjust-field'>Valor (R$)<input type='text' inputmode='decimal' name='amount' placeholder='0,00' autocomplete='off'></label>" +
+      "<label class='order-adjust-field'>Motivo (opcional)<input type='text' name='reason' maxlength='160' placeholder='Ex.: cliente antigo, frete combinado'></label>" +
+      "<p class='order-adjust-preview' aria-live='polite'></p>" +
+      "<div class='order-adjust-actions'><button class='button button-outline' type='button' data-adjust-cancel>Cancelar</button><button class='button button-primary' type='button' data-adjust-save>Aplicar</button></div>" +
+    "</form>";
+    const form = dialog.querySelector("form");
+    const preview = dialog.querySelector(".order-adjust-preview");
+    const read = () => {
+      const kind = form.elements.kind.value;
+      const amount = brlToCents(form.elements.amount.value);
+      const after = kind === "discount" ? total - amount : total + amount;
+      return { kind, amount, after };
+    };
+    const refresh = () => {
+      const { kind, amount, after } = read();
+      preview.classList.toggle("is-error", amount > 0 && after < 0);
+      preview.textContent = !amount ? "" : after < 0 ? "O desconto é maior que o valor do pedido."
+        : "Novo valor: " + money(after / 100) + (order.bling_order_id || order.fiscal_status ? " (o pedido será atualizado no Bling)" : "");
+    };
+    form.addEventListener("input", refresh);
+    form.addEventListener("submit", (event) => event.preventDefault());
+    dialog.querySelector("[data-adjust-cancel]").addEventListener("click", () => dialog.close());
+    dialog.querySelector("[data-adjust-save]").addEventListener("click", async (event) => {
+      const { kind, amount, after } = read();
+      if (!amount) { toast("Informe o valor do ajuste."); return; }
+      if (after < 0) { toast("O desconto é maior que o valor do pedido."); return; }
+      const saveButton = event.currentTarget;
+      saveButton.disabled = true;
+      saveButton.textContent = "Aplicando…";
+      try {
+        const result = await api("POST", "order_adjust_total", { order_id: id, kind, amount_cents: amount, reason: form.elements.reason.value.trim() });
+        dialog.close();
+        toast(result.message || "Valor do pedido ajustado.");
+        await loadOrders();
+      } catch (error) {
+        toast(error.message || "Não foi possível ajustar o valor.");
+        saveButton.disabled = false;
+        saveButton.textContent = "Aplicar";
+      }
+    });
+    dialog.showModal();
+    form.elements.amount.focus();
+  }
+
   async function confirmOrder(id) {
     if (!window.confirm("Confirmar o pedido e enviá-lo para Separar?")) return;
     try {
@@ -781,6 +885,8 @@
       } else toast("A sessão de conversas do WhatsApp ainda não está disponível.");
     }
     if (button.dataset.orderDelete) deleteOrder(button.dataset.orderDelete);
+    if (button.dataset.orderResend) resendToBling(button.dataset.orderResend);
+    if (button.dataset.orderAdjust) openAdjustDialog(button.dataset.orderAdjust);
   });
   $("separation-items").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-replacement-choice]");

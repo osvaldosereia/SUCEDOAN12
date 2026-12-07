@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { orderFiscalStatus } from "../supabase/functions/_shared/order-fiscal-status-v1.mjs";
+
+const source = readFileSync(new URL("../supabase/functions/site-admin-v1/index.ts", import.meta.url), "utf8");
+const ui = readFileSync(new URL("../site/admin/orders-admin.js", import.meta.url), "utf8");
+
+test("pedido não enviado ao Bling oferece reenvio e lista produtos sem cadastro", () => {
+  const status = orderFiscalStatus({
+    bling_verified: false, bling_verify_error: "order_not_write_eligible",
+    bling_verify_unresolved: [{ name: "Lava-Roupas Brilhante 2,2 kg", reason: "product_not_linked", product_id: "x" }],
+  });
+  assert.equal(status.can_resend, true);
+  assert.equal(status.can_create_products, true);
+  assert.match(status.detail, /Lava-Roupas Brilhante/);
+});
+
+test("pedido já enviado não oferece reenvio", () => {
+  const status = orderFiscalStatus({ bling_verified: true, fiscal_auto_stage: "processing" });
+  assert.notEqual(status.can_resend, true);
+});
+
+test("rotas de reenvio e ajuste existem e bloqueiam nota autorizada", () => {
+  assert.match(source, /action === "order_resend_bling"/);
+  assert.match(source, /action === "order_adjust_total"/);
+  assert.equal((source.match(/invoice_already_authorized/g) || []).length >= 2, true);
+  assert.match(source, /adjustment_exceeds_total/);
+});
+
+test("ajuste: desconto reduz e acréscimo aumenta o total, e reenvia ao Bling após a separação", () => {
+  assert.match(source, /kind === "discount" \? beforeCents - amountCents : beforeCents \+ amountCents/);
+  assert.match(source, /if \(separation\.done\) \{\s*try \{\s*const result: any = await runSeparationFiscalIntegration/);
+});
+
+test("cadastro de produto no Bling só acontece quando o operador confirma", () => {
+  assert.match(source, /input\.create_missing_products === true/);
+  assert.match(ui, /window\.confirm\("O Bling não aceitou o pedido porque estes produtos/);
+});
