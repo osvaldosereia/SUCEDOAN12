@@ -66,3 +66,14 @@ test("pedido preso atrás de outra nota mostra qual pedido e qual nota estão tr
   });
   assert.match(status.detail, /000507 do pedido DC104/);
 });
+
+test("trava fiscal única não fica presa: solta ao ficar pendente e é retomada se abandonada", () => {
+  const hub = readFileSync(new URL("../supabase/functions/admin-service-intelligence-v1/index.ts", import.meta.url), "utf8");
+  assert.match(hub, /async function releaseStaleFiscalLock/);
+  assert.match(hub, /FISCAL_LOCK_STALE_MS=300000/);
+  assert.match(hub, /dispatch_fiscal_stale_lock_released/);
+  // caminho manual: não mantém mais a trava quando a nota fica pendente
+  assert.doesNotMatch(hub, /operation_closed:false,reconcile_only_next:true,production_mode/);
+  assert.match(hub, /releaseStaleFiscalLock\(sb,preview\.source_order_id\)/);
+  assert.match(hub, /releaseStaleFiscalLock\(sb,sourceOrderId\)/);
+});

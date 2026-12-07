@@ -4540,8 +4540,11 @@ async function blingHubVitrineDispatchFiscalAutoExecute(sb:any,sourceOrderIdRaw:
     &&!Number(preview.invoice_id||0))
     return {ok:false,error:"invoice_generation_result_unresolved",status:409,external_write:false};
 
-  const selected=uuid(cfg.dispatch_invoice_canary_source_order_id);
-  const active=cfg.dispatch_fiscal_canary_enabled===true;
+  let selected=uuid(cfg.dispatch_invoice_canary_source_order_id);
+  let active=cfg.dispatch_fiscal_canary_enabled===true;
+  if(active&&selected!==sourceOrderId&&await releaseStaleFiscalLock(sb,sourceOrderId)){
+    active=false;selected="";
+  }
   if(active&&selected!==sourceOrderId)
     return {ok:false,error:"fiscal_operation_in_progress",status:409,external_write:false};
   if(active&&selected===sourceOrderId){
@@ -4646,6 +4649,40 @@ async function blingHubVitrineDispatchFiscalAutoExecute(sb:any,sourceOrderIdRaw:
   return {...result,automatic:true,operation_closed:true,fail_closed:true};
 }
 
+// A trava fiscal é única no sistema. Se o pedido que a segura não terminou em 5 minutos
+// (nota pendente, erro de rede, função interrompida), ela é considerada abandonada e
+// outro pedido pode assumir. A geração continua protegida pela chave de idempotência do
+// job (max_attempts=1) e pela busca da nota pela chave externa, então não duplica nota.
+const FISCAL_LOCK_STALE_MS=300000;
+async function releaseStaleFiscalLock(sb:any,sourceOrderId:string){
+  const current=await sb.from("fiscal_runtime_config")
+    .select("dispatch_fiscal_canary_enabled,dispatch_fiscal_canary_armed_at,dispatch_invoice_canary_source_order_id")
+    .eq("id",1).maybeSingle();
+  if(current.error||!current.data)return false;
+  const holder=uuid(current.data.dispatch_invoice_canary_source_order_id);
+  if(current.data.dispatch_fiscal_canary_enabled!==true||!holder||holder===sourceOrderId)return false;
+  const armedRaw=String(current.data.dispatch_fiscal_canary_armed_at||"");
+  const armedAt=Date.parse(armedRaw);
+  if(Number.isFinite(armedAt)&&Date.now()-armedAt<FISCAL_LOCK_STALE_MS)return false;
+  const now=new Date().toISOString();
+  const released=await sb.from("fiscal_runtime_config").update({
+    dispatch_fiscal_canary_enabled:false,dispatch_fiscal_canary_armed_at:null,
+    dispatch_invoice_generate_enabled:false,dispatch_invoice_authorize_enabled:false,
+    dispatch_invoice_canary_source_order_id:null,dispatch_gate_mode:"enforce",updated_at:now
+  }).eq("id",1).eq("dispatch_fiscal_canary_enabled",true)
+    .eq("dispatch_invoice_canary_source_order_id",holder)
+    .select("id").maybeSingle();
+  if(released.error||!released.data)return false;
+  try{
+    await sb.from("bling_hub_audit_v2").insert({
+      event_type:"dispatch_fiscal_stale_lock_released",severity:"warning",domain:"fiscal",
+      details:{released_holder_order_id:holder,taken_by_order_id:sourceOrderId,armed_at:armedRaw||null,
+        stale_after_ms:FISCAL_LOCK_STALE_MS,external_write:false,make_used:false}
+    });
+  }catch{}
+  return true;
+}
+
 async function blingHubVitrineDispatchFiscalHumanExecute(sb:any,sourceOrderIdRaw:any,confirmationRaw:any){
   const confirmation=clean(confirmationRaw,40).toUpperCase();
   if(confirmation!=="EMITIR_NFE"){
@@ -4668,6 +4705,7 @@ async function blingHubVitrineDispatchFiscalHumanExecute(sb:any,sourceOrderIdRaw
 
   const now=new Date().toISOString();
   if(!selected){
+    await releaseStaleFiscalLock(sb,preview.source_order_id);
     const claim=await sb.from("fiscal_runtime_config").update({
       dispatch_fiscal_canary_enabled:true,
       dispatch_fiscal_canary_armed_at:now,
@@ -4750,13 +4788,17 @@ async function blingHubVitrineDispatchFiscalHumanExecute(sb:any,sourceOrderIdRaw
   }
 
   if(result?.pending===true||result?.generated===true){
-    const keep=await sb.from("fiscal_runtime_config").update({
-      dispatch_invoice_generate_enabled:false,
-      dispatch_invoice_authorize_enabled:true,
+    // Nota gerada mas ainda não autorizada: solta a trava para não parar os outros pedidos.
+    // A nota fica registrada no job do pedido e a próxima tentativa só consulta/autoriza.
+    const release=await sb.from("fiscal_runtime_config").update({
+      dispatch_fiscal_canary_enabled:false,dispatch_fiscal_canary_armed_at:null,
+      dispatch_invoice_generate_enabled:false,dispatch_invoice_authorize_enabled:false,
+      dispatch_invoice_canary_source_order_id:null,dispatch_gate_mode:"enforce",
       updated_at:new Date().toISOString()
-    }).eq("id",1).eq("dispatch_invoice_canary_source_order_id",preview.source_order_id);
-    if(keep.error)throw keep.error;
-    return {...result,operation_closed:false,reconcile_only_next:true,production_mode:productionEligible};
+    }).eq("id",1).eq("dispatch_invoice_canary_source_order_id",preview.source_order_id)
+      .select("id").maybeSingle();
+    if(release.error)throw release.error;
+    return {...result,operation_closed:Boolean(release.data),reconcile_only_next:true,production_mode:productionEligible};
   }
 
   const stop=await sb.from("fiscal_runtime_config").update({
