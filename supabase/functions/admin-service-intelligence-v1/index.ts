@@ -5,7 +5,7 @@ import { planPapoAiTurn } from "./_shared/papoai-ai-planner-v1.mjs";
 import { deterministicCommerceIntent, contextualCommerceIntent } from "./_shared/papoai-commerce-intent-v1.mjs";
 import { handlePurchaseXmlRequest } from "./purchase-xml-v1/index.ts";
 import { inspectBlingNfeR2, isFiscalRecoveryNewOrderR2 } from "./_shared/fiscal-r2-nfe-inspector.mjs";
-import { FINAL_SITUATIONS, PAGE_SIZE, invoiceRange, invoiceSituationFilter, shapeInvoice, summarizeInvoices } from "../_shared/invoices-list-v1.mjs";
+import { FINAL_SITUATIONS, PAGE_SIZE, invoiceRange, invoiceSituationFilter, invoiceType, shapeInvoice, summarizeInvoices } from "../_shared/invoices-list-v1.mjs";
 
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type,x-dona-antonia-bling-hub-key,x-bling-signature-256","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...CORS,"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -3914,7 +3914,8 @@ async function blingHubFiscalInvoicesList(sb:any,body:any){
   const page=Math.min(200,Math.max(1,Math.floor(Number(body?.page)||1)));
   const situation=invoiceSituationFilter(body?.situation);
   const token=await blingHubOauth(sb);
-  const query=new URLSearchParams({tipo:"1",pagina:String(page),limite:String(PAGE_SIZE),dataEmissaoInicial:range.start,dataEmissaoFinal:range.end});
+  const tipo=invoiceType(body?.tipo);
+  const query=new URLSearchParams({tipo,pagina:String(page),limite:String(PAGE_SIZE),dataEmissaoInicial:range.start,dataEmissaoFinal:range.end});
   if(situation)query.set("situacao",situation);
   const listed=await blingHubGet(sb,token,"/nfe?"+query.toString());
   if(!listed.ok){
@@ -3961,7 +3962,7 @@ async function blingHubFiscalInvoicesList(sb:any,body:any){
   }catch{}
   const invoices=rows.map((row:any)=>shapeInvoice(row,details.get(Number(row?.id))||null,orderByInvoice.get(Number(row?.id))||null));
   return {
-    ok:true,from:range.from,to:range.to,page,page_size:PAGE_SIZE,
+    ok:true,tipo,from:range.from,to:range.to,page,page_size:PAGE_SIZE,
     has_more:rows.length>=PAGE_SIZE,
     incomplete_values:incomplete,
     summary:summarizeInvoices(invoices),

@@ -2450,6 +2450,7 @@ const INVOICE_ERRORS: Record<string, string> = {
 async function fiscalInvoicesList(input: any) {
   const call = await separationFiscalHubCall("fiscal_invoices_list", {
     from: clean(input?.from, 10), to: clean(input?.to, 10), page: Number(input?.page) || 1, situation: clean(input?.situation, 2),
+    tipo: clean(input?.tipo, 1),
   });
   if (call.error) {
     return { error: call.error, status: call.status || 502, message: INVOICE_ERRORS[call.error] || "Não foi possível consultar as notas no Bling agora." };

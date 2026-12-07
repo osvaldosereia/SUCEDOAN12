@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="alerts-admin.css?v=3">
   <link rel="stylesheet" href="reports-admin.css?v=1">
   <link rel="stylesheet" href="postsale-admin.css?v=1">
-  <link rel="stylesheet" href="invoices-admin.css?v=1">
+  <link rel="stylesheet" href="invoices-admin.css?v=2">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
   <link rel="stylesheet" href="../ean-camera.css?v=2">
@@ -52,7 +52,7 @@
   <script src="alerts-admin.js?v=4" defer></script>
   <script src="reports-admin.js?v=1" defer></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
-  <script type="module" src="invoices-admin.js?v=1"></script>
+  <script type="module" src="invoices-admin.js?v=2"></script>
   <script src="order-message-admin.js?v=4" defer></script>
   <script src="separation-message-admin.js?v=5" defer></script>
   <script src="whatsapp-template-button-support.js?v=1" defer></script>
@@ -534,7 +534,11 @@
       </section>
 
       <section class="admin-view invoices-view" data-panel="invoices" hidden>
-        <div class="section-title"><div><h2>Notas fiscais</h2><p>Notas de saída do mês, direto do Bling.</p></div></div>
+        <div class="section-title"><div><h2>Notas fiscais</h2><p id="invoices-subtitle">Notas de saída do mês, direto do Bling.</p></div></div>
+        <div class="invoices-types" role="tablist" aria-label="Tipo de nota">
+          <button type="button" class="invoices-type active" data-invoices-type="1" role="tab" aria-selected="true">Saída (vendas)</button>
+          <button type="button" class="invoices-type" data-invoices-type="0" role="tab" aria-selected="false">Entrada (compras)</button>
+        </div>
         <div class="invoices-bar">
           <button type="button" class="button button-outline" data-invoices-step="-1" aria-label="Mês anterior">‹</button>
           <strong id="invoices-month">—</strong>

@@ -1,5 +1,8 @@
 /* Aba Notas fiscais: lista das notas de saída do mês, direto do Bling. */
 .invoices-view{display:grid;gap:12px;min-width:0}
+.invoices-types{display:flex;gap:6px;flex-wrap:wrap}
+.invoices-type{min-height:44px;padding:8px 16px;border:1px solid #d9ccc7;border-radius:999px;background:#fff;color:#51443f;font:inherit;font-weight:700;cursor:pointer}
+.invoices-type.active{background:#7e3029;border-color:#7e3029;color:#fff}
 .invoices-bar{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:10px;max-width:420px}
 .invoices-bar strong{text-align:center;color:#302521;font-size:1.1rem}
 .invoices-bar strong::first-letter{text-transform:uppercase}

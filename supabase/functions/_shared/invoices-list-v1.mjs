@@ -39,6 +39,11 @@ export function invoiceRange(from, to, today = new Date()) {
   return { ok: true, from: start, to: end, start: start + " 00:00:00", end: end + " 23:59:59" };
 }
 
+// 1 = nota de saída (a loja vendeu), 0 = nota de entrada (compra de fornecedor). Qualquer outra coisa vira saída.
+export function invoiceType(value) {
+  return String(value) === "0" ? "0" : "1";
+}
+
 export function invoiceSituationFilter(value) {
   const id = Number(value);
   return Number.isInteger(id) && id >= 1 && id <= 11 ? String(id) : "";

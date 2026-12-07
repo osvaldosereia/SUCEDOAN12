@@ -1,7 +1,7 @@
 // Aba "Notas fiscais" do Admin: as notas de saída do período, direto do Bling, com busca, filtro e PDF.
 // Só leitura: nada é emitido, enviado ou cancelado por aqui.
 import { monthKeyOf, monthLabel, shiftMonth } from "./postsale-report.mjs?v=1";
-import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued, mergeInvoices, monthRange, summarize } from "./invoices-report.mjs?v=1";
+import { filterInvoices, filtersFor, formatAccessKey, formatDocument, formatIssued, mergeInvoices, monthRange, summarize } from "./invoices-report.mjs?v=1";
 
 (() => {
   "use strict";
@@ -13,7 +13,7 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const money = (value) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
-  const state = { month: monthKeyOf(), loadedMonth: "", invoices: [], page: 1, hasMore: false, incomplete: 0, query: "", filter: "all", loading: false, error: "", requestId: 0, toastTimer: 0 };
+  const state = { type: "1", month: monthKeyOf(), loadedMonth: "", invoices: [], page: 1, hasMore: false, incomplete: 0, query: "", filter: "all", loading: false, error: "", requestId: 0, toastTimer: 0 };
 
   function toast(message) {
     const node = $("admin-toast");
@@ -40,9 +40,10 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
 
   function renderSummary() {
     const sum = summarize(state.invoices);
+    const entry = state.type === "0";
     const items = [
-      [plural(sum.issued, "emitida", "emitidas"), "Notas emitidas"],
-      [money(sum.issued_value), "Valor emitido"],
+      [plural(sum.issued, entry ? "registrada" : "emitida", entry ? "registradas" : "emitidas"), entry ? "Notas registradas" : "Notas emitidas"],
+      [money(sum.issued_value), entry ? "Valor das compras" : "Valor emitido"],
       [String(sum.pending), "Em andamento"],
       [String(sum.problem), "Com problema"],
     ];
@@ -60,7 +61,7 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
     const doc = [formatDocument(item.document), where].filter(Boolean).join(" · ");
     const canPdf = Boolean(item.access_key) && item.group === "issued";
     return `<li class="invoices-row">
-      <div class="invoices-main"><strong class="invoices-name">${esc(item.customer_name || "Sem destinatário")}</strong><span class="invoices-value">${item.value == null ? "—" : esc(money(item.value))}</span></div>
+      <div class="invoices-main"><strong class="invoices-name">${esc(item.customer_name || (state.type === "0" ? "Sem fornecedor" : "Sem destinatário"))}</strong><span class="invoices-value">${item.value == null ? "—" : esc(money(item.value))}</span></div>
       <div class="invoices-meta">${meta}</div>
       ${doc ? `<div class="invoices-doc">${esc(doc)}</div>` : ""}
       <div class="invoices-actions">
@@ -73,14 +74,20 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
 
   function render() {
     $("invoices-month").textContent = monthLabel(state.month);
+    $("invoices-subtitle").textContent = state.type === "0" ? "Notas de entrada (compras de fornecedores) registradas no Bling, por mês." : "Notas de saída do mês, direto do Bling.";
+    document.querySelectorAll("[data-invoices-type]").forEach((button) => {
+      const on = button.dataset.invoicesType === state.type;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-selected", on ? "true" : "false");
+    });
     $("invoices-next").disabled = state.month >= monthKeyOf();
     renderSummary();
-    $("invoices-filter").innerHTML = FILTERS.map((f) => `<option value="${f.key}" ${f.key === state.filter ? "selected" : ""}>${esc(f.label)}</option>`).join("");
+    $("invoices-filter").innerHTML = filtersFor(state.type).map((f) => `<option value="${f.key}" ${f.key === state.filter ? "selected" : ""}>${esc(f.label)}</option>`).join("");
     const visible = filterInvoices(state.invoices, { query: state.query, filter: state.filter });
     const status = $("invoices-status");
     if (state.error) status.textContent = state.error;
     else if (state.loading && !state.invoices.length) status.textContent = "Consultando o Bling…";
-    else if (!state.invoices.length) status.textContent = "Nenhuma nota neste mês.";
+    else if (!state.invoices.length) status.textContent = state.type === "0" ? "O Bling não tem nenhuma nota de entrada registrada neste mês. Compras de fornecedores só aparecem aqui depois de importadas no Bling." : "Nenhuma nota neste mês.";
     else if (!visible.length) status.textContent = "Nenhuma nota com esta busca.";
     else status.textContent = `${plural(visible.length, "nota", "notas")}${visible.length !== state.invoices.length ? " de " + state.invoices.length : ""}.${state.incomplete ? " Alguns valores ainda não carregaram; atualize para completar." : ""}`;
     $("invoices-list").innerHTML = visible.map(rowMarkup).join("");
@@ -90,23 +97,25 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
     more.textContent = state.loading ? "Carregando…" : "Carregar mais notas";
   }
 
-  async function load({ month = state.month, page = 1 } = {}) {
+  async function load({ month = state.month, page = 1, type = state.type } = {}) {
     const request = ++state.requestId;
     const fresh = page === 1;
     state.month = month;
+    state.type = type;
     state.loading = true;
     state.error = "";
-    if (fresh && month !== state.loadedMonth) { state.invoices = []; state.hasMore = false; }
+    if (fresh && (month !== state.loadedMonth || type !== state.loadedType)) { state.invoices = []; state.hasMore = false; }
     render();
     try {
       const range = monthRange(month);
-      const data = await call("fiscal_invoices", { from: range.from, to: range.to, page });
+      const data = await call("fiscal_invoices", { from: range.from, to: range.to, page, tipo: state.type });
       if (request !== state.requestId) return;
       state.invoices = fresh ? data.invoices || [] : mergeInvoices(state.invoices, data.invoices);
       state.page = page;
       state.hasMore = Boolean(data.has_more);
       state.incomplete = Number(data.incomplete_values) || 0;
       state.loadedMonth = month;
+      state.loadedType = type;
     } catch (error) {
       if (request !== state.requestId) return;
       if (fresh) { state.invoices = []; state.loadedMonth = ""; }
@@ -161,6 +170,11 @@ import { FILTERS, filterInvoices, formatAccessKey, formatDocument, formatIssued,
     const next = shiftMonth(state.month, Number(button.dataset.invoicesStep));
     if (next > monthKeyOf()) return;
     void load({ month: next });
+  }));
+  document.querySelectorAll("[data-invoices-type]").forEach((button) => button.addEventListener("click", () => {
+    if (button.dataset.invoicesType === state.type) return;
+    state.filter = "all";
+    void load({ month: state.month, type: button.dataset.invoicesType });
   }));
   $("invoices-search").addEventListener("input", (event) => { state.query = event.target.value; render(); });
   $("invoices-filter").addEventListener("change", (event) => { state.filter = event.target.value; render(); });

@@ -9,6 +9,15 @@ export const FILTERS = [
   { key: "canceled", label: "Canceladas" },
 ];
 
+export const ENTRY_FILTERS = [
+  { key: "all", label: "Todas" },
+  { key: "issued", label: "Registradas" },
+  { key: "pending", label: "Em andamento" },
+  { key: "problem", label: "Com problema" },
+  { key: "canceled", label: "Canceladas" },
+];
+export const filtersFor = (type) => (String(type) === "0" ? ENTRY_FILTERS : FILTERS);
+
 // "2026-12" -> { from: "2026-12-01", to: "2026-12-31" }
 export function monthRange(month) {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(month || ""));

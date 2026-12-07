@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { invoiceGroup, invoiceRange, invoiceSituationFilter, shapeInvoice, summarizeInvoices, PAGE_SIZE } from "../supabase/functions/_shared/invoices-list-v1.mjs";
-import { filterInvoices, formatAccessKey, formatDocument, formatIssued, mergeInvoices, monthRange, summarize } from "../site/admin/invoices-report.mjs";
+import { invoiceType, invoiceGroup, invoiceRange, invoiceSituationFilter, shapeInvoice, summarizeInvoices, PAGE_SIZE } from "../supabase/functions/_shared/invoices-list-v1.mjs";
+import { filtersFor, filterInvoices, formatAccessKey, formatDocument, formatIssued, mergeInvoices, monthRange, summarize } from "../site/admin/invoices-report.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const KEY = "51261251385335000106550010000005171416702752";
@@ -116,4 +116,16 @@ test("Admin: aba, painel e carga ligados", () => {
   assert.match(html, /invoices-admin\.js/);
   const admin = read("../site/admin/admin.js");
   assert.match(admin, /name === "invoices"\) window\.DonaInvoicesAdmin\?\.load\(\)/);
+});
+
+test("entrada x saída: só 0 vira entrada; abas e filtros acompanham", () => {
+  assert.equal(invoiceType("0"), "0");
+  assert.equal(invoiceType(0), "0");
+  assert.equal(invoiceType("1"), "1");
+  assert.equal(invoiceType(""), "1");
+  assert.equal(invoiceType("abc"), "1");
+  assert.equal(filtersFor("0").find((f) => f.key === "issued").label, "Registradas");
+  assert.equal(filtersFor("1").find((f) => f.key === "issued").label, "Emitidas");
+  assert.match(read("../supabase/functions/admin-service-intelligence-v1/index.ts"), /const tipo=invoiceType\(body\?\.tipo\)/);
+  assert.match(read("../site/admin/index.html"), /data-invoices-type="0"/);
 });
