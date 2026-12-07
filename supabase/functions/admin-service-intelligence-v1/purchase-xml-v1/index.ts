@@ -2189,6 +2189,12 @@ export async function handlePurchaseXmlRequest(req:Request,body:any={},trustedIn
       return js(req,r,r.ok?200:Number(r.status||400));
     }
     if(action==="catalog_queue")return js(req,await catalogQueue(body));
+    // Aba "Compras (XML)" do Admin: o site-admin já conferiu o código do admin; é o mesmo importador de catálogo
+    // (sem estoque e sem financeiro), com no máximo 10 arquivos por chamada.
+    if(action==="xml_inbox_import"){
+      if(!a.internal)return js(req,{ok:false,error:"internal_only"},403);
+      const result=await manualCatalogOnlyImport(body?.files);return js(req,result,result.ok?200:Number(result.status||400));
+    }
     if(action==="xml_catalog_only_import"){
       if(a.internal||!["owner","admin"].includes(a.role))return js(req,{ok:false,error:"human_admin_required"},403);
       const result=await manualCatalogOnlyImport(body?.files);return js(req,result,result.ok?200:Number(result.status||400));

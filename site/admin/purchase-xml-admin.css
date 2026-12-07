@@ -1,0 +1,38 @@
+/* Aba Compras (XML): importar XMLs de notas de entrada e baixar o XML de cada nota. */
+.pxml-view{display:grid;gap:12px;min-width:0}
+.pxml-steps{margin:0;padding:12px 14px 12px 32px;border:1px solid #e8dfdc;border-radius:12px;background:#fff;color:#51443f;font-size:.9rem;display:grid;gap:4px}
+.pxml-steps b{color:#302521}
+.pxml-drop{display:grid;justify-items:center;gap:8px;padding:28px 16px;border:2px dashed #cdb7b0;border-radius:16px;background:#fcf8f6;text-align:center;color:#51443f;transition:background .15s,border-color .15s}
+.pxml-drop.is-over{background:#f6e9e5;border-color:#7e3029}
+.pxml-drop.is-busy{opacity:.7;pointer-events:none}
+.pxml-drop strong{color:#302521;font-size:1.05rem}
+.pxml-drop small{color:#75645f}
+.pxml-drop .button{min-height:48px;padding:10px 22px}
+.pxml-progress{min-height:1.2em;color:#7e3029;font-weight:700}
+.pxml-result{padding:12px 14px;border-radius:12px;border:1px solid #cfe4d5;background:#eef7f0;color:#276a3d}
+.pxml-result.has-error{border-color:#e7b7b0;background:#fdf0ee;color:#8a2f25}
+.pxml-result p{margin:4px 0 0}
+.pxml-result ul{margin:8px 0 0;padding-left:18px;font-size:.85rem}
+.pxml-bar{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:10px;max-width:420px}
+.pxml-bar strong{text-align:center;color:#302521;font-size:1.1rem}
+.pxml-bar strong::first-letter{text-transform:uppercase}
+.pxml-bar .button{min-height:44px;padding:0;font-size:1.5rem;line-height:1}
+.pxml-bar .button:disabled{opacity:.4}
+.pxml-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.pxml-summary>div{display:grid;gap:2px;padding:10px 12px;border:1px solid #e8dfdc;border-radius:12px;background:#fff}
+.pxml-summary strong{color:#7e3029;font-size:1.05rem}
+.pxml-summary span{color:#75645f;font-size:.78rem}
+.pxml-search{min-height:44px;padding:8px 12px;border:1px solid #d9ccc7;border-radius:10px;background:#fff;color:#302521;font:inherit;min-width:0}
+.pxml-days{display:grid;gap:12px;min-width:0}
+.pxml-day h3{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 6px;color:#302521;font-size:.95rem}
+.pxml-day h3 small{color:#75645f;font-weight:600}
+.pxml-day ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.pxml-row{display:grid;gap:6px;padding:12px 14px;border:1px solid #e8dfdc;border-radius:12px;background:#fff}
+.pxml-main{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.pxml-main strong{color:#302521;overflow-wrap:anywhere}
+.pxml-value{font-weight:800;color:#302521;white-space:nowrap}
+.pxml-meta{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:.8rem;color:#75645f}
+.pxml-number{font-weight:800;color:#7e3029;letter-spacing:.03em}
+.pxml-chip{padding:2px 8px;border-radius:999px;background:#fff1d6;color:#8a5a00;font-weight:700}
+.pxml-actions .button{min-height:40px;padding:6px 14px;font-size:.82rem}
+@media(max-width:640px){.pxml-actions .button{width:100%;min-height:44px}}

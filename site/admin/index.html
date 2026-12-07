@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="reports-admin.css?v=1">
   <link rel="stylesheet" href="postsale-admin.css?v=1">
   <link rel="stylesheet" href="invoices-admin.css?v=2">
+  <link rel="stylesheet" href="purchase-xml-admin.css?v=1">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
   <link rel="stylesheet" href="../ean-camera.css?v=2">
@@ -53,6 +54,7 @@
   <script src="reports-admin.js?v=1" defer></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
   <script type="module" src="invoices-admin.js?v=2"></script>
+  <script type="module" src="purchase-xml-admin.js?v=1"></script>
   <script src="order-message-admin.js?v=4" defer></script>
   <script src="separation-message-admin.js?v=5" defer></script>
   <script src="whatsapp-template-button-support.js?v=1" defer></script>
@@ -61,7 +63,7 @@
   <script src="whatsapp-conversations.js?v=22" defer></script>
   <script src="quick-balance-admin.js?v=7" defer></script>
   <script src="cards-admin.js?v=3" defer></script>
-  <script src="admin.js?v=43" defer></script>
+  <script src="admin.js?v=44" defer></script>
 </head>
 <body class="admin-page">
   <main id="admin-login" class="admin-login-main">
@@ -121,6 +123,9 @@
           </button>
           <button class="nav-tab" type="button" data-view="invoices">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 15h7M9 18h4"/></svg></span><span>Notas fiscais</span>
+          </button>
+          <button class="nav-tab" type="button" data-view="purchase-xml">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><span>Compras (XML)</span>
           </button>
           <button class="nav-tab" type="button" data-view="quick-balance">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M6.5 9.5h2v5h-2zM10.5 8h1.5v8h-1.5zM14 9.5h1.5v5H14zM17 8.5h1v7h-1z"/></svg></span><span>Balanço rápido</span>
@@ -553,6 +558,32 @@
         <p id="invoices-status" class="admin-muted" role="status" aria-live="polite">Carregando…</p>
         <ul id="invoices-list" class="invoices-list"></ul>
         <button type="button" id="invoices-more" class="button button-outline invoices-more" hidden>Carregar mais notas</button>
+      </section>
+
+      <section class="admin-view pxml-view" data-panel="purchase-xml" hidden>
+        <div class="section-title"><div><h2>Compras (XML)</h2><p>Importe os XMLs das notas de entrada e baixe o XML de cada compra.</p></div></div>
+        <ol class="pxml-steps">
+          <li>No Bling, abra <b>Estoque &gt; Notas fiscais de entrada &gt; Notas recebidas</b>, selecione as notas e use <b>Exportar XML</b>.</li>
+          <li>Arraste aqui o arquivo baixado (ZIP ou XMLs soltos).</li>
+          <li>Pronto: as notas entram na lista abaixo, sem duplicar as que já estavam.</li>
+        </ol>
+        <div id="pxml-drop" class="pxml-drop">
+          <strong>Arraste os XMLs ou o ZIP aqui</strong>
+          <small>até 300 notas por vez · só lê e guarda as notas; não mexe em estoque nem no financeiro</small>
+          <button type="button" id="pxml-pick" class="button button-primary">Escolher arquivos</button>
+          <input id="pxml-file" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip" multiple hidden>
+          <span id="pxml-progress" class="pxml-progress" role="status" aria-live="polite"></span>
+        </div>
+        <div id="pxml-result" class="pxml-result" hidden aria-live="polite"></div>
+        <div class="pxml-bar">
+          <button type="button" class="button button-outline" data-pxml-step="-1" aria-label="Mês anterior">‹</button>
+          <strong id="pxml-month">—</strong>
+          <button type="button" id="pxml-next" class="button button-outline" data-pxml-step="1" aria-label="Próximo mês">›</button>
+        </div>
+        <div id="pxml-summary" class="pxml-summary" aria-live="polite"></div>
+        <input id="pxml-search" class="pxml-search" type="search" placeholder="Buscar fornecedor, CNPJ ou número da nota" autocomplete="off" aria-label="Buscar nota de compra">
+        <p id="pxml-status" class="admin-muted" role="status" aria-live="polite">Carregando…</p>
+        <div id="pxml-days" class="pxml-days"></div>
       </section>
 
       <section class="admin-view" data-panel="instagram" hidden>

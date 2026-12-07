@@ -2466,6 +2466,76 @@ async function fiscalInvoicePdf(input: any) {
   return { filename: call.data?.filename || "DANFE.pdf", content_type: "application/pdf", content: call.data?.content || "" };
 }
 
+// Aba "Compras (XML)": notas de entrada (compras de fornecedores) guardadas no sistema a partir dos XMLs importados.
+const PURCHASE_XML_MAX_FILES = 10;
+const PURCHASE_XML_MAX_CHARS = 2_000_000;
+function purchaseXmlMonth(value: unknown) {
+  const month = clean(value, 7) || todayInCuiaba().slice(0, 7);
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!match || Number(match[1]) < 2020 || Number(match[1]) > 2100) return null;
+  const year = Number(match[1]), mon = Number(match[2]);
+  const next = mon === 12 ? `${year + 1}-01` : `${year}-${String(mon + 1).padStart(2, "0")}`;
+  return { month: `${match[1]}-${match[2]}`, from: `${match[1]}-${match[2]}-01T00:00:00-03:00`, to: `${next}-01T00:00:00-03:00` };
+}
+async function purchaseXmlList(input: any) {
+  const range = purchaseXmlMonth(input?.month);
+  if (!range) return { error: "invalid_month", status: 400, message: "Mês inválido." };
+  const found = await db.from("purchase_xml_documents")
+    .select("id,document_key,issued_at,supplier_name,supplier_document,recipient_kind,total_amount,item_count,source,created_at,metadata")
+    .gte("issued_at", range.from).lt("issued_at", range.to)
+    .order("issued_at", { ascending: false }).limit(500);
+  if (found.error) throw found.error;
+  const documents = (found.data || []).map((row: any) => {
+    const key = clean(row.document_key, 60);
+    return {
+      id: uuid(row.id),
+      number: clean(row.metadata?.invoice_number, 20) || (key.length === 44 ? key.slice(25, 34).replace(/^0+/, "") : null),
+      series: clean(row.metadata?.series, 8) || (key.length === 44 ? key.slice(22, 25).replace(/^0+/, "") : null),
+      access_key: key.length === 44 ? key : null,
+      issued_at: row.issued_at,
+      supplier_name: clean(row.supplier_name, 140) || null,
+      supplier_document: clean(row.supplier_document, 20) || null,
+      total: Number(row.total_amount) || 0,
+      items: Number(row.item_count) || 0,
+      imported_at: row.created_at,
+      personal: row.recipient_kind === "CPF",
+    };
+  });
+  return { month: range.month, documents };
+}
+async function purchaseXmlDownload(input: any) {
+  const id = uuid(input?.id);
+  if (!id) return { error: "invalid_id", status: 400, message: "Nota inválida." };
+  const doc = await db.from("purchase_xml_documents").select("storage_path,document_key").eq("id", id).maybeSingle();
+  if (doc.error) throw doc.error;
+  if (!doc.data?.storage_path) return { error: "xml_not_found", status: 404, message: "O XML desta nota não está guardado." };
+  const filename = (clean(doc.data.document_key, 60) || id) + ".xml";
+  const signed = await db.storage.from("purchase-xml").createSignedUrl(doc.data.storage_path, 300, { download: filename });
+  if (signed.error) throw signed.error;
+  return { url: signed.data.signedUrl, filename };
+}
+async function purchaseXmlImport(input: any) {
+  const files = Array.isArray(input?.files) ? input.files : [];
+  if (!files.length || files.length > PURCHASE_XML_MAX_FILES) {
+    return { error: "files_1_to_10_required", status: 400, message: "Envie de 1 a 10 arquivos por vez." };
+  }
+  const clearFiles = files.map((file: any) => ({ name: clean(file?.name, 160), xml: String(file?.xml ?? "").slice(0, PURCHASE_XML_MAX_CHARS + 1) }));
+  if (clearFiles.some((file: any) => !file.xml || file.xml.length > PURCHASE_XML_MAX_CHARS)) {
+    return { error: "xml_size_invalid", status: 400, message: "Um dos arquivos está vazio ou é grande demais para um XML de nota." };
+  }
+  const call = await separationFiscalHubCall("purchase_xml_inbox_import", { files: clearFiles });
+  if (call.error) return { error: call.error, status: call.status || 502, message: "Não foi possível importar agora. Tente de novo em instantes." };
+  const data = call.data || {};
+  return {
+    processed: Number(data.processed) || 0, duplicates: Number(data.duplicates) || 0, failed: Number(data.failed) || 0,
+    products_created: Number(data.products_created) || 0, products_updated: Number(data.products_updated_count) || 0,
+    results: (Array.isArray(data.results) ? data.results : []).map((row: any) => ({
+      name: clean(row?.name, 160), ok: row?.ok === true, duplicate: row?.duplicate === true, items: Number(row?.items) || 0,
+      error: row?.ok === true ? null : clean(row?.error, 160) || "erro",
+    })),
+  };
+}
+
 // Pedido que saiu para entrega e voltou (cliente ausente etc.) fica em "Não entregues", não em "Expedição".
 async function attachOpenReturnCases(rows: any[]) {
   const ids = rows.filter((order) => order.status === "out_for_delivery").map((order) => uuid(order.id)).filter(Boolean);
@@ -6873,6 +6943,9 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "GET" && action === "postsale_report") result = await postsaleReport(input);
     else if (req.method === "GET" && action === "fiscal_invoices") result = await fiscalInvoicesList(input);
     else if (req.method === "GET" && action === "fiscal_invoice_pdf") result = await fiscalInvoicePdf(input);
+    else if (req.method === "GET" && action === "purchase_xml_list") result = await purchaseXmlList(input);
+    else if (req.method === "GET" && action === "purchase_xml_download") result = await purchaseXmlDownload(input);
+    else if (req.method === "POST" && action === "purchase_xml_import") result = await purchaseXmlImport(input);
     else if (req.method === "GET" && action === "order_detail") result = await orderDetail(input);
     else if (req.method === "GET" && action === "order_find") result = await orderFindByCode(input);
     else if (req.method === "GET" && action === "label_volumes_get") result = await labelVolumesGet();

@@ -10442,6 +10442,9 @@ Deno.serve(async(req:Request)=>{
       if(subaction==="purchase_xml_daily_sync"){
         return await handlePurchaseXmlRequest(req,{purchase_action:"daily_sync"},true);
       }
+      if(subaction==="purchase_xml_inbox_import"){
+        return await handlePurchaseXmlRequest(req,{purchase_action:"xml_inbox_import",files:Array.isArray(body?.files)?body.files:[]},true);
+      }
       if(subaction==="purchase_xml_lot_evidence_backfill"){
         return await handlePurchaseXmlRequest(req,{purchase_action:"lot_evidence_backfill",limit:body?.limit||100},true);
       }
