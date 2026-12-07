@@ -606,7 +606,9 @@
     renderList();
     try {
       const result = await api("POST", "order_resend_bling", { order_id: id, create_missing_products: createMissing === true });
-      if (result.sent) {
+      if (result.invoice_checked) {
+        toast(result.message || "Nota consultada no Bling.");
+      } else if (result.sent) {
         toast(result.message || "Pedido " + orderNumber(order) + " enviado ao Bling.");
       } else {
         const missing = (result.unresolved_products || []).filter((row) => row.reason === "product_not_linked");

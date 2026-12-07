@@ -3025,6 +3025,29 @@ async function resendOrderToBling(input: any) {
   if (separation.metadata?.fiscal_auto_authorized === true) {
     return { error: "invoice_already_authorized", status: 409, message: "A nota fiscal deste pedido já foi autorizada. Não é preciso reenviar." };
   }
+  // Se o pedido já tem nota no Bling, só consulta a situação dela (sem emitir nada). A consulta também libera a trava
+  // de emissão quando a nota termina autorizada ou rejeitada, para o próximo pedido poder emitir.
+  const consulted = await separationFiscalHubCall("fiscal_dispatch_reconcile", { source_order_id: id });
+  const consult: any = consulted.data || {};
+  if (!consulted.error && consult.ok !== false && consult.reason !== "invoice_not_found" && consult.reason !== "fiscal_dispatch_not_eligible"
+    && (consult.reconciled === true || consult.invoice_id)) {
+    const situation = clean(consult.invoice_situation?.label || consult.invoice_situation?.description || "", 80);
+    if (consult.authorized === true) {
+      try {
+        await markSeparationFiscalMetadata(id, {
+          bling_verified: true, fiscal_auto_authorized: true, fiscal_auto_ok: true, fiscal_auto_stage: "authorized",
+          fiscal_auto_error: null, fiscal_auto_blockers: [], fiscal_auto_at: new Date().toISOString(), external_integrations_pending: false,
+        });
+      } catch {}
+      return { sent: true, order_id: id, invoice_checked: true, message: "A nota fiscal deste pedido está autorizada no Bling." };
+    }
+    return {
+      sent: false, order_id: id, invoice_checked: true, invoice_situation: situation || null, terminal: consult.terminal === true,
+      message: consult.terminal === true
+        ? "A nota deste pedido está " + (situation ? "\"" + situation + "\"" : "encerrada") + " no Bling. Corrija o motivo no Bling e emita a nota de novo por lá. A trava de emissão foi liberada para os outros pedidos."
+        : "A nota deste pedido ainda não foi autorizada no Bling" + (situation ? " (situação: " + situation + ")" : "") + ". Aguarde e consulte de novo.",
+    };
+  }
   let result: any = await runSeparationFiscalIntegration(id);
   let createdProducts: any = null;
   const unresolved = (result?.bling_verified?.unresolved_products || []).filter((row: any) => row.reason === "product_not_linked" && row.product_id);
