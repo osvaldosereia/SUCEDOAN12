@@ -54,3 +54,10 @@ test("o worker avisa fora do horário só nos encaminhamentos para a equipe e te
   assert.doesNotMatch(worker, /finishHandoff\(db,job,meta,\{[^}]*ai_gate_closed/);
   assert.doesNotMatch(worker, /finishHandoff\(db,job,meta,\{[^}]*human_takeover/);
 });
+
+test("08/12 (feriado, loja fechada) e a data nao aparece no checkout do site", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.equal(isHumanTeamOpen(new Date("2026-12-08T14:00:00Z")), false); // terca 10:00 em Cuiaba
+  const site = readFileSync(new URL("../supabase/functions/storefront-v2/index.ts", import.meta.url), "utf8");
+  assert.match(site, /const fixed=new Set\(\[[^\]]*"12-08"/);
+});

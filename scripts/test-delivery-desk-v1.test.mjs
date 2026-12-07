@@ -42,6 +42,7 @@ test("lista de produtos esconde a linha da cesta quando há itens dentro dela", 
 
 test("entregar no dia seguinte: pula domingo e feriado e parte de hoje ou da data marcada", () => {
   assert.equal(nextDeliveryDate("2026-12-04"), "2026-12-05");          // sexta -> sábado
+  assert.equal(nextDeliveryDate("2026-12-07"), "2026-12-09");          // segunda -> quarta (08/12 a loja fecha)
   assert.equal(nextDeliveryDate("2026-12-05"), "2026-12-07");          // sábado -> segunda (pula domingo)
   assert.equal(nextDeliveryDate("2026-12-24"), "2026-12-26");          // véspera de Natal -> sábado (pula 25/12)
   assert.equal(nextDayFor("2026-12-01", "2026-12-04"), "2026-12-05");  // data antiga: parte de hoje

@@ -31,7 +31,7 @@ function easterSunday(year) {
   return Date.UTC(year, month - 1, day);
 }
 export function isBusinessHoliday(year, month, day) {
-  const fixed = ['01-01', '04-08', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+  const fixed = ['01-01', '04-08', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-08', '12-25'];
   const key = String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
   if (fixed.includes(key)) return true;
   const easter = easterSunday(year), date = Date.UTC(year, month - 1, day), dayMs = 86400000;
