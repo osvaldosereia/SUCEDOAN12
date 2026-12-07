@@ -8,7 +8,7 @@
   const $ = (id) => document.getElementById(id);
   const state = { kind: "", loading: false, byId: new Map() };
   const esc = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const KIND_LABELS = { delivery_completed: "Cesta entregue", task: "Tarefa" };
+  const KIND_LABELS = { delivery_completed: "Cesta entregue", task: "Tarefa", pix_prepaid: "Pix antecipado", cancel_request: "Pedido de cancelamento" };
   const money = (value) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value) || 0);
   const safeUrl = (value, prefix) => (typeof value === "string" && value.startsWith(prefix) ? value : "");
 

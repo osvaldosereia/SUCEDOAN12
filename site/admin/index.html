@@ -48,7 +48,7 @@
   <script src="builder-categories-admin.js?v=1" defer></script>
   <script src="orders-admin.js?v=37" defer></script>
   <script type="module" src="delivery-admin.js?v=25"></script>
-  <script src="alerts-admin.js?v=3" defer></script>
+  <script src="alerts-admin.js?v=4" defer></script>
   <script src="reports-admin.js?v=1" defer></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
   <script src="order-message-admin.js?v=4" defer></script>
@@ -497,6 +497,8 @@
           <button class="alerts-filter active" type="button" data-alert-kind="">Todos</button>
           <button class="alerts-filter" type="button" data-alert-kind="task">Tarefas</button>
           <button class="alerts-filter" type="button" data-alert-kind="delivery_completed">Cestas entregues</button>
+          <button class="alerts-filter" type="button" data-alert-kind="pix_prepaid">Pix antecipado</button>
+          <button class="alerts-filter" type="button" data-alert-kind="cancel_request">Cancelamentos</button>
         </div>
         <p id="alerts-message" class="form-message" role="status" aria-live="polite"></p>
         <ul id="alerts-list" class="alerts-list"></ul>

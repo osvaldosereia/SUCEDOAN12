@@ -63,6 +63,20 @@ export const ADMIN_TASKS = [
     ],
   },
   {
+    key: "pix_prepaid_enable",
+    priority: 1,
+    title: "Ligar o \"Pix antecipado\" pela ANA (marca como pago quando o cliente manda o comprovante)",
+    why: "Quando o cliente envia o comprovante de Pix e o valor bate com UM pedido dele, a ANA marca o pedido como \"Pago antecipado\" e o entregador vê isso no card em /entregas. Já está instalado, mas DESLIGADO. A ANA pode errar ou receber comprovante falso, então cada marcação gera um aviso aqui para você conferir no extrato.",
+    steps: [
+      "Rode primeiro a migração \"20261207150000_pix_prepaid_v1\" no SQL Editor (a tarefa de migrações pendentes explica como).",
+      "O sistema só aceita comprovante em que o recebedor contenha \"sereia\" (nome visto nos comprovantes já lidos). Se a conta que recebe o Pix mudar, ajuste o texto no comando abaixo.",
+      "Rode o comando para ligar. Para desligar, rode o outro.",
+      "Cada pedido marcado cria um aviso \"Pix antecipado\" aqui: confira o valor no extrato do banco.",
+    ],
+    copy: "-- ligar\nupdate pix_prepaid_settings_v1 set mode='on', updated_at=now() where id=1;\n\n-- trocar quem pode receber o Pix (pedaços do nome, separados por vírgula)\nupdate pix_prepaid_settings_v1 set receiver_hints='sereia', updated_at=now() where id=1;\n\n-- desligar\nupdate pix_prepaid_settings_v1 set mode='off', updated_at=now() where id=1;",
+    links: [{ label: "Abrir o SQL Editor do Supabase", url: "https://supabase.com/dashboard/project/ssbesxgaijknwsjbsbcz/sql/new" }],
+  },
+  {
     key: "fix_ncm_and_pending_invoice",
     priority: 1,
     title: "Corrigir o NCM de 2 produtos e a nota 000507 do DC104 (pendente no Bling)",
