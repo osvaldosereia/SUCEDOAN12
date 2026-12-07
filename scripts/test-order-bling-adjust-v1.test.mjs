@@ -45,3 +45,12 @@ test("duplicar pedido multiplica as quantidades e usa o checkout normal", () => 
   assert.match(source, /delete customer\.expected_total_cents/);
   assert.match(ui, /data-order-duplicate/);
 });
+
+test("duplicar mantém produtos indisponíveis numa lista para substituir e a troca reserva estoque", () => {
+  assert.match(source, /pending_replacements: pending/);
+  assert.match(source, /action === "order_replace_pending"/);
+  assert.match(source, /reserve_vitrine_order_stock_v1/);
+  assert.match(source, /order_already_confirmed/);
+  assert.match(ui, /PRODUTOS PARA SUBSTITUIR/);
+  assert.match(ui, /ainda sem substituição/);
+});

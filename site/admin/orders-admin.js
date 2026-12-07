@@ -250,6 +250,15 @@
           ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : (order.fiscal_status.resend_label || "Reenviar ao Bling")) + "</button>"
           : "")
         + (adjustable ? "<button class='button button-outline order-adjust-value' type='button' data-order-adjust='" + esc(order.id) + "'>Ajustar valor</button>" : "");
+      const pendingList = pendingReplacements(order);
+      const pendingBlock = pendingList.length
+        ? "<span class='order-card-pending'><span>PRODUTOS PARA SUBSTITUIR (" + pendingList.length + ")</span>" +
+          pendingList.slice(0, 6).map((item) => "<strong>" + esc(item.quantity) + "x " + esc(item.name) + " <small>" + (item.reason === "inactive" ? "inativo" : "sem estoque") + "</small></strong>").join("") +
+          (pendingList.length > 6 ? "<small>e mais " + (pendingList.length - 6) + "…</small>" : "") + "</span>"
+        : "";
+      const pendingAction = pendingList.length
+        ? "<button class='button button-primary order-pending-open' type='button' data-order-pending='" + esc(order.id) + "'>Substituir produtos</button>"
+        : "";
       const duplicateAction = ["expedition", "delivered"].includes(state.stage)
         ? "<button class='button button-outline order-duplicate' type='button' data-order-duplicate='" + esc(order.id) + "'>Novo pedido igual a este</button>"
         : "";
@@ -285,11 +294,12 @@
           sourceChannelMarkup +
           customerPhoneMarkup +
           deliveryDetails +
+          pendingBlock +
           orderWhatsAppNoticeMarkup(order) +
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + valueActions + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + pendingAction + valueActions + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -747,7 +757,107 @@
     form.elements.quantity.select();
   }
 
+  function pendingReplacements(order) {
+    const list = order && order.checkout_snapshot && order.checkout_snapshot.pending_replacements;
+    return Array.isArray(list) ? list.filter((item) => item && item.product_id) : [];
+  }
+
+  function openPendingDialog(id) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order) return;
+    let dialog = $("order-pending-dialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "order-pending-dialog";
+      dialog.className = "order-adjust-dialog order-pending-dialog";
+      document.body.appendChild(dialog);
+      dialog.addEventListener("close", () => { dialog.innerHTML = ""; });
+    }
+    const render = () => {
+      const current = state.orders.find((row) => String(row.id) === String(id));
+      const list = current ? pendingReplacements(current) : [];
+      if (!list.length) { if (dialog.open) dialog.close(); return; }
+      dialog.innerHTML = "<div class='order-adjust-form'>" +
+        "<h3>Substituir produtos do " + esc(orderNumber(current)) + "</h3>" +
+        "<p class='order-adjust-current'>Estes produtos estão inativos ou sem estoque, então ficaram fora do pedido. Troque por outro produto ou retire da lista. Valor atual: <strong>" + esc(money(current.total)) + "</strong></p>" +
+        list.map((item) =>
+          "<section class='pending-item' data-pending='" + esc(item.product_id) + "'>" +
+            "<div class='pending-item-head'><strong>" + esc(item.quantity) + "x " + esc(item.name) + "</strong><small>" + (item.reason === "inactive" ? "Produto inativo" : "Sem estoque (disponível " + esc(item.available || 0) + ")") + "</small></div>" +
+            "<input type='search' class='pending-search' placeholder='Buscar produto para colocar no lugar' autocomplete='off'>" +
+            "<div class='pending-results'></div>" +
+            "<div class='pending-chosen' hidden></div>" +
+            "<button class='button button-outline pending-dismiss' type='button'>Retirar da lista</button>" +
+          "</section>").join("") +
+        "<div class='order-adjust-actions'><button class='button button-primary' type='button' data-pending-close>Fechar</button></div></div>";
+      dialog.querySelector("[data-pending-close]").addEventListener("click", () => dialog.close());
+      dialog.querySelectorAll(".pending-item").forEach((section) => bindPendingItem(section, current));
+    };
+    const bindPendingItem = (section, current) => {
+      const pendingId = section.dataset.pending;
+      const entry = pendingReplacements(current).find((item) => String(item.product_id) === pendingId);
+      const results = section.querySelector(".pending-results");
+      const chosen = section.querySelector(".pending-chosen");
+      const search = section.querySelector(".pending-search");
+      let timer = 0;
+      let requestId = 0;
+      const refreshAfter = async (message) => { toast(message); await loadOrders(); render(); };
+      section.querySelector(".pending-dismiss").addEventListener("click", async () => {
+        if (!window.confirm("Retirar \"" + entry.name + "\" do pedido? Ele não será entregue nem cobrado.")) return;
+        try {
+          const result = await api("POST", "order_replace_pending", { order_id: id, pending_product_id: pendingId, dismiss: true });
+          await refreshAfter(result.message || "Produto retirado.");
+        } catch (error) { toast(error.message || "Não foi possível retirar o produto."); }
+      });
+      search.addEventListener("input", () => {
+        window.clearTimeout(timer);
+        const term = search.value.trim();
+        if (term.length < 2) { results.innerHTML = ""; return; }
+        timer = window.setTimeout(async () => {
+          const mine = ++requestId;
+          results.innerHTML = "<p>Buscando…</p>";
+          try {
+            const result = await api("GET", "products", { q: term, status: "active", segment: "substitution", limit: 12 });
+            if (mine !== requestId) return;
+            const products = (Array.isArray(result.products) ? result.products : []).filter((product) => String(product.id) !== pendingId && Number(product.stock) > 0);
+            results.innerHTML = products.length ? products.map((product) => {
+              const price = product.is_offer === true && product.offer_price != null ? product.offer_price : product.price;
+              return "<button type='button' class='replacement-option' data-choice='" + esc(product.id) + "' data-name='" + esc(product.name || "Produto") + "' data-price='" + esc(price) + "'>" +
+                "<img src='" + esc(product.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
+                "<span><strong>" + esc(product.name || "Produto") + "</strong><small>estoque " + esc(Number(product.stock).toLocaleString("pt-BR")) + " · " + esc(money(price)) + "</small></span><b>Usar</b></button>";
+            }).join("") : "<p>Nenhum produto ativo com estoque encontrado.</p>";
+            results.querySelectorAll("img").forEach((image) => image.addEventListener("error", () => { image.src = "../img/logoantonia5.png"; }, { once: true }));
+          } catch (error) { if (mine === requestId) results.innerHTML = "<p class='form-message'>" + esc(error.message || "Não foi possível buscar.") + "</p>"; }
+        }, 280);
+      });
+      results.addEventListener("click", (event) => {
+        const option = event.target.closest("[data-choice]");
+        if (!option) return;
+        results.innerHTML = "";
+        chosen.hidden = false;
+        chosen.innerHTML = "<p>Trocar por <strong>" + esc(option.dataset.name) + "</strong> (" + esc(money(option.dataset.price)) + " cada)</p>" +
+          "<label class='order-adjust-field'>Quantidade<input type='number' class='pending-qty' min='1' max='999' step='1' value='" + esc(entry.quantity) + "'></label>" +
+          "<button class='button button-primary pending-confirm' type='button'>Trocar produto</button>";
+        chosen.querySelector(".pending-confirm").addEventListener("click", async (clickEvent) => {
+          const button = clickEvent.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await api("POST", "order_replace_pending", {
+              order_id: id, pending_product_id: pendingId, replacement_product_id: option.dataset.choice,
+              quantity: Math.round(Number(chosen.querySelector(".pending-qty").value)),
+            });
+            await refreshAfter(result.message || "Produto trocado.");
+          } catch (error) { toast(error.message || "Não foi possível trocar o produto."); button.disabled = false; }
+        });
+      });
+    };
+    render();
+    if (!dialog.open) dialog.showModal();
+  }
+
   async function confirmOrder(id) {
+    const pendingOrder = state.orders.find((row) => String(row.id) === String(id));
+    const pendingCount = pendingOrder ? pendingReplacements(pendingOrder).length : 0;
+    if (pendingCount && !window.confirm("Este pedido tem " + pendingCount + " produto(s) inativo(s) ou sem estoque ainda sem substituição. Eles NÃO serão entregues nem cobrados. Confirmar mesmo assim?")) return;
     if (!window.confirm("Confirmar o pedido e enviá-lo para Separar?")) return;
     try {
       await api("POST", "order_confirm", { order_id: id });
@@ -938,6 +1048,7 @@
     if (button.dataset.orderResend) resendToBling(button.dataset.orderResend);
     if (button.dataset.orderAdjust) openAdjustDialog(button.dataset.orderAdjust);
     if (button.dataset.orderDuplicate) openDuplicateDialog(button.dataset.orderDuplicate);
+    if (button.dataset.orderPending) openPendingDialog(button.dataset.orderPending);
   });
   $("separation-items").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-replacement-choice]");

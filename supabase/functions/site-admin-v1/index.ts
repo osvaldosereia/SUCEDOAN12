@@ -3178,22 +3178,41 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
   const payment = DUPLICATE_PAYMENT_LABELS[String(source.payment_method || "")] || clean(snapshot.payment_label, 60) || "";
   const label = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })
     .format(new Date(date + "T12:00:00Z"));
-  const created = await db.rpc("create_vitrine_cart_order_v3", {
-    p_phone: source.phone_e164, p_payment_method: payment, p_items: items, p_customer_snapshot: customer,
-    p_delivery: { date, label, reason: "admin_duplicate", time_zone: "America/Cuiaba", cutoff_hour: 11 },
-  });
-  if (created.error) {
+  // Produto inativo ou sem estoque não entra no pedido novo, mas fica guardado na lista "para substituir" do pedido.
+  const pending: any[] = [];
+  let cartItems = items;
+  let created: any = null;
+  for (let attempt = 0; attempt < 45; attempt++) {
+    created = await db.rpc("create_vitrine_cart_order_v3", {
+      p_phone: source.phone_e164, p_payment_method: payment, p_items: cartItems, p_customer_snapshot: customer,
+      p_delivery: { date, label, reason: "admin_duplicate", time_zone: "America/Cuiaba", cutoff_hour: 11 },
+    });
+    if (!created.error) break;
     const code = clean(String(created.error.message || "").split("\n")[0], 80);
-    if (code === "product_unavailable" || code.includes("insufficient")) {
-      let detail: any = {};
-      try { detail = JSON.parse(String(created.error.details || "{}")); } catch {}
-      const product = uuid(detail?.product_id)
-        ? await db.from("products").select("name").eq("id", detail.product_id).maybeSingle() : null;
-      const name = clean(product?.data?.name, 120) || "um produto";
-      return { error: "product_unavailable", status: 409,
-        message: "Sem estoque para " + multiplier + "x este pedido: \"" + name + "\" tem " + Number(detail?.available ?? 0) + " disponível e o pedido precisa de " + Number(detail?.requested ?? 0) + ". Ajuste o estoque ou use uma quantidade menor." };
+    let detail: any = {};
+    try { detail = JSON.parse(String(created.error.details || "{}")); } catch {}
+    const blockedId = uuid(detail?.product_id);
+    const unavailable = code === "product_unavailable" || code.includes("insufficient");
+    if (!unavailable || !blockedId || !cartItems.some((row: any) => uuid(row.id) === blockedId)) break;
+    const removed = cartItems.filter((row: any) => uuid(row.id) === blockedId);
+    cartItems = cartItems.filter((row: any) => uuid(row.id) !== blockedId);
+    const product = await db.from("products").select("name,sku,image_url,is_active,price,offer_price,is_offer").eq("id", blockedId).maybeSingle();
+    const quantity = removed.reduce((sum: number, row: any) => sum + Number(row.qty || 0), 0);
+    pending.push({
+      product_id: blockedId, name: clean(product.data?.name, 160) || "Produto", sku: clean(product.data?.sku, 80),
+      image_url: clean(product.data?.image_url, 400), quantity,
+      reason: product.data?.is_active === false ? "inactive" : "no_stock", available: Number(detail?.available ?? 0),
+    });
+    if (!cartItems.length) break;
+  }
+  if (created?.error || !created?.data) {
+    const code = clean(String(created?.error?.message || "").split("\n")[0], 80);
+    if (!cartItems.length) {
+      return { error: "nothing_available", status: 409, message: "Nenhum produto deste pedido está ativo e com estoque hoje. Reponha o estoque e tente de novo." };
     }
-    if (code.includes("minimum")) return { error: code, status: 409, message: "O pedido novo ficou abaixo do valor mínimo da loja." };
+    if (code.includes("minimum")) {
+      return { error: code, status: 409, message: "Sem os produtos indisponíveis o pedido fica abaixo do valor mínimo da loja. Reponha o estoque ou aumente a quantidade." };
+    }
     return { error: code || "order_duplicate_failed", status: 409, message: "Não foi possível criar o pedido novo (" + (code || "erro") + ")." };
   }
   const newId = uuid(created.data?.order_id);
@@ -3202,13 +3221,122 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
   try {
     await db.from("orders").update({
       checkout_snapshot: { ...(row.data?.checkout_snapshot || {}), duplicated_from: {
-        order_id: id, order_number: source.order_number || null, quantity: multiplier, by: clean(createdBy, 80), at: new Date().toISOString() } },
+        order_id: id, order_number: source.order_number || null, quantity: multiplier, by: clean(createdBy, 80), at: new Date().toISOString() },
+        ...(pending.length ? { pending_replacements: pending } : {}) },
     }).eq("id", newId);
   } catch {}
   return {
     order_id: newId, order_number: row.data?.order_number || null, total_cents: Number(created.data?.total_cents || 0),
-    message: "Pedido " + (row.data?.order_number || "") + " criado em Novo.",
+    pending_count: pending.length,
+    message: "Pedido " + (row.data?.order_number || "") + " criado em Novo."
+      + (pending.length ? " " + pending.length + " produto(s) estão inativos ou sem estoque e aguardam substituição no cartão do pedido." : ""),
   };
+}
+
+// Troca (ou descarta) um produto da lista "para substituir" de um pedido novo ainda não confirmado.
+async function replacePendingProduct(input: any) {
+  const id = uuid(input.order_id || input.id);
+  const pendingId = uuid(input.pending_product_id);
+  if (!id || !pendingId) return { error: "invalid_request", status: 400, message: "Pedido ou produto inválido." };
+  const found = await db.from("orders")
+    .select("id,order_number,status,confirmed_at,total,subtotal,fiscal_subtotal,updated_at,checkout_snapshot,bling_order_id")
+    .eq("id", id).maybeSingle();
+  if (found.error) throw found.error;
+  const order = found.data;
+  if (!order) return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  if (String(order.status) !== "storefront_received" || order.confirmed_at || order.bling_order_id) {
+    return { error: "order_already_confirmed", status: 409, message: "Este pedido já foi confirmado. A troca só vale antes de confirmar." };
+  }
+  const snapshot = order.checkout_snapshot && typeof order.checkout_snapshot === "object" ? order.checkout_snapshot : {};
+  const list: any[] = Array.isArray(snapshot.pending_replacements) ? snapshot.pending_replacements : [];
+  const entry = list.find((row: any) => uuid(row?.product_id) === pendingId);
+  if (!entry) return { error: "pending_not_found", status: 404, message: "Esse produto já foi tratado. Atualize a lista." };
+  const rest = list.filter((row: any) => uuid(row?.product_id) !== pendingId);
+  const nextSnapshot = (extra: any = {}) => ({ ...snapshot, ...extra, pending_replacements: rest });
+
+  if (input.dismiss === true) {
+    const saved = await db.from("orders").update({ checkout_snapshot: nextSnapshot() }).eq("id", id).eq("updated_at", order.updated_at).select("id").maybeSingle();
+    if (saved.error) throw saved.error;
+    if (!saved.data) return { error: "order_changed", status: 409, message: "O pedido mudou em outra tela. Atualize a lista." };
+    return { dismissed: true, pending_left: rest.length, message: "Produto retirado da lista." };
+  }
+
+  const replacementId = uuid(input.replacement_product_id);
+  const quantity = Math.round(Number(input.quantity || entry.quantity || 1));
+  if (!replacementId || !Number.isFinite(quantity) || quantity < 1 || quantity > 999) {
+    return { error: "invalid_replacement", status: 400, message: "Escolha o produto novo e a quantidade." };
+  }
+  const product = await db.from("products").select("id,name,sku,image_url,is_active,price,offer_price,is_offer").eq("id", replacementId).maybeSingle();
+  if (product.error) throw product.error;
+  const row = product.data;
+  if (!row || row.is_active !== true) return { error: "product_inactive", status: 409, message: "O produto escolhido está inativo." };
+  const unitRaw = row.is_offer === true && row.offer_price != null ? Number(row.offer_price) : Number(row.price);
+  if (!Number.isFinite(unitRaw) || unitRaw < 0) return { error: "product_unavailable", status: 409, message: "O produto escolhido está sem preço." };
+  const unit = Math.round(unitRaw * 100) / 100;
+  const lineTotal = Math.round(unit * quantity * 100) / 100;
+
+  const existing = await db.from("order_items").select("id,quantity,unit_price,metadata")
+    .eq("order_id", id).eq("product_id", replacementId).eq("unit_price", unit).limit(1).maybeSingle();
+  if (existing.error) throw existing.error;
+  let itemId = "";
+  let previousQuantity = 0;
+  if (existing.data && String(existing.data.metadata?.history_kind || "product") === "product" && !existing.data.metadata?.basket_id) {
+    itemId = String(existing.data.id);
+    previousQuantity = Number(existing.data.quantity || 0);
+    const updated = await db.from("order_items").update({
+      quantity: previousQuantity + quantity, line_total: Math.round(unit * (previousQuantity + quantity) * 100) / 100,
+    }).eq("id", itemId);
+    if (updated.error) throw updated.error;
+  } else {
+    const inserted = await db.from("order_items").insert({
+      order_id: id, product_id: replacementId, sku_snapshot: row.sku || null, name_snapshot: row.name, quantity,
+      unit_price: unit, line_total: lineTotal,
+      metadata: { source: "admin_replacement", history_kind: "product", image_url: row.image_url || "",
+        replaces_product_id: pendingId, replaces_name: clean(entry.name, 160) },
+    }).select("id").single();
+    if (inserted.error) throw inserted.error;
+    itemId = String(inserted.data.id);
+  }
+  const rollback = async () => {
+    try {
+      if (previousQuantity > 0) {
+        await db.from("order_items").update({ quantity: previousQuantity, line_total: Math.round(unit * previousQuantity * 100) / 100 }).eq("id", itemId);
+      } else await db.from("order_items").delete().eq("id", itemId);
+    } catch (error) { console.error("replace_pending_rollback", clean((error as Error)?.message || error, 200)); }
+  };
+  // Os gatilhos do banco podem ter mexido no pedido ao gravar o item: relê a versão atual antes de somar.
+  const fresh = await db.from("orders").select("updated_at,total,subtotal,fiscal_subtotal").eq("id", id).maybeSingle();
+  if (fresh.error || !fresh.data) {
+    await rollback();
+    if (fresh.error) throw fresh.error;
+    return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  }
+  const base = fresh.data;
+  const totals = await db.from("orders").update({
+    total: Math.round((Number(base.total || 0) + lineTotal) * 100) / 100,
+    subtotal: Math.round((Number(base.subtotal ?? base.total ?? 0) + lineTotal) * 100) / 100,
+    fiscal_subtotal: Math.round((Number(base.fiscal_subtotal ?? base.subtotal ?? base.total ?? 0) + lineTotal) * 100) / 100,
+    checkout_snapshot: nextSnapshot({ replacements_done: [...(Array.isArray(snapshot.replacements_done) ? snapshot.replacements_done : []).slice(-30), {
+      replaced: clean(entry.name, 160), by: clean(row.name, 160), quantity, at: new Date().toISOString() }] }),
+  }).eq("id", id).eq("updated_at", base.updated_at).select("id").maybeSingle();
+  if (totals.error || !totals.data) {
+    await rollback();
+    if (totals.error) throw totals.error;
+    return { error: "order_changed", status: 409, message: "O pedido mudou em outra tela. Atualize a lista e tente de novo." };
+  }
+  const reserved = await db.rpc("reserve_vitrine_order_stock_v1", { p_order_id: id });
+  if (reserved.error || reserved.data?.ok !== true) {
+    await rollback();
+    await db.from("orders").update({
+      total: order.total, subtotal: order.subtotal, fiscal_subtotal: order.fiscal_subtotal, checkout_snapshot: snapshot,
+    }).eq("id", id);
+    const available = Number(reserved.data?.available ?? 0);
+    return { error: "insufficient_stock", status: 409,
+      message: "Sem estoque suficiente de \"" + clean(row.name, 120) + "\" (disponível " + available + ", precisa de " + quantity + "). Escolha outro produto ou quantidade menor." };
+  }
+  try { await db.rpc("ops2_refresh_order_public_snapshot_v1", { p_order_id: id }); } catch {}
+  return { replaced: true, pending_left: rest.length, order_number: order.order_number,
+    message: "\"" + clean(entry.name, 80) + "\" trocado por \"" + clean(row.name, 80) + "\"." };
 }
 
 async function completeOrderSeparation(input: any) {
@@ -6652,6 +6780,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_separation_item") result = await setOrderSeparationItem(input);
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
     else if (req.method === "POST" && action === "order_resend_bling") result = await resendOrderToBling(input);
+    else if (req.method === "POST" && action === "order_replace_pending") result = await replacePendingProduct(input);
     else if (req.method === "POST" && action === "order_duplicate") result = await duplicateOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_adjust_total") result = await adjustOrderTotal(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "print_jobs_claim") result = await printJobsClaim(input);
