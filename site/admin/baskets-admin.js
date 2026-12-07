@@ -2101,6 +2101,22 @@
       if (placeholder?.classList.contains("basket-product-photo-placeholder")) placeholder.hidden = false;
     }, true);
 
+    // Quantidades: o número já vem selecionado ao entrar no campo; Enter vai para a linha de baixo na mesma cesta e Shift+Enter para a de cima.
+    $("admin-baskets").addEventListener("focusin", (event) => {
+      if (event.target.matches?.("input[data-option-quantity]")) event.target.select();
+    });
+    $("admin-baskets").addEventListener("keydown", (event) => {
+      const input = event.target;
+      if (event.key !== "Enter" || !input.matches?.("input[data-option-quantity]")) return;
+      const table = input.closest("table");
+      if (!table) return;
+      const column = Array.from(table.querySelectorAll("input[data-option-quantity]")).filter((field) => field.dataset.basketId === input.dataset.basketId);
+      const next = column[column.indexOf(input) + (event.shiftKey ? -1 : 1)];
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+    });
+
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && $("basket-product-picker")?.classList.contains("is-open") && !document.querySelector("dialog[open]")) setPickerOpen(false);
     });

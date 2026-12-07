@@ -1803,3 +1803,32 @@
 }
 .basket-option-substitute.is-missing span { color: #875b1b; font-weight: 750; }
 small.basket-option-substitute.is-missing { color: #875b1b; }
+
+/* v22 — tabela de quantidades compacta: cabe na coluna do editor sem passar por baixo do painel de produtos. */
+@media (min-width: 761px) {
+  .basket-qty-table { font-size: .78rem; }
+  .basket-qty-table th, .basket-qty-table td { padding: 5px 5px; }
+  .basket-qty-table .basket-grid-order-cell { width: 58px; }
+  .basket-qty-table .basket-grid-order-cell .basket-option-drag-grip { padding: 0 1px 0 0; font-size: .8rem; }
+  .basket-qty-table .basket-grid-order-cell .basket-option-rank { min-width: 22px; min-height: 22px; padding: 0 3px; font-size: .68rem; }
+  .basket-qty-table .basket-grid-order-cell .basket-option-move-buttons { flex-direction: column; margin-left: 2px; }
+  .basket-qty-table .basket-grid-order-cell .basket-option-move-buttons .text-button { min-width: 16px; min-height: 13px; padding: 0; font-size: .7rem; line-height: 1; }
+  .basket-qty-table .basket-grid-product-cell { width: auto; min-width: 190px; max-width: 280px; }
+  .basket-qty-table .basket-grid-product { grid-template-columns: 40px minmax(0, 1fr); gap: 7px; }
+  .basket-qty-table .basket-grid-product .basket-grid-option-photo { width: 40px; height: 40px; }
+  .basket-qty-table .basket-grid-option-copy strong { font-size: .8rem; line-height: 1.2; }
+  .basket-qty-table .basket-grid-option-copy small { font-size: .66rem; line-height: 1.25; }
+  .basket-qty-table .basket-grid-role-cell { width: 104px; min-width: 104px; }
+  .basket-qty-table .basket-grid-role-cell select { min-height: 30px; padding: 3px 4px; font-size: .72rem; }
+  .basket-qty-table .basket-grid-qty { width: 50px; min-width: 50px; padding-left: 2px; padding-right: 2px; }
+  .basket-qty-table .basket-grid-qty input { width: 44px; min-height: 30px; padding: 2px 2px; font-size: .84rem; appearance: textfield; -moz-appearance: textfield; }
+  .basket-qty-table .basket-grid-qty input::-webkit-outer-spin-button,
+  .basket-qty-table .basket-grid-qty input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+  .basket-qty-table thead th.basket-grid-qty { padding: 4px 2px; vertical-align: bottom; }
+  .basket-qty-table thead th.basket-grid-qty span { max-width: 50px; overflow: visible; white-space: normal; text-overflow: clip; font-size: .64rem; line-height: 1.12; overflow-wrap: anywhere; }
+  .basket-qty-table .basket-grid-actions-cell { width: 58px; }
+  .basket-qty-table .basket-grid-actions-cell .text-button { display: block; padding: 2px 4px; font-size: .7rem; }
+}
+.basket-qty-table tbody tr:hover td { background: #fbf6ee; }
+.basket-qty-table .basket-grid-option.is-included:hover td { background: #fff4e3; }
+.basket-qty-table .basket-grid-qty input:focus { outline: 2px solid rgba(126, 48, 41, .45); background: #fffdf8; }
