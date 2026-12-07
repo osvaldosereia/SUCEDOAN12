@@ -2953,6 +2953,7 @@ async function runSeparationFiscalIntegration(orderId: string) {
       fiscal_auto_attempted: fiscal?.attempted === true, fiscal_auto_ok: fiscal?.ok === true,
       fiscal_auto_authorized: fiscal?.authorized === true, fiscal_auto_stage: fiscal?.stage || null,
       fiscal_auto_error: fiscal?.ok === true ? null : String(fiscal?.error || "fiscal_issue_failed"),
+      fiscal_auto_blockers: fiscal?.ok === true ? [] : (Array.isArray(fiscal?.blockers) ? fiscal.blockers.map((value: any) => clean(typeof value === "string" ? value : value?.code || "", 80)).filter(Boolean).slice(0, 12) : []),
       fiscal_auto_at: new Date().toISOString(), external_integrations_pending: fiscal?.ok !== true,
     });
   } catch (error) {
@@ -3039,7 +3040,9 @@ async function resendOrderToBling(input: any) {
     unresolved_products: stillUnresolved,
     can_create_products: !ok && stillUnresolved.some((row: any) => row.reason === "product_not_linked" && row.product_id),
     error_code: ok ? null : String(result?.bling_verified?.error || "bling_order_verification_failed"),
-    message: ok ? "Pedido enviado ao Bling." : "O Bling não aceitou o pedido. " + (stillUnresolved.length
+    message: ok ? (result?.fiscal_auto?.ok === false && result?.fiscal_auto?.attempted !== false || result?.fiscal_auto?.error === "fiscal_preflight_blocked"
+      ? "Pedido está no Bling, mas a nota fiscal ainda tem pendência. Veja o motivo no cartão do pedido."
+      : "Pedido enviado ao Bling.") : "O Bling não aceitou o pedido. " + (stillUnresolved.length
       ? "Produtos sem cadastro no Bling: " + stillUnresolved.map((row: any) => row.name || row.sku).filter(Boolean).slice(0, 5).join(", ") + "."
       : "Veja o motivo no cartão do pedido."),
   };
@@ -3088,6 +3091,11 @@ async function adjustOrderTotal(input: any, adjustedBy = "Admin") {
   }).eq("id", id).eq("updated_at", order.updated_at).select("id").maybeSingle();
   if (saved.error) throw saved.error;
   if (!saved.data) return { error: "order_changed", status: 409, message: "O pedido mudou em outra tela. Atualize a lista e tente de novo." };
+
+  // A checagem fiscal compara o valor final gravado na separação com o valor do pedido: os dois precisam andar juntos.
+  const completionUpdate = await db.from("order_separation_completions_v1")
+    .update({ final_total: afterCents / 100, updated_at: new Date().toISOString() }).eq("order_id", id);
+  if (completionUpdate.error) console.error("order_adjust_completion_total", clean(completionUpdate.error.message, 200));
 
   let bling: any = null;
   if (separation.done) {

@@ -17,6 +17,22 @@ const REASONS = [
   [/^bling_not_verified$/, "O pedido não chegou ao Bling como \"Verificado\"."],
 ];
 
+const BLOCKER_TEXT = {
+  final_total_mismatch: "o valor final da separação não bate com o valor do pedido",
+  canonical_total_not_balanced: "produtos, desconto e despesas não fecham com o valor do pedido",
+  fiscal_subtotal_item_sum_mismatch: "a soma dos produtos não bate com o subtotal fiscal",
+  separation_not_completed: "a separação não foi concluída",
+  separation_has_pending_items: "ainda há produto sem conferir na separação",
+  bling_order_not_verified: "o pedido ainda não está como Verificado no Bling",
+  bling_order_not_linked: "o pedido não está ligado ao Bling",
+  order_not_ready: "o pedido não está pronto para expedição",
+};
+
+export function fiscalBlockersText(list) {
+  const items = [...new Set((Array.isArray(list) ? list : []).map((code) => BLOCKER_TEXT[String(code)] || ""))].filter(Boolean);
+  return items.length ? " Motivo: " + items.join("; ") + "." : "";
+}
+
 export function fiscalReasonText(code) {
   const text = String(code || "").trim();
   if (!text) return "";
@@ -46,7 +62,7 @@ export function orderFiscalStatus(metadata) {
     return { state: "attention", label: "NF-e não emitida", detail: fiscalReasonText(metadata.fiscal_auto_error || "fiscal_invoice_sending_disabled"), at };
   }
   if (metadata.fiscal_auto_attempted !== undefined || stage) {
-    return { state: "attention", label: "NF-e com pendência", detail: fiscalReasonText(metadata.fiscal_auto_error || stage), at };
+    return { state: "attention", label: "NF-e com pendência", detail: fiscalReasonText(metadata.fiscal_auto_error || stage) + fiscalBlockersText(metadata.fiscal_auto_blockers), at, can_resend: true, resend_label: "Tentar a nota de novo" };
   }
   return { state: "pending", label: "No Bling, aguardando NF-e", detail: "", at };
 }

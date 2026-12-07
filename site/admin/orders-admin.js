@@ -247,7 +247,7 @@
       const adjustable = ["storefront_received", "received", "confirmed", "processing", "ready"].includes(String(order.status || ""))
         && !delivered && !notDelivered && order.fiscal_status?.state !== "ok";
       const valueActions = (order.fiscal_status?.can_resend
-          ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : "Reenviar ao Bling") + "</button>"
+          ? "<button class='button button-primary order-resend-bling' type='button' data-order-resend='" + esc(order.id) + "'" + (state.resendingOrderId === order.id ? " disabled" : "") + ">" + (state.resendingOrderId === order.id ? "Enviando…" : (order.fiscal_status.resend_label || "Reenviar ao Bling")) + "</button>"
           : "")
         + (adjustable ? "<button class='button button-outline order-adjust-value' type='button' data-order-adjust='" + esc(order.id) + "'>Ajustar valor</button>" : "");
       const printActions = "<div class='order-print-actions'><button class='button button-outline' type='button' data-order-print='label' data-order-print-id='" + esc(order.id) + "'>Etiqueta</button><button class='button button-outline' type='button' data-order-print='ticket' data-order-print-id='" + esc(order.id) + "'>Imprimir pedido</button></div>";
@@ -607,7 +607,7 @@
     try {
       const result = await api("POST", "order_resend_bling", { order_id: id, create_missing_products: createMissing === true });
       if (result.sent) {
-        toast("Pedido " + orderNumber(order) + " enviado ao Bling.");
+        toast(result.message || "Pedido " + orderNumber(order) + " enviado ao Bling.");
       } else {
         const missing = (result.unresolved_products || []).filter((row) => row.reason === "product_not_linked");
         if (result.can_create_products && !createMissing
