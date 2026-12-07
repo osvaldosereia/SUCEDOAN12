@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="alerts-admin.css?v=3">
   <link rel="stylesheet" href="reports-admin.css?v=1">
   <link rel="stylesheet" href="postsale-admin.css?v=1">
+  <link rel="stylesheet" href="invoices-admin.css?v=1">
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
   <link rel="stylesheet" href="../ean-camera.css?v=2">
@@ -51,6 +52,7 @@
   <script src="alerts-admin.js?v=4" defer></script>
   <script src="reports-admin.js?v=1" defer></script>
   <script type="module" src="postsale-admin.js?v=1"></script>
+  <script type="module" src="invoices-admin.js?v=1"></script>
   <script src="order-message-admin.js?v=4" defer></script>
   <script src="separation-message-admin.js?v=5" defer></script>
   <script src="whatsapp-template-button-support.js?v=1" defer></script>
@@ -59,7 +61,7 @@
   <script src="whatsapp-conversations.js?v=22" defer></script>
   <script src="quick-balance-admin.js?v=7" defer></script>
   <script src="cards-admin.js?v=3" defer></script>
-  <script src="admin.js?v=42" defer></script>
+  <script src="admin.js?v=43" defer></script>
 </head>
 <body class="admin-page">
   <main id="admin-login" class="admin-login-main">
@@ -116,6 +118,9 @@
           </button>
           <button class="nav-tab" type="button" data-view="alerts">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></span><span>Alertas</span><span id="alerts-unread-badge" class="alerts-badge" hidden>0</span>
+          </button>
+          <button class="nav-tab" type="button" data-view="invoices">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 15h7M9 18h4"/></svg></span><span>Notas fiscais</span>
           </button>
           <button class="nav-tab" type="button" data-view="quick-balance">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M6.5 9.5h2v5h-2zM10.5 8h1.5v8h-1.5zM14 9.5h1.5v5H14zM17 8.5h1v7h-1z"/></svg></span><span>Balanço rápido</span>
@@ -526,6 +531,24 @@
         <div class="postsale-days-actions"><button type="button" id="postsale-open-all" class="postsale-link">Abrir todos os dias</button><button type="button" id="postsale-close-all" class="postsale-link">Fechar todos</button></div>
         <p id="postsale-status" class="admin-muted" role="status" aria-live="polite">Carregando…</p>
         <div id="postsale-days" class="postsale-days"></div>
+      </section>
+
+      <section class="admin-view invoices-view" data-panel="invoices" hidden>
+        <div class="section-title"><div><h2>Notas fiscais</h2><p>Notas de saída do mês, direto do Bling.</p></div></div>
+        <div class="invoices-bar">
+          <button type="button" class="button button-outline" data-invoices-step="-1" aria-label="Mês anterior">‹</button>
+          <strong id="invoices-month">—</strong>
+          <button type="button" id="invoices-next" class="button button-outline" data-invoices-step="1" aria-label="Próximo mês">›</button>
+        </div>
+        <div id="invoices-summary" class="invoices-summary" aria-live="polite"></div>
+        <div class="invoices-tools">
+          <input id="invoices-search" type="search" placeholder="Buscar nome, CPF/CNPJ, número da nota ou pedido" autocomplete="off" aria-label="Buscar nota fiscal">
+          <select id="invoices-filter" aria-label="Filtrar notas"></select>
+          <button type="button" id="invoices-refresh" class="button button-outline">Atualizar</button>
+        </div>
+        <p id="invoices-status" class="admin-muted" role="status" aria-live="polite">Carregando…</p>
+        <ul id="invoices-list" class="invoices-list"></ul>
+        <button type="button" id="invoices-more" class="button button-outline invoices-more" hidden>Carregar mais notas</button>
       </section>
 
       <section class="admin-view" data-panel="instagram" hidden>

@@ -2438,6 +2438,33 @@ async function postsaleReport(input: any) {
   return { month: `${match[1]}-${match[2]}`, from, to, orders: Array.isArray(result.data?.orders) ? result.data.orders : [] };
 }
 
+// Aba "Notas fiscais": só leitura. As notas vêm do Bling pelo hub; nada é emitido, alterado ou cancelado aqui.
+const INVOICE_ERRORS: Record<string, string> = {
+  invalid_range: "Período inválido.",
+  range_too_long: "Escolha um período de até 3 meses.",
+  bling_nfe_scope_missing: "O Bling não liberou a leitura de notas fiscais para este acesso.",
+  bling_rate_limited: "O Bling pediu para esperar um pouco. Tente de novo em instantes.",
+  bling_bridge_not_configured: "A ligação com o Bling não está configurada.",
+  invalid_access_key: "Esta nota não tem chave de acesso.",
+};
+async function fiscalInvoicesList(input: any) {
+  const call = await separationFiscalHubCall("fiscal_invoices_list", {
+    from: clean(input?.from, 10), to: clean(input?.to, 10), page: Number(input?.page) || 1, situation: clean(input?.situation, 2),
+  });
+  if (call.error) {
+    return { error: call.error, status: call.status || 502, message: INVOICE_ERRORS[call.error] || "Não foi possível consultar as notas no Bling agora." };
+  }
+  const { ok: _ok, external_write: _write, ...data } = call.data || {};
+  return data;
+}
+async function fiscalInvoicePdf(input: any) {
+  const call = await separationFiscalHubCall("fiscal_invoice_pdf", { access_key: clean(input?.access_key, 60) });
+  if (call.error) {
+    return { error: call.error, status: call.status || 502, message: INVOICE_ERRORS[call.error] || "O PDF desta nota ainda não está disponível no Bling." };
+  }
+  return { filename: call.data?.filename || "DANFE.pdf", content_type: "application/pdf", content: call.data?.content || "" };
+}
+
 // Pedido que saiu para entrega e voltou (cliente ausente etc.) fica em "Não entregues", não em "Expedição".
 async function attachOpenReturnCases(rows: any[]) {
   const ids = rows.filter((order) => order.status === "out_for_delivery").map((order) => uuid(order.id)).filter(Boolean);
@@ -6843,6 +6870,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "basket_set_active") result = await basketSetActive(input, { operator: adminOperatorName(adminAccess) });
     else if (req.method === "GET" && action === "orders_list") result = await ordersList(input);
     else if (req.method === "GET" && action === "postsale_report") result = await postsaleReport(input);
+    else if (req.method === "GET" && action === "fiscal_invoices") result = await fiscalInvoicesList(input);
+    else if (req.method === "GET" && action === "fiscal_invoice_pdf") result = await fiscalInvoicePdf(input);
     else if (req.method === "GET" && action === "order_detail") result = await orderDetail(input);
     else if (req.method === "GET" && action === "order_find") result = await orderFindByCode(input);
     else if (req.method === "GET" && action === "label_volumes_get") result = await labelVolumesGet();

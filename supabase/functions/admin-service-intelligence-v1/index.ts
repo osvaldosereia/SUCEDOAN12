@@ -5,6 +5,7 @@ import { planPapoAiTurn } from "./_shared/papoai-ai-planner-v1.mjs";
 import { deterministicCommerceIntent, contextualCommerceIntent } from "./_shared/papoai-commerce-intent-v1.mjs";
 import { handlePurchaseXmlRequest } from "./purchase-xml-v1/index.ts";
 import { inspectBlingNfeR2, isFiscalRecoveryNewOrderR2 } from "./_shared/fiscal-r2-nfe-inspector.mjs";
+import { FINAL_SITUATIONS, PAGE_SIZE, invoiceRange, invoiceSituationFilter, shapeInvoice, summarizeInvoices } from "../_shared/invoices-list-v1.mjs";
 
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type,x-dona-antonia-bling-hub-key,x-bling-signature-256","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...CORS,"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -3903,6 +3904,79 @@ async function blingHubGetNfeDocumentPdf(sb:any,token:string,accessKeyRaw:any){
   }catch(e){
     return {ok:false,status:0,error:clean((e as Error)?.message||e,700),content:null};
   }
+}
+// Aba "Notas fiscais" do Admin: só leitura. Lista as notas de saída do período direto do Bling (inclui as emitidas
+// fora da loja) e completa cada uma com valor e série. Nota definitiva fica guardada em fiscal_invoices_cache_v1.
+const BLING_INVOICES_DETAIL_BUDGET=30;
+async function blingHubFiscalInvoicesList(sb:any,body:any){
+  const range=invoiceRange(body?.from,body?.to);
+  if(!range.ok)return {ok:false,status:400,error:range.error,external_write:false};
+  const page=Math.min(200,Math.max(1,Math.floor(Number(body?.page)||1)));
+  const situation=invoiceSituationFilter(body?.situation);
+  const token=await blingHubOauth(sb);
+  const query=new URLSearchParams({tipo:"1",pagina:String(page),limite:String(PAGE_SIZE),dataEmissaoInicial:range.start,dataEmissaoFinal:range.end});
+  if(situation)query.set("situacao",situation);
+  const listed=await blingHubGet(sb,token,"/nfe?"+query.toString());
+  if(!listed.ok){
+    const error=listed.status===403?"bling_nfe_scope_missing":listed.status===429?"bling_rate_limited":"bling_nfe_list_http_"+listed.status;
+    return {ok:false,status:listed.status===429?429:502,error,external_write:false};
+  }
+  const rows:any[]=Array.isArray(listed.data?.data)?listed.data.data:[];
+  const ids=rows.map((r:any)=>Number(r?.id)).filter((n:number)=>n>0);
+  const cached=new Map<number,any>();
+  if(ids.length){
+    const found=await sb.from("fiscal_invoices_cache_v1").select("invoice_id,situation,payload").in("invoice_id",ids);
+    for(const item of found.data||[])cached.set(Number(item.invoice_id),item);
+  }
+  const details=new Map<number,any>();
+  let budget=BLING_INVOICES_DETAIL_BUDGET,incomplete=0;
+  for(const row of rows){
+    const id=Number(row?.id);
+    const hit=cached.get(id);
+    if(hit&&Number(hit.situation)===Number(row?.situacao?.id??row?.situacao)){details.set(id,hit.payload);continue}
+    const sit=Number(row?.situacao?.id??row?.situacao)||0;
+    // Nota ainda sem número definitivo (pendente) não tem valor útil: não gasta consulta.
+    if(![5,6,7,2,4,9].includes(sit))continue;
+    if(budget<=0){incomplete++;continue}
+    budget--;
+    const detail=await blingHubGet(sb,token,"/nfe/"+id);
+    if(!detail.ok||!detail.data?.data){incomplete++;continue}
+    const d=detail.data.data;
+    const slim={valorNota:d.valorNota,serie:d.serie,chaveAcesso:d.chaveAcesso,dataEmissao:d.dataEmissao};
+    details.set(id,slim);
+    if(FINAL_SITUATIONS.includes(sit)){
+      await sb.from("fiscal_invoices_cache_v1").upsert({invoice_id:id,situation:sit,payload:slim,cached_at:new Date().toISOString()},{onConflict:"invoice_id"});
+    }
+  }
+  // Pedido da loja de cada nota, quando existir.
+  const orderByInvoice=new Map<number,any>();
+  try{
+    const controls=await sb.from("order_fiscal_controls").select("order_id,bling_invoice_id").in("bling_invoice_id",ids.map(String));
+    const orderIds=(controls.data||[]).map((c:any)=>c.order_id).filter(Boolean);
+    if(orderIds.length){
+      const orders=await sb.from("orders").select("id,order_number").in("id",orderIds);
+      const byId=new Map((orders.data||[]).map((o:any)=>[o.id,o]));
+      for(const c of controls.data||[])if(byId.has(c.order_id))orderByInvoice.set(Number(c.bling_invoice_id),byId.get(c.order_id));
+    }
+  }catch{}
+  const invoices=rows.map((row:any)=>shapeInvoice(row,details.get(Number(row?.id))||null,orderByInvoice.get(Number(row?.id))||null));
+  return {
+    ok:true,from:range.from,to:range.to,page,page_size:PAGE_SIZE,
+    has_more:rows.length>=PAGE_SIZE,
+    incomplete_values:incomplete,
+    summary:summarizeInvoices(invoices),
+    invoices,
+    external_write:false
+  };
+}
+// DANFE em PDF de qualquer nota do Bling, pela chave de acesso (para baixar pelo Admin).
+async function blingHubFiscalInvoicePdf(sb:any,accessKeyRaw:any){
+  const accessKey=blingHubDigits(accessKeyRaw);
+  if(accessKey.length!==44)return {ok:false,status:400,error:"invalid_access_key",external_write:false};
+  const token=await blingHubOauth(sb);
+  const doc=await blingHubGetNfeDocumentPdf(sb,token,accessKey);
+  if(!doc.ok)return {ok:false,status:doc.status||502,error:doc.error||"fiscal_document_download_failed",external_write:false};
+  return {ok:true,content_type:"application/pdf",size_bytes:doc.size_bytes,content:doc.content,filename:"DANFE-"+accessKey+".pdf",external_write:false};
 }
 async function blingHubVitrineDanfePdf(sb:any,sourceOrderIdRaw:any){
   const resolved=await blingHubResolveVitrineFiscalOrder(sb,sourceOrderIdRaw);
@@ -10536,6 +10610,14 @@ Deno.serve(async(req:Request)=>{
       }
       if(subaction==="fiscal_dispatch_preview"){
         const result=await blingHubVitrineDispatchFiscalPreview(sb,body?.source_order_id);
+        return json(result,result.ok?200:Number(result.status||409));
+      }
+      if(subaction==="fiscal_invoices_list"){
+        const result=await blingHubFiscalInvoicesList(sb,body);
+        return json(result,result.ok?200:Number(result.status||409));
+      }
+      if(subaction==="fiscal_invoice_pdf"){
+        const result=await blingHubFiscalInvoicePdf(sb,body?.access_key);
         return json(result,result.ok?200:Number(result.status||409));
       }
       if(subaction==="fiscal_document_pdf"){
