@@ -1308,3 +1308,9 @@ Este registro supersede as notas anteriores que diziam que o JSON não existia o
 - A leitura agregada somente leitura ao Supabase canônico encontrou 5 cestas ativas para WhatsApp e 140 posições: 135 prontas, 5 pendentes e zero bindings greenfield do Flow. Desde a leitura de 28/11 14:20 UTC, são cinco posições a mais no total e prontas; pendências sem mudança. A causa não foi investigada.
 - Não houve eventos agrupados em `admin_audit_logs` após 29/11/2026 01:50 UTC nos tipos consultados. Nenhum identificador, conteúdo de cliente ou segredo foi lido.
 - Esta leitura não valida WABAs nem a jornada de pedido. Nenhum Flow foi publicado ou associado.
+
+## Rechecagem de prontidão e eventos operacionais agregados (07/12/2026 01:10 UTC)
+
+- A leitura agregada somente leitura ao Supabase canônico encontrou 5 cestas ativas para WhatsApp e 130 posições: 125 prontas, 5 pendentes e zero bindings greenfield do Flow. Em relação a 29/11/2026 02:20 UTC, são dez posições a menos no total e prontas; pendências sem mudança. A causa não foi investigada.
+- Desde 29/11/2026 02:20 UTC, foram agrupados apenas ação/tipo: três `customer_document_confirmed_checkout` (`customer`), 95 `smart_delivery.location_confirmed` (`order`) e um `delivery.order_assigned` (`order`). Não foram consultados IDs nem detalhes de clientes/pedidos/rotas. Esses eventos de checkout/entrega não comprovam pedido recebido pela jornada WhatsApp nem validam os dois WABAs.
+- Nenhum Flow foi associado ou publicado nesta leitura. Nenhum segredo foi lido ou exposto.
