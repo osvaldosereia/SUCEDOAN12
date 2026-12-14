@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { basketSellableStock, todayInCuiaba } from "../supabase/functions/_shared/basket-sellable-stock-v1.mjs";
+import { baselineRows } from "../supabase/functions/_shared/mold-baseline-v1.mjs";
 
 const source = stripTypeScriptTypes(
   readFileSync(new URL("../supabase/functions/storefront-v2/index.ts", import.meta.url), "utf8")
@@ -11,7 +12,7 @@ const source = stripTypeScriptTypes(
 );
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 
-function fixture() {
+function fixture(mutate) {
   const names = ["Econômica", "Mini", "Pequena", "Média", "Grande"];
   const category = { id: id(1), name: "Cestas completas", slug: "cestas-completas", is_active: true };
   const product = { id: id(90), name: "Disponível", price: 10, is_active: true };
@@ -41,6 +42,7 @@ function fixture() {
     basket_molds: molds, basket_mold_positions: positions, basket_mold_position_options: options,
     products: [product, expired], storefront_product_sellable_stock_v1: website,
     storefront_ean_sellable_stock_v1: ean, basket_extra_themes: [] };
+  mutate?.(tables);
   const db = {
     from(name) {
       assert.ok(Object.hasOwn(tables, name), "Unexpected table " + name);
@@ -62,7 +64,7 @@ function fixture() {
   let handle;
   runInNewContext(source, {
     Deno: { env: { get() { return "fixture"; } }, serve(fn) { handle = fn; } },
-    createClient: () => db, Date, Intl, Request, Response, URL, TextEncoder, crypto, console, basketSellableStock, todayInCuiaba,
+    createClient: () => db, Date, Intl, Request, Response, URL, TextEncoder, crypto, console, basketSellableStock, todayInCuiaba, baselineRows,
   });
   return async (action, params = {}) => {
     const url = new URL("https://fixture.test/");
@@ -85,4 +87,30 @@ test("the card and detail both deduct a configured expired item from the same ba
   const basket = await detail.json();
   assert.equal(basket.basket.display_price_cents, card.display_price_cents);
   assert.equal(basket.items.find((item) => item.label === "Vencido").quantity, 0);
+});
+
+test("padrão com estoque baixo: o cartão e a página da cesta trocam pelo substituto do Admin e mostram o mesmo preço", async () => {
+  const request = fixture((tables) => {
+    const mini = tables.basket_molds[1];
+    const position = tables.basket_mold_positions.find((row) => row.mold_id === mini.id);
+    const option = tables.basket_mold_position_options.find((row) => row.position_id === position.id);
+    option.metadata = { base_quantity: 2, substitute_product_id: id(92) };
+    tables.basket_mold_position_options.push({ position_id: position.id, product_id: id(92), metadata: { base_quantity: 0 }, sort_order: 1 });
+    tables.products.push({ id: id(92), name: "Substituto", price: 8, is_active: true });
+    tables.storefront_product_sellable_stock_v1.push({ product_id: id(92), is_active: true, price: 8, sellable_stock: 20, validity_date: "2099-01-01" });
+    tables.storefront_ean_sellable_stock_v1.push({ product_id: id(92), is_active: true, stock_authority: "supabase", loose_sellable_stock: 20, ean_sellable_stock: 20 });
+    // o padrão (id 90) fica com 1 unidade: não cobre as 2 da posição
+    tables.storefront_product_sellable_stock_v1.find((row) => row.product_id === id(90)).sellable_stock = 1;
+    tables.storefront_ean_sellable_stock_v1.find((row) => row.product_id === id(90)).loose_sellable_stock = 1;
+    tables.storefront_ean_sellable_stock_v1.find((row) => row.product_id === id(90)).ean_sellable_stock = 1;
+  });
+  const cards = await (await request("home_catalog_cards")).json();
+  const card = cards.baskets.find((item) => item.size_key === "mini");
+  const detail = await (await request("basket_by_size", { size_key: "mini", lightweight: "1" })).json();
+  assert.equal(detail.basket.display_price_cents, card.display_price_cents);
+  // 41000 fixo - 2 x 10,00 (padrão) + 2 x 8,00 (substituto) = 40600
+  assert.equal(card.display_price_cents, 40600);
+  const item = detail.items.find((row) => row.label === "Produto");
+  assert.equal(item.name, "Substituto");
+  assert.equal(item.quantity, 2);
 });
