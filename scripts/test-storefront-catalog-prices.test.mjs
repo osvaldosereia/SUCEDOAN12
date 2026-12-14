@@ -11,7 +11,7 @@ const source = stripTypeScriptTypes(
 );
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 
-function fixture() {
+function fixture(mutate) {
   const names = ["Econômica", "Mini", "Pequena", "Média", "Grande"];
   const category = { id: id(1), name: "Cestas completas", slug: "cestas-completas", is_active: true };
   const product = { id: id(90), name: "Disponível", price: 10, is_active: true };
@@ -41,6 +41,7 @@ function fixture() {
     basket_molds: molds, basket_mold_positions: positions, basket_mold_position_options: options,
     products: [product, expired], storefront_product_sellable_stock_v1: website,
     storefront_ean_sellable_stock_v1: ean, basket_extra_themes: [] };
+  mutate?.(tables);
   const db = {
     from(name) {
       assert.ok(Object.hasOwn(tables, name), "Unexpected table " + name);
@@ -72,17 +73,36 @@ function fixture() {
   };
 }
 
-test("the card and detail both deduct a configured expired item from the same base price", async () => {
+test("produto vencido na cesta continua nela e o valor é sempre o cadastrado (cartão = página)", async () => {
   const request = fixture();
   const home = await request("home_catalog_cards");
   assert.equal(home.status, 200);
   assert.equal(home.headers.get("cache-control"), "no-store");
   const cards = await home.json();
   const card = cards.baskets.find((item) => item.size_key === "grande");
-  assert.equal(card.display_price_cents, 39700);
+  assert.equal(card.display_price_cents, 41000);
   const detail = await request("basket_by_size", { size_key: "grande", lightweight: "1" });
   assert.equal(detail.status, 200);
   const basket = await detail.json();
   assert.equal(basket.basket.display_price_cents, card.display_price_cents);
-  assert.equal(basket.items.find((item) => item.label === "Vencido").quantity, 0);
+  assert.equal(basket.items.find((item) => item.label === "Vencido").quantity, 1);
+});
+
+test("estoque zerado na cesta: o produto continua nela e o valor segue o cadastrado; inativo sai", async () => {
+  const request = fixture((tables) => {
+    for (const row of tables.storefront_product_sellable_stock_v1.filter((r) => r.product_id === id(90))) row.sellable_stock = 0;
+    for (const row of tables.storefront_ean_sellable_stock_v1.filter((r) => r.product_id === id(90))) { row.loose_sellable_stock = 0; row.ean_sellable_stock = 0; }
+  });
+  const cards = await (await request("home_catalog_cards")).json();
+  for (const key of ["economica", "mini", "pequena", "media"]) {
+    const card = cards.baskets.find((item) => item.size_key === key);
+    assert.equal(card.display_price_cents, 41000, key);
+    const detail = await (await request("basket_by_size", { size_key: key, lightweight: "1" })).json();
+    assert.equal(detail.basket.display_price_cents, 41000, key);
+    assert.equal(detail.items[0].quantity, 1, key);
+  }
+  const inactive = fixture((tables) => { tables.products.find((p) => p.id === id(90)).is_active = false;
+    for (const row of tables.storefront_product_sellable_stock_v1.filter((r) => r.product_id === id(90))) row.is_active = false; });
+  const detail = await (await inactive("basket_by_size", { size_key: "mini", lightweight: "1" })).json();
+  assert.equal(detail.items[0].quantity, 0);
 });
