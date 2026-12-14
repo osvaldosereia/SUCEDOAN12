@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
+import { baselineRows } from "../_shared/mold-baseline-v1.mjs";
 
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
 const KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
@@ -892,12 +893,12 @@ async function moldHomeCards(priorityOnly=false){
       const linked=(optionsByPosition.get(positionId)||[]).slice().sort((a:any,b:any)=>
         Number(a.sort_order||0)-Number(b.sort_order||0)||String(a.product_id||"").localeCompare(String(b.product_id||""))
       );
-      linked.forEach((option:any,index:number)=>{
-        const raw=option?.metadata?.base_quantity,parsed=raw==null?null:Number(raw);
-        const requested=parsed!=null&&Number.isFinite(parsed)&&Number.isInteger(parsed)&&parsed>=0&&parsed<=999
-          ?parsed:(index===0?Math.max(0,Math.trunc(Number(position.quantity||0))):0);
-        const product=products.get(String(option.product_id));
-        const stock=Math.max(0,Number(available.get(String(option.product_id))||0));
+      // Mesma regra da página da cesta: padrão sem estoque entra o substituto do Admin (preço acompanha a troca).
+      const stockOf=(id:string)=>products.get(id)?.is_active===true?Math.max(0,Number(available.get(id)||0)):0;
+      for(const row of baselineRows(position,linked,stockOf,uid)){
+        const requested=row.requested;
+        const product=products.get(row.product_id);
+        const stock=Math.max(0,Number(available.get(row.product_id)||0));
         const price=product?moldEffectivePriceCents(product):0;
         const quantity=product?.is_active===true?Math.min(requested,stock):0;
         if(requested>quantity)manualReplacementCount++;
@@ -905,7 +906,7 @@ async function moldHomeCards(priorityOnly=false){
           actualProductTotalCents+=Math.round(price*quantity);
           totalItemCount+=quantity;
           capacity=Math.min(capacity,Math.max(1,Math.floor(stock/quantity)));
-          if(mold.conditional_hidden_enabled===true&&String(option.product_id)===String(mold.conditional_hidden_product_id))conditionalPresent=true;
+          if(mold.conditional_hidden_enabled===true&&row.product_id===String(mold.conditional_hidden_product_id))conditionalPresent=true;
           carousel.push({
             position_id:positionId,session_id:sessionId,label,product_id:String(product.id),
             name:product.name,brand:product.brand||"",sku:product.sku,gtin:product.gtin,
@@ -915,7 +916,7 @@ async function moldHomeCards(priorityOnly=false){
             manual_replacement_required:false
           });
         }
-      });
+      }
     }
     const conditionalApplied=conditionalPresent?cents(mold.conditional_hidden_adjustment||0):0;
     const priceCents=Math.max(0,configuredBase.totalCents+actualProductTotalCents-configuredBase.productTotalCents+conditionalApplied-configuredBase.conditionalAppliedCents);
