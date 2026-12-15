@@ -604,6 +604,51 @@
       : '<span class="basket-state-badge is-draft">Rascunho · fora da loja</span>';
   }
 
+  // Conferência com o que o site público mostra agora (só para cestas ativas).
+  function basketSiteCheckMarkup(basket) {
+    if (basket.is_active === false) return "";
+    if (basket.site_checked !== true) return "";
+    const differences = Array.isArray(basket.site_differences) ? basket.site_differences : [];
+    const typed = Number(basket.default_price_cents);
+    const site = basket.site_price_cents;
+    let html = '<div class="basket-site-check" data-basket-site-check="' + esc(basket.id) + '">';
+    if (typeof site === "number" && Number.isFinite(site)) {
+      const same = site === typed;
+      html += '<div class="basket-site-price" data-state="' + (same ? "ok" : "diff") + '">Preço no site agora: <strong>' + money(site) + '</strong> ' +
+        (same ? '<span>· igual ao digitado</span>' : '<span>· diferente do digitado (' + money(typed) + ')</span>') + '</div>';
+    }
+    if (differences.length) {
+      html += '<div class="basket-site-diff" role="alert"><strong>O site não está igual à sua configuração:</strong><ul>' +
+        differences.map((item) => {
+          const grid = Number(item.grid_quantity || 0);
+          const siteQuantity = Number(item.site_quantity || 0);
+          const text = grid > 0 && siteQuantity === 0 ? "saiu da cesta no site"
+            : grid === 0 ? "está no site mas não na sua configuração"
+            : "no site vai " + siteQuantity + " (você configurou " + grid + ")";
+          return '<li>' + esc((grid > 0 ? grid : siteQuantity) + 'x ' + item.name) + ' <small>(' + esc(item.session) + ')</small> — <b>' + esc(text) + '</b></li>';
+        }).join("") + '</ul>' +
+        '<button class="button button-outline" type="button" data-basket-public-sync>Refazer as cestas no site</button></div>';
+    } else if (typeof site === "number") {
+      html += '<div class="basket-site-ok">Produtos: o site leva exatamente o que você configurou.</div>';
+    }
+    return html + '</div>';
+  }
+
+  async function syncPublicBaskets(button) {
+    if (!requireSavedGrid("refazer as cestas no site")) return;
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = "Refazendo…"; }
+    try {
+      await request("basket_public_sync", { method: "POST", body: {} });
+      toast("Cestas refeitas no site a partir da sua configuração.");
+      await loadBaskets();
+    } catch (error) {
+      toast(error.message || "Não foi possível refazer as cestas no site.");
+    } finally {
+      if (button?.isConnected) { button.disabled = false; button.textContent = label; }
+    }
+  }
+
   function basketPriceCardsMarkup(baskets) {
     return '<section class="basket-default-prices" aria-labelledby="basket-default-prices-title">' +
       '<div class="basket-default-prices-heading"><h3 id="basket-default-prices-title">Valores padrão das cestas</h3><p>O preço de venda, o custo, o markup e a margem atualizam enquanto você edita.</p></div>' +
@@ -622,6 +667,7 @@
           '<small class="basket-default-price-sum basket-default-price-cost" data-basket-product-cost="' + esc(basket.id) + '" data-incomplete="' + (cost.missingProducts ? "true" : "false") + '" aria-live="polite"><span class="basket-default-price-cost-label">' + (cost.missingProducts ? "Custo parcial:" : "Soma de custo:") + '</span><strong>' + money(cost.totalCents) + '</strong><span class="basket-default-price-cost-note">' + costSummaryText(cost) + '</span></small>' +
           '<small class="basket-default-price-sum basket-default-price-markup" data-basket-price-markup="' + esc(basket.id) + '" data-state="' + markup.state + '" aria-live="polite" title="Markup = (preço − custo) ÷ custo. Margem = (preço − custo) ÷ preço.">Markup: <strong data-markup-value>' + esc(markup.value) + '</strong> · Margem: <strong data-margin-value>' + esc(markup.margin) + '</strong></small>' +
           '<div class="basket-unavailable-notice" role="alert" data-basket-unavailable="' + esc(basket.id) + '"' + (notice ? "" : " hidden") + '>' + notice + '</div>' +
+          basketSiteCheckMarkup(basket) +
           '<div class="basket-default-price-actions"><button class="text-button" type="button" data-view-basket="' + esc(basket.id) + '">Ver o que vai nesta cesta</button>' + activateButton + '</div>' +
           '</div>';
       }).join("") + '</div></section>';
@@ -1896,6 +1942,7 @@
       if (target.dataset.basketViewTab) { setBasketView(target.dataset.basketViewTab); return; }
       if (target.dataset.viewBasket) { state.viewBasketId = target.dataset.viewBasket; setBasketView("baskets"); return; }
       if (target.dataset.jumpSession) { revealSession(target.dataset.jumpSession); return; }
+      if (target.matches?.("[data-basket-public-sync]")) { syncPublicBaskets(target); return; }
       if (target.dataset.activateBasket) { setBasketActive(target.dataset.activateBasket, true, target); return; }
       if (target.dataset.closeDialog) { $(target.dataset.closeDialog)?.close(); return; }
       if (target.dataset.restoreVersion) { restoreVersion(target.dataset.restoreVersion, target); return; }

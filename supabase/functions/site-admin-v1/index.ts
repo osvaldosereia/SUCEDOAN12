@@ -13,6 +13,7 @@ import { fetchBasketCatalog, mentionsBasketOrPrice } from "../_shared/ana-catalo
 import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
 import { orderFiscalStatus } from "../_shared/order-fiscal-status-v1.mjs";
+import { publicQuantitiesFromMold, comparePublicComposition } from "../_shared/basket-public-check-v1.mjs";
 import { basketGridTypeVersion, basketGridPriceVersion, mergeBasketGrid, basketGridChangedTitles } from "../_shared/basket-grid-merge-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -1206,7 +1207,70 @@ async function basketGridProductMap(productIds: string[]) {
   return productById;
 }
 
-async function basketGridList() {
+// Refaz as cestas ativas no site a partir da grade (o mesmo passo que o Salvar do Admin dá no final).
+async function basketPublicSync() {
+  const synced = await db.rpc("site_admin_sync_basket_grid_public_projection_v1");
+  if (synced.error) {
+    return { status: 409, error: "basket_public_sync_failed", message: "Não foi possível refazer as cestas no site agora. Tente de novo em instantes." };
+  }
+  return { synced: true, ...(synced.data && typeof synced.data === "object" ? synced.data : {}) };
+}
+
+// O que o site público mostra de cada cesta ativa: preço de hoje e diferenças em relação à grade.
+// Se a leitura falhar, a grade abre normalmente, só sem essa conferência.
+async function basketPublicChecks(baskets: any[], moldByBasket: Map<string, any>, types: any[]) {
+  const result = new Map<string, any>();
+  if (!baskets.length) return result;
+  try {
+    const moldIds = baskets.map((basket: any) => String(moldByBasket.get(String(basket.id))?.id || "")).filter(Boolean);
+    const positionsResult = await db.from("basket_mold_positions").select("id,mold_id,quantity,metadata").in("mold_id", moldIds);
+    if (positionsResult.error) throw positionsResult.error;
+    const positions = positionsResult.data || [];
+    const positionIds = positions.map((row: any) => String(row.id));
+    const options: any[] = [];
+    for (let from = 0; positionIds.length; from += 1000) {
+      const page = await db.from("basket_mold_position_options")
+        .select("position_id,product_id,sort_order,metadata")
+        .in("position_id", positionIds)
+        .order("position_id", { ascending: true }).order("sort_order", { ascending: true })
+        .range(from, from + 999);
+      if (page.error) throw page.error;
+      options.push(...(page.data || []));
+      if ((page.data || []).length < 1000) break;
+    }
+    let sitePrices = new Map<string, number>();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/storefront-v2?action=home_catalog_cards", {
+        headers: { Origin: "https://donaantonia.com.br" }, signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (response.ok) {
+        const data = await response.json();
+        sitePrices = new Map((data?.baskets || []).map((card: any) => [String(card.id), Number(card.display_price_cents)]));
+      }
+    } catch (_) { /* sem o preço do site, a conferência de produtos continua valendo */ }
+    for (const basket of baskets) {
+      const id = String(basket.id);
+      const moldId = String(moldByBasket.get(id)?.id || "");
+      const basketPositions = positions.filter((row: any) => String(row.mold_id) === moldId);
+      const ids = new Set(basketPositions.map((row: any) => String(row.id)));
+      const siteQuantities = publicQuantitiesFromMold(basketPositions, options.filter((row: any) => ids.has(String(row.position_id))));
+      const price = sitePrices.get(id);
+      result.set(id, {
+        site_price_cents: Number.isFinite(price) ? price : null,
+        site_differences: comparePublicComposition(types, id, siteQuantities),
+        site_checked: true,
+      });
+    }
+  } catch (error) {
+    console.error("basket_public_check_failed", String((error as Error)?.message || error).slice(0, 200));
+  }
+  return result;
+}
+
+async function basketGridList(options: { publicCheck?: boolean } = {}) {
   const categoryResult = await db.from("basket_categories").select("id").eq("slug", "cestas-completas").maybeSingle();
   if (categoryResult.error) throw categoryResult.error;
   if (!categoryResult.data) return { baskets: [], types: [], basket_drafts_enabled: true };
@@ -1337,6 +1401,14 @@ async function basketGridList() {
       price_version: basketGridPriceVersion(defaultPriceCents),
     };
   });
+  if (options.publicCheck) {
+    const activeBaskets = basketsWithPrices.filter((basket: any) => basket.is_active === true);
+    const checks = await basketPublicChecks(activeBaskets, moldByBasket, types);
+    basketsWithPrices.forEach((basket: any) => {
+      const check = checks.get(String(basket.id));
+      if (check) Object.assign(basket, check);
+    });
+  }
   // Corredores do site. Se a leitura falhar, a grade abre sem o campo de corredor
   // (e o Admin não envia corredores, então nada salvo é apagado).
   let aisles: Array<{ key: string; title: string }> | undefined;
@@ -6911,7 +6983,7 @@ Deno.serve(async (req: Request) => {
       const status = ["active", "inactive", "all"].includes(input.status) ? input.status : "active";
       result = await basketList(status);
     }
-    else if (req.method === "GET" && action === "basket_grid") result = await basketGridList();
+    else if (req.method === "GET" && action === "basket_grid") result = await basketGridList({ publicCheck: true });
     else if (req.method === "POST" && action === "quick_balance_lookup") result = await quickBalanceLookup(input);
     else if (req.method === "POST" && action === "quick_balance_save") result = await quickBalanceSave(input);
     else if (req.method === "GET" && action === "products") result = await productSearch(input);
@@ -6930,6 +7002,7 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "basket_reorder") result = await basketReorder(input);
     else if (req.method === "POST" && action === "basket_grid_include") result = await basketGridInclude(input);
     else if (req.method === "POST" && action === "basket_grid_create") result = await basketGridCreate(input);
+    else if (req.method === "POST" && action === "basket_public_sync") result = await basketPublicSync();
     else if (req.method === "POST" && action === "extra_sections_list") result = await extraSectionsList();
     else if (req.method === "POST" && action === "extra_shelves_admin_list") result = await extraShelvesAdminList();
     else if (req.method === "POST" && action === "extra_shelves_admin_save") result = await extraShelvesAdminSave(input);

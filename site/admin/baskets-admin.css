@@ -1832,3 +1832,13 @@ small.basket-option-substitute.is-missing { color: #875b1b; }
 .basket-qty-table tbody tr:hover td { background: #fbf6ee; }
 .basket-qty-table .basket-grid-option.is-included:hover td { background: #fff4e3; }
 .basket-qty-table .basket-grid-qty input:focus { outline: 2px solid rgba(126, 48, 41, .45); background: #fffdf8; }
+
+.basket-site-check { display: grid; gap: 6px; margin-top: 8px; font-size: .82rem; line-height: 1.4; }
+.basket-site-price { color: #35502f; }
+.basket-site-price[data-state="diff"] { color: #b3261e; font-weight: 600; }
+.basket-site-price span { font-weight: 400; }
+.basket-site-ok { color: #35502f; }
+.basket-site-diff { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #e0a8a0; border-left: 4px solid #b3261e; border-radius: 10px; background: #fdf1ef; color: #5c1a14; }
+.basket-site-diff strong { color: #b3261e; }
+.basket-site-diff ul { margin: 0; padding-left: 18px; }
+.basket-site-diff button { justify-self: start; margin-top: 4px; }
