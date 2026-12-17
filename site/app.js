@@ -507,7 +507,7 @@
       const priority = index === 0 ? "high" : "low";
       const priceCents = card.display_price_cents;
       const priceMarkup = typeof priceCents === "number" && Number.isSafeInteger(priceCents) && priceCents >= 0
-        ? '<p class="basket-price">' + esc(money(priceCents)) + '</p>'
+        ? '<p class="basket-price"><small>A partir de:</small>' + esc(money(priceCents)) + '</p>'
         : '<p class="basket-price basket-price-pending">' +
           (card.price_loading ? "Carregando preço…" : "Confira o valor na cesta") + "</p>";
       const fullTitle = /^cesta\b/i.test(title) ? title : "Cesta " + title;

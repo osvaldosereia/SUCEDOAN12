@@ -112,6 +112,15 @@
   font-weight: 850;
   white-space: nowrap;
 }
+#basket-grid .basket-price small {
+  display: block;
+  margin: 0 0 1px;
+  color: #6b5f56;
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: right;
+}
 #basket-grid .basket-price-pending { font-size: 1rem; font-weight: 650; color: #5f544b; }
 #basket-grid .basket-count {
   min-height: 1.4em;
