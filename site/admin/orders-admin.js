@@ -276,6 +276,11 @@
           pendingList.slice(0, 6).map((item) => "<strong>" + esc(item.quantity) + "x " + esc(item.name) + " <small>" + (item.reason === "inactive" ? "inativo" : "sem estoque") + "</small></strong>").join("") +
           (pendingList.length > 6 ? "<small>e mais " + (pendingList.length - 6) + "…</small>" : "") + "</span>"
         : "";
+      const autoSwaps = state.stage === "new" ? automaticSwaps(order) : [];
+      const swapsBlock = autoSwaps.length
+        ? "<span class='order-card-pending order-card-swaps'><span>TROCADOS AUTOMATICAMENTE (" + autoSwaps.length + ")</span>" +
+          autoSwaps.map((item) => "<strong>" + esc(item.quantity) + "x " + esc(item.replaced) + " → " + esc(item.by) + "</strong>").join("") + "</span>"
+        : "";
       const pendingAction = pendingList.length
         ? "<button class='button button-primary order-pending-open' type='button' data-order-pending='" + esc(order.id) + "'>Substituir produtos</button>"
         : "";
@@ -314,6 +319,7 @@
           sourceChannelMarkup +
           customerPhoneMarkup +
           deliveryDetails +
+          swapsBlock +
           pendingBlock +
           orderWhatsAppNoticeMarkup(order) +
           orderFiscalMarkup(order) +
@@ -760,7 +766,7 @@
     const today = new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
     dialog.innerHTML = "<form method='dialog' class='order-adjust-form'>" +
       "<h3>Novo pedido igual ao " + esc(orderNumber(order)) + "</h3>" +
-      "<p class='order-adjust-current'>Cria um pedido novo, em <strong>Novo</strong>, com os mesmos produtos, cliente e endereço. Preços e estoque são os de hoje.</p>" +
+      "<p class='order-adjust-current'>Cria um pedido novo, em <strong>Novo</strong>, com os mesmos produtos, cliente e endereço. Preços e estoque são os de hoje. Produto indisponível da cesta é trocado por um compatível.</p>" +
       "<label class='order-adjust-field'>Quantidade (multiplica todos os produtos)<input type='number' name='quantity' min='1' max='50' step='1' value='1' inputmode='numeric'></label>" +
       "<label class='order-adjust-field'>Data da entrega<input type='date' name='date' min='" + today + "' value='" + today + "'></label>" +
       "<p class='order-adjust-preview' aria-live='polite'>O cliente recebe o aviso de pedido recebido, como em qualquer pedido novo.</p>" +
@@ -790,6 +796,11 @@
     dialog.showModal();
     form.elements.quantity.focus();
     form.elements.quantity.select();
+  }
+
+  function automaticSwaps(order) {
+    const list = order && order.checkout_snapshot && order.checkout_snapshot.replacements_done;
+    return Array.isArray(list) ? list.filter((item) => item && item.auto === true) : [];
   }
 
   function pendingReplacements(order) {

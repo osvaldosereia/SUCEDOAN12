@@ -558,6 +558,8 @@
 .order-card-pending { display: grid; gap: 3px; margin-top: 8px; padding: 9px 11px; border: 1px solid #e8c9a6; border-radius: 10px; background: #fff6e8; }
 .order-card-pending > span { font-size: .68rem; font-weight: 800; letter-spacing: .06em; color: #8a4b12; }
 .order-card-pending strong { font-size: .82rem; font-weight: 700; }
+.order-card-swaps { border-color: #bcd6bf; background: #f1f8f1; }
+.order-card-swaps > span { color: #2f6a38; }
 .order-card-pending strong small { color: #a1281d; font-weight: 700; }
 .order-card-action .order-pending-open { width: 100%; }
 .order-pending-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; }

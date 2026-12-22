@@ -3385,28 +3385,45 @@ const DUPLICATE_PAYMENT_LABELS: Record<string, string> = {
   pix: "PIX", cash: "Dinheiro", credit_card: "Cartão de crédito", food_card: "Cartão alimentação/refeição",
 };
 
-// As posições das cestas são recriadas a cada vez que a grade é salva: encaixa os produtos do pedido antigo nas de hoje.
+// As posições das cestas são recriadas a cada vez que a grade é salva: encaixa os produtos do pedido antigo nas de hoje
+// e troca os indisponíveis por um compatível da própria cesta.
 async function adaptBasketsToCurrentMold(rows: any[]) {
   const basketIds = [...new Set(rows.filter((row) => row.type === "basket_mold").map((row) => uuid(row.id)).filter(Boolean))];
-  if (!basketIds.length) return rows;
+  if (!basketIds.length) return { items: rows, swaps: [] as any[] };
   const molds = await db.from("basket_molds")
-    .select("basket_id,basket_mold_positions(id,sort_order,basket_mold_position_options(product_id,sort_order))")
+    .select("basket_id,basket_mold_positions(id,sort_order,basket_mold_position_options(product_id,sort_order,metadata))")
     .in("basket_id", basketIds);
   if (molds.error) throw molds.error;
   const bySort = (a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0);
   const positionsByBasket = new Map((molds.data || []).map((mold: any) => [String(mold.basket_id),
     [...(mold.basket_mold_positions || [])].sort(bySort).map((position: any) => ({
       id: position.id,
-      options: [...(position.basket_mold_position_options || [])].sort(bySort).map((option: any) => option.product_id),
+      options: [...(position.basket_mold_position_options || [])].sort(bySort).map((option: any) => ({
+        product_id: option.product_id, base: Number(option.metadata?.base_quantity || 0),
+      })),
     }))]));
+  const productIds = new Set<string>();
+  const addId = (value: unknown) => { const id = uuid(value); if (id) productIds.add(id); };
+  for (const positions of positionsByBasket.values()) for (const position of positions) position.options.forEach((option: any) => addId(option.product_id));
+  for (const row of rows) for (const component of Array.isArray(row.components) ? row.components : []) {
+    addId(component?.product_id);
+    (Array.isArray(component?.options) ? component.options : []).forEach((option: any) => addId(option?.product_id));
+  }
+  const products = await basketGridProductMap([...productIds]);
+  const demand = new Map<string, number>();
+  for (const row of rows) if (row.type !== "basket_mold" && uuid(row.id)) {
+    demand.set(String(uuid(row.id)), (demand.get(String(uuid(row.id))) || 0) + Number(row.qty || 0));
+  }
+  const swaps: any[] = [];
   const result: any[] = [];
   for (const row of rows) {
     const positions = row.type === "basket_mold" ? positionsByBasket.get(String(uuid(row.id))) : null;
     if (!positions) { result.push(row); continue; }
-    const adapted = remapBasketRow(row, positions);
+    const adapted = remapBasketRow(row, positions, products, demand);
     result.push(adapted.row, ...adapted.loose);
+    swaps.push(...adapted.swaps);
   }
-  return result;
+  return { items: result, swaps };
 }
 
 // Cria um pedido novo (normal, em "Novo") com os mesmos produtos de um pedido anterior, multiplicando as quantidades.
@@ -3440,7 +3457,7 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
     return { error: "order_not_duplicable", status: 409, message: "Este pedido não guarda a lista original de produtos, então não dá para duplicar." };
   }
   const multiplied = cart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
-  const items = await adaptBasketsToCurrentMold(multiplied);
+  const { items, swaps } = await adaptBasketsToCurrentMold(multiplied);
   delete customer.expected_total_cents;
   delete customer.coupon_code;
   customer.duplicated_from_order = source.order_number || null;
@@ -3491,13 +3508,15 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
     await db.from("orders").update({
       checkout_snapshot: { ...(row.data?.checkout_snapshot || {}), duplicated_from: {
         order_id: id, order_number: source.order_number || null, quantity: multiplier, by: clean(createdBy, 80), at: new Date().toISOString() },
+        ...(swaps.length ? { replacements_done: swaps.map((swap: any) => ({ ...swap, auto: true, at: new Date().toISOString() })) } : {}),
         ...(pending.length ? { pending_replacements: pending } : {}) },
     }).eq("id", newId);
   } catch {}
   return {
     order_id: newId, order_number: row.data?.order_number || null, total_cents: Number(created.data?.total_cents || 0),
-    pending_count: pending.length,
+    pending_count: pending.length, swaps,
     message: "Pedido " + (row.data?.order_number || "") + " criado em Novo."
+      + (swaps.length ? " " + swaps.length + " produto(s) indisponíveis foram trocados por compatíveis; confira no cartão." : "")
       + (pending.length ? " " + pending.length + " produto(s) estão inativos ou sem estoque e aguardam substituição no cartão do pedido." : ""),
   };
 }
