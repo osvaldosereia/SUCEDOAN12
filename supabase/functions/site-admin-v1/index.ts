@@ -14,6 +14,7 @@ import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
 import { orderFiscalStatus } from "../_shared/order-fiscal-status-v1.mjs";
 import { publicQuantitiesFromMold, comparePublicComposition } from "../_shared/basket-public-check-v1.mjs";
+import { remapBasketRow } from "../_shared/order-duplicate-basket-v1.mjs";
 import { basketGridTypeVersion, basketGridPriceVersion, mergeBasketGrid, basketGridChangedTitles } from "../_shared/basket-grid-merge-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -3384,6 +3385,30 @@ const DUPLICATE_PAYMENT_LABELS: Record<string, string> = {
   pix: "PIX", cash: "Dinheiro", credit_card: "Cartão de crédito", food_card: "Cartão alimentação/refeição",
 };
 
+// As posições das cestas são recriadas a cada vez que a grade é salva: encaixa os produtos do pedido antigo nas de hoje.
+async function adaptBasketsToCurrentMold(rows: any[]) {
+  const basketIds = [...new Set(rows.filter((row) => row.type === "basket_mold").map((row) => uuid(row.id)).filter(Boolean))];
+  if (!basketIds.length) return rows;
+  const molds = await db.from("basket_molds")
+    .select("basket_id,basket_mold_positions(id,sort_order,basket_mold_position_options(product_id,sort_order))")
+    .in("basket_id", basketIds);
+  if (molds.error) throw molds.error;
+  const bySort = (a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0);
+  const positionsByBasket = new Map((molds.data || []).map((mold: any) => [String(mold.basket_id),
+    [...(mold.basket_mold_positions || [])].sort(bySort).map((position: any) => ({
+      id: position.id,
+      options: [...(position.basket_mold_position_options || [])].sort(bySort).map((option: any) => option.product_id),
+    }))]));
+  const result: any[] = [];
+  for (const row of rows) {
+    const positions = row.type === "basket_mold" ? positionsByBasket.get(String(uuid(row.id))) : null;
+    if (!positions) { result.push(row); continue; }
+    const adapted = remapBasketRow(row, positions);
+    result.push(adapted.row, ...adapted.loose);
+  }
+  return result;
+}
+
 // Cria um pedido novo (normal, em "Novo") com os mesmos produtos de um pedido anterior, multiplicando as quantidades.
 // Passa pelo mesmo caminho do checkout: preço e estoque de hoje, mínimo do pedido e reserva de estoque.
 async function duplicateOrder(input: any, createdBy = "Admin") {
@@ -3414,7 +3439,8 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
   if (!cart.length || !customer || !source.phone_e164) {
     return { error: "order_not_duplicable", status: 409, message: "Este pedido não guarda a lista original de produtos, então não dá para duplicar." };
   }
-  const items = cart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
+  const multiplied = cart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
+  const items = await adaptBasketsToCurrentMold(multiplied);
   delete customer.expected_total_cents;
   delete customer.coupon_code;
   customer.duplicated_from_order = source.order_number || null;
