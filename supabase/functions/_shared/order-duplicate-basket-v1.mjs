@@ -161,3 +161,42 @@ export function remapBasketRow(row, positions, products = new Map(), demand = ne
     swaps,
   };
 }
+
+/**
+ * Pedido editado no Admin: a lista original do checkout ficou velha. Monta a lista a partir dos itens gravados,
+ * para que duplicar repita o que foi vendido de fato. O encaixe nas posições atuais fica com remapBasketRow.
+ */
+export function cartFromOrderItems(cart, items) {
+  const kind = (item) => String(item?.metadata?.history_kind || "product");
+  const rows = [];
+  const loose = new Map();
+  const addLoose = (id, qty) => { if (id && qty > 0) loose.set(id, (loose.get(id) || 0) + qty); };
+  const baskets = new Map();
+  for (const row of cart) if (row?.type === "basket_mold") {
+    const id = text(row.id);
+    const known = baskets.get(id);
+    baskets.set(id, { row: known?.row || row, qty: (known?.qty || 0) + Math.max(1, Math.round(Number(row.qty || 1))) });
+  }
+  const byBasket = new Map();
+  for (const item of items) {
+    const quantity = Math.round(Number(item?.quantity || 0));
+    const id = text(item?.product_id);
+    if (kind(item) === "product") addLoose(id, quantity);
+    if (kind(item) !== "basket_mold_component" || !id || quantity < 1) continue;
+    const basketId = text(item.metadata?.basket_id);
+    const basket = baskets.get(basketId);
+    if (!basket) { addLoose(id, quantity); continue; }
+    // Quantidade que não divide igual entre as cestas: a sobra vira produto avulso.
+    const each = Math.floor(quantity / basket.qty);
+    addLoose(id, quantity - each * basket.qty);
+    if (!each) continue;
+    const list = byBasket.get(basketId) || [];
+    list.push({ position_id: item.metadata?.position_id, product_id: id, quantity: each, options: [{ product_id: id, quantity: each }] });
+    byBasket.set(basketId, list);
+  }
+  for (const [id, basket] of baskets) {
+    const components = byBasket.get(id);
+    if (components?.length) rows.push({ ...basket.row, qty: basket.qty, components });
+  }
+  return [...rows, ...[...loose].map(([id, qty]) => ({ id, qty, type: "product" }))];
+}

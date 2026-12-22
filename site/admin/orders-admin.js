@@ -179,6 +179,12 @@
       esc(statusLabel) + (issue ? " · " + esc(issue) : "") + "</span>";
   }
 
+  function receivedNoticeLine(notice) {
+    return notice?.status === "pending"
+      ? "<span class='notice-pending'><strong>Pedido recebido</strong> Ainda não enviado ao cliente</span>"
+      : renderWhatsAppNoticeLine("Pedido recebido", notice);
+  }
+
   function orderHasWhatsAppAttention(order) {
     if (order.whatsapp_notice_tracking_available === false) return true;
     const statuses = Object.values(order.whatsapp_notices || {}).map((item) => String(item && item.status || ""));
@@ -193,7 +199,7 @@
       return "<span class='notice-failed'><strong>WhatsApp</strong> Não foi possível consultar os avisos.</span>";
     }
     const notices = order.whatsapp_notices || {};
-    const lines = [renderWhatsAppNoticeLine("Pedido recebido", notices.received)];
+    const lines = [receivedNoticeLine(notices.received)];
     if (["ready", "out_for_delivery", "delivered"].includes(String(order.status || ""))) {
       lines.push(renderWhatsAppNoticeLine("Separação", notices.separation));
     }
@@ -205,7 +211,7 @@
       return "<div class='order-notice-issue'><strong>Avisos do WhatsApp</strong> Não foi possível consultar os envios. Atualize a janela e confira as conversas.</div>";
     }
     const notices = order.whatsapp_notices || {};
-    const lines = [renderWhatsAppNoticeLine("Pedido recebido", notices.received)];
+    const lines = [receivedNoticeLine(notices.received)];
     if (["ready", "out_for_delivery", "delivered"].includes(String(order.status || ""))) {
       lines.push(renderWhatsAppNoticeLine("Pedido separado para expedição", notices.separation));
     }
@@ -271,6 +277,14 @@
         ? "<button class='button button-outline order-invoice-wa-send' type='button' data-order-invoice-wa='" + esc(order.id) + "'>" + (order.invoice_whatsapp?.status === "sent" ? "Reenviar nota no WhatsApp" : "Enviar nota no WhatsApp") + "</button>"
         : "";
       const pendingList = pendingReplacements(order);
+      const messageStatus = String(order.whatsapp_notices?.received?.status || "");
+      const messageSent = ["accepted", "sent", "awaiting_delivery", "delivered", "read"].includes(messageStatus);
+      const messageAction = ["new", "separating", "expedition"].includes(state.stage) && messageStatus && messageStatus !== "unrecorded"
+        ? "<button class='button " + (messageSent ? "button-outline" : "button-primary") + " order-send-customer' type='button' data-order-send-customer='" + esc(order.id) + "' data-resend='" + (messageSent ? "1" : "") + "'>" + (messageSent ? "Reenviar pedido ao cliente" : "Enviar pedido ao cliente") + "</button>"
+        : "";
+      const editItemsAction = ["storefront_received", "received", "confirmed"].includes(String(order.status || "")) && !order.bling_order_id
+        ? "<button class='button button-outline order-edit-items' type='button' data-order-edit-items='" + esc(order.id) + "'>Editar produtos</button>"
+        : "";
       const pendingBlock = pendingList.length
         ? "<span class='order-card-pending'><span>PRODUTOS PARA SUBSTITUIR (" + pendingList.length + ")</span>" +
           pendingList.slice(0, 6).map((item) => "<strong>" + esc(item.quantity) + "x " + esc(item.name) + " <small>" + (item.reason === "inactive" ? "inativo" : "sem estoque") + "</small></strong>").join("") +
@@ -325,7 +339,7 @@
           orderFiscalMarkup(order) +
           "<span class='order-card-bottom'><span>Valor do pedido</span><strong>" + esc(money(order.total)) + "</strong></span>" +
         "</button>" +
-        "<div class='order-card-action'>" + action + pendingAction + valueActions + invoiceAction + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
+        "<div class='order-card-action'>" + action + pendingAction + editItemsAction + messageAction + valueActions + invoiceAction + duplicateAction + conversationAction + printActions + deleteAction + "</div>" +
       "</article>";
     }).join("");
     if (visibleOrders.length > cardsToRender.length) {
@@ -753,6 +767,131 @@
     form.elements.amount.focus();
   }
 
+  // Editar os produtos do pedido: cada mudança é gravada na hora e o total é recalculado.
+  async function openEditItemsDialog(id) {
+    let dialog = $("order-edit-dialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "order-edit-dialog";
+      dialog.className = "order-adjust-dialog order-pending-dialog order-edit-dialog";
+      document.body.appendChild(dialog);
+      dialog.addEventListener("close", () => { dialog.innerHTML = ""; loadOrders(); });
+    }
+    let busy = false;
+    const save = async (payload) => {
+      if (busy) return;
+      busy = true;
+      dialog.classList.add("is-saving");
+      try {
+        const result = await api("POST", "order_edit_item", Object.assign({ order_id: id }, payload));
+        toast(result.message || "Pedido atualizado.");
+      } catch (error) { toast(error.message || "Não foi possível mudar o produto."); }
+      await render();
+      busy = false;
+      dialog.classList.remove("is-saving");
+    };
+    const bindSearch = (box, onChoose) => {
+      const input = box.querySelector("input[type='search']");
+      const results = box.querySelector(".pending-results");
+      let timer = 0;
+      let requestId = 0;
+      input.addEventListener("input", () => {
+        window.clearTimeout(timer);
+        const mine = ++requestId;
+        const term = input.value.trim();
+        if (term.length < 2) { results.innerHTML = ""; return; }
+        timer = window.setTimeout(async () => {
+          results.innerHTML = "<p>Buscando…</p>";
+          try {
+            const result = await api("GET", "products", { q: term, status: "active", segment: "substitution", limit: 12 });
+            if (mine !== requestId) return;
+            const products = (Array.isArray(result.products) ? result.products : []).filter((product) => Number(product.stock) > 0);
+            results.innerHTML = products.length ? products.map((product) => {
+              const price = product.is_offer === true && product.offer_price != null ? product.offer_price : product.price;
+              return "<button type='button' class='replacement-option' data-choice='" + esc(product.id) + "'>" +
+                "<img src='" + esc(product.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
+                "<span><strong>" + esc(product.name || "Produto") + "</strong><small>estoque " + esc(Number(product.stock).toLocaleString("pt-BR")) + " · " + esc(money(price)) + "</small></span><b>Usar</b></button>";
+            }).join("") : "<p>Nenhum produto ativo com estoque encontrado.</p>";
+          } catch (error) { if (mine === requestId) results.innerHTML = "<p class='form-message'>" + esc(error.message || "Não foi possível buscar.") + "</p>"; }
+        }, 280);
+      });
+      results.addEventListener("click", (event) => {
+        const option = event.target.closest("[data-choice]");
+        if (option) onChoose(option.dataset.choice);
+      });
+    };
+    const render = async () => {
+      const scroll = dialog.scrollTop;
+      let result;
+      try { result = await api("GET", "order_detail", { order_id: id }); }
+      catch (error) {
+        dialog.innerHTML = "<div class='order-adjust-form'><p class='form-message'>" + esc(error.message || "Não foi possível abrir o pedido.") + "</p><button class='button button-primary' type='button' data-edit-close>Fechar</button></div>";
+        dialog.querySelector("[data-edit-close]").addEventListener("click", () => dialog.close());
+        return;
+      }
+      const order = result.order || {};
+      const items = (Array.isArray(result.items) ? result.items : []).filter((item) => item.editable);
+      const waiting = pendingReplacements(order).length;
+      dialog.innerHTML = "<div class='order-adjust-form'>" +
+        "<h3>Editar produtos do " + esc(orderNumber(order)) + "</h3>" +
+        "<p class='order-adjust-current'>Troque, mude a quantidade, retire ou inclua produtos. Cada mudança é salva na hora. Total: <strong>" + esc(money(order.total)) + "</strong></p>" +
+        (waiting ? "<p class='order-adjust-current'><strong>" + waiting + " produto(s) indisponível(is)</strong> ficaram fora. Resolva em <strong>Substituir produtos</strong>, no cartão do pedido.</p>" : "") +
+        "<section class='pending-item' data-edit-add><strong>Incluir produto</strong><input type='search' class='pending-search' placeholder='Buscar produto para incluir' autocomplete='off'><div class='pending-results'></div></section>" +
+        items.map((item) =>
+          "<section class='pending-item' data-edit-item='" + esc(item.id) + "'>" +
+            "<div class='order-edit-row'><img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" +
+              "<div class='order-edit-name'><strong>" + esc(item.name) + "</strong><small>" + esc(money(item.unit_price)) + " cada · " + esc(money(item.line_total)) + (item.basket_name ? " · da cesta " + esc(item.basket_name) : "") + "</small></div></div>" +
+            "<div class='order-edit-actions'><label>Qtd. <input type='number' min='1' max='999' step='1' inputmode='numeric' value='" + esc(Number(item.quantity)) + "'></label>" +
+              "<button class='button button-outline' type='button' data-edit-swap>Trocar</button>" +
+              "<button class='button button-outline' type='button' data-edit-remove>Retirar</button></div>" +
+            "<div class='order-edit-swap' hidden><input type='search' class='pending-search' placeholder='Buscar produto para colocar no lugar' autocomplete='off'><div class='pending-results'></div></div>" +
+          "</section>").join("") +
+        "<div class='order-adjust-actions'><button class='button button-primary' type='button' data-edit-close>Concluir</button></div></div>";
+      dialog.querySelector("[data-edit-close]").addEventListener("click", () => dialog.close());
+      bindSearch(dialog.querySelector("[data-edit-add]"), (productId) => save({ product_id: productId, quantity: 1 }));
+      dialog.querySelectorAll("[data-edit-item]").forEach((section) => {
+        const item = items.find((row) => String(row.id) === section.dataset.editItem);
+        const input = section.querySelector("input[type='number']");
+        input.addEventListener("change", () => {
+          const quantity = Number(input.value);
+          if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) { toast("Informe a quantidade de 1 a 999."); input.value = Number(item.quantity); return; }
+          save({ item_id: item.id, quantity: quantity });
+        });
+        section.querySelector("[data-edit-swap]").addEventListener("click", () => {
+          const box = section.querySelector(".order-edit-swap");
+          box.hidden = !box.hidden;
+          if (!box.hidden) box.querySelector("input").focus();
+        });
+        section.querySelector("[data-edit-remove]").addEventListener("click", () => {
+          if (window.confirm("Retirar \"" + item.name + "\" do pedido?")) save({ item_id: item.id, quantity: 0 });
+        });
+        bindSearch(section.querySelector(".order-edit-swap"), (productId) => save({ item_id: item.id, product_id: productId, quantity: Number(item.quantity) }));
+      });
+      dialog.querySelectorAll("img").forEach((image) => image.addEventListener("error", () => { image.src = "../img/logoantonia5.png"; }, { once: true }));
+      dialog.scrollTop = scroll;
+    };
+    dialog.innerHTML = "<div class='order-adjust-form'><p class='order-adjust-current'>Carregando produtos…</p></div>";
+    if (!dialog.open) dialog.showModal();
+    await render();
+  }
+
+  async function sendOrderToCustomer(id, button) {
+    const order = state.orders.find((row) => String(row.id) === String(id));
+    if (!order) return;
+    if (pendingReplacements(order).length) { toast("Substitua os produtos indisponíveis antes de enviar o pedido ao cliente."); return; }
+    const resend = button.dataset.resend === "1";
+    if (!window.confirm((resend ? "Reenviar" : "Enviar") + " o pedido " + orderNumber(order) + " (" + money(order.total) + ") para o WhatsApp do cliente?")) return;
+    button.disabled = true;
+    button.textContent = "Enviando…";
+    try {
+      const result = await api("POST", "order_send_customer_message", { order_id: id, resend: resend });
+      toast(result.message || "Pedido enviado ao cliente.");
+    } catch (error) {
+      toast(error.message || "Não foi possível enviar o pedido ao cliente.");
+    }
+    await loadOrders();
+  }
+
   function openDuplicateDialog(id) {
     const order = state.orders.find((row) => String(row.id) === String(id));
     if (!order) return;
@@ -769,7 +908,7 @@
       "<p class='order-adjust-current'>Cria um pedido novo, em <strong>Novo</strong>, com os mesmos produtos, cliente e endereço. Preços e estoque são os de hoje. Produto indisponível da cesta é trocado por um compatível.</p>" +
       "<label class='order-adjust-field'>Quantidade (multiplica todos os produtos)<input type='number' name='quantity' min='1' max='50' step='1' value='1' inputmode='numeric'></label>" +
       "<label class='order-adjust-field'>Data da entrega<input type='date' name='date' min='" + today + "' value='" + today + "'></label>" +
-      "<p class='order-adjust-preview' aria-live='polite'>O cliente recebe o aviso de pedido recebido, como em qualquer pedido novo.</p>" +
+      "<p class='order-adjust-preview' aria-live='polite'>Depois de criar, você pode trocar, retirar ou incluir produtos. O cliente só recebe a lista quando você tocar em <strong>Enviar pedido ao cliente</strong>.</p>" +
       "<div class='order-adjust-actions'><button class='button button-outline' type='button' data-dup-cancel>Cancelar</button><button class='button button-primary' type='button' data-dup-save>Criar pedido</button></div>" +
     "</form>";
     const form = dialog.querySelector("form");
@@ -787,6 +926,7 @@
         dialog.close();
         toast(result.message || "Pedido criado.");
         await loadOrders();
+        if (result.order_id) await openEditItemsDialog(result.order_id);
       } catch (error) {
         toast(error.message || "Não foi possível criar o pedido.");
         saveButton.disabled = false;
@@ -1095,6 +1235,8 @@
     if (button.dataset.orderAdjust) openAdjustDialog(button.dataset.orderAdjust);
     if (button.dataset.orderDuplicate) openDuplicateDialog(button.dataset.orderDuplicate);
     if (button.dataset.orderPending) openPendingDialog(button.dataset.orderPending);
+    if (button.dataset.orderEditItems) openEditItemsDialog(button.dataset.orderEditItems);
+    if (button.dataset.orderSendCustomer) sendOrderToCustomer(button.dataset.orderSendCustomer, button);
     if (button.dataset.orderInvoiceWa) sendInvoiceWhatsapp(button.dataset.orderInvoiceWa, button);
   });
   $("separation-items").addEventListener("click", (event) => {

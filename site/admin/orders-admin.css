@@ -575,3 +575,14 @@
 .order-invoice-wa { display: block; margin-top: 4px; color: #6b5a50; font-weight: 600; }
 .order-invoice-wa.is-ok { color: #1f6b3a; }
 .order-invoice-wa.is-bad { color: #a1281d; }
+
+.order-card-action .order-send-customer, .order-card-action .order-edit-items { width: 100%; }
+.order-edit-dialog.is-saving { opacity: .65; pointer-events: none; }
+.order-edit-row { display: flex; gap: 10px; align-items: center; }
+.order-edit-row img { width: 48px; height: 48px; flex: none; object-fit: contain; border-radius: 8px; background: #fff; }
+.order-edit-name { display: grid; gap: 2px; min-width: 0; }
+.order-edit-name small { color: #6b5a50; }
+.order-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.order-edit-actions label { font-size: .85rem; font-weight: 700; }
+.order-edit-actions input { width: 72px; min-height: 40px; padding: 6px 8px; border: 1px solid #d9c9b8; border-radius: 9px; font: inherit; }
+.order-edit-swap:not([hidden]) { display: grid; gap: 6px; }

@@ -14,7 +14,7 @@ import { shouldSendAnaLiveReply } from "../_shared/ana-live-policy-v1.mjs";
 import { basketSellableStock, todayInCuiaba } from "../_shared/basket-sellable-stock-v1.mjs";
 import { orderFiscalStatus } from "../_shared/order-fiscal-status-v1.mjs";
 import { publicQuantitiesFromMold, comparePublicComposition } from "../_shared/basket-public-check-v1.mjs";
-import { remapBasketRow } from "../_shared/order-duplicate-basket-v1.mjs";
+import { cartFromOrderItems, remapBasketRow } from "../_shared/order-duplicate-basket-v1.mjs";
 import { basketGridTypeVersion, basketGridPriceVersion, mergeBasketGrid, basketGridChangedTitles } from "../_shared/basket-grid-merge-v1.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -2498,6 +2498,258 @@ async function resendInvoiceWhatsapp(input: any) {
   return { sent: true, queued: true, message: "A nota fiscal entrou na fila e sai para o WhatsApp do cliente em até 3 minutos." };
 }
 
+// Editar produtos do pedido (trocar, mudar quantidade, retirar, incluir) antes da separação começar.
+// Uma mudança por chamada; se algo falhar, volta tudo. Vale para avulsos e para os produtos de dentro da cesta.
+async function editOrderItem(input: any, editedBy = "Admin") {
+  const id = uuid(input.order_id);
+  const itemId = uuid(input.item_id);
+  const newProductId = uuid(input.product_id);
+  const quantity = Number(input.quantity);
+  if (!id || (!itemId && !newProductId) || !Number.isInteger(quantity) || quantity < 0 || quantity > 999 || (!itemId && quantity < 1)) {
+    return { error: "invalid_request", status: 400, message: "Informe o produto e uma quantidade de 1 a 999." };
+  }
+  const found = await db.from("orders")
+    .select("id,order_number,status,cancelled_at,total,subtotal,fiscal_subtotal,updated_at,checkout_snapshot,bling_order_id,sync_status")
+    .eq("id", id).maybeSingle();
+  if (found.error) throw found.error;
+  const order = found.data;
+  if (!order) return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  if (order.cancelled_at || !["storefront_received", "received", "confirmed"].includes(String(order.status))
+    || order.bling_order_id || String(order.sync_status || "local") !== "local") {
+    return { error: "order_not_editable", status: 409, message: "Este pedido não pode mais ser editado. Só dá para mudar produtos antes da separação." };
+  }
+  const started = await Promise.all(["order_separation_assignments_v1", "order_separation_items_v1", "order_separation_completions_v1"]
+    .map((table) => db.from(table).select("order_id").eq("order_id", id).limit(1)));
+  for (const check of started) if (check.error) throw check.error;
+  if (started.some((check) => (check.data || []).length)) {
+    return { error: "separation_started", status: 409, message: "A separação deste pedido já começou. Troque o produto pela tela de separação." };
+  }
+  const listed = await db.from("order_items")
+    .select("id,product_id,sku_snapshot,name_snapshot,quantity,unit_price,line_total,metadata,updated_at").eq("order_id", id);
+  if (listed.error) throw listed.error;
+  const items: any[] = listed.data || [];
+  const kindOf = (item: any) => String(item?.metadata?.history_kind || "product");
+  const editable = items.filter((item) => item.product_id && ["product", "basket_mold_component"].includes(kindOf(item)));
+  let current = itemId ? editable.find((item) => String(item.id) === itemId) : null;
+  if (itemId && !current) return { error: "item_not_found", status: 409, message: "Este produto mudou em outra tela. Abra a edição de novo." };
+
+  let product: any = null;
+  let unit = Number(current?.unit_price || 0);
+  if (quantity > 0 && newProductId && newProductId !== String(current?.product_id || "")) {
+    const read = await db.from("products").select("id,name,sku,image_url,is_active,price,offer_price,is_offer,metadata").eq("id", newProductId).maybeSingle();
+    if (read.error) throw read.error;
+    product = read.data;
+    if (!product || product.is_active !== true) return { error: "product_inactive", status: 409, message: "O produto escolhido está inativo." };
+    const priced = product.price == null ? { data: null, error: null } : await db.rpc("storefront_order_unit_price_v1", {
+      p_price: product.price, p_offer_price: product.offer_price, p_is_offer: product.is_offer, p_metadata: product.metadata || {}, p_at: new Date().toISOString(),
+    });
+    if (priced.error) throw priced.error;
+    unit = Math.round(Number(priced.data ?? NaN) * 100) / 100;
+    if (!Number.isFinite(unit) || unit <= 0) return { error: "product_unavailable", status: 409, message: "O produto escolhido está sem preço." };
+  }
+  // Incluir um produto que já está avulso no pedido só aumenta a quantidade dele.
+  let nextQuantity = quantity;
+  if (!current) {
+    const same = editable.find((item) => kindOf(item) === "product" && String(item.product_id) === newProductId && Number(item.unit_price) === unit);
+    if (same) { current = same; product = null; nextQuantity = Number(same.quantity) + quantity; }
+    if (nextQuantity > 999) return { error: "invalid_quantity", status: 400, message: "A quantidade máxima é 999." };
+  }
+  if (current && !product && nextQuantity === Number(current.quantity)) return { edited: false, total: order.total, message: "Nada mudou neste produto." };
+  if (nextQuantity === 0) {
+    if (editable.length <= 1) return { error: "last_item", status: 409, message: "O pedido precisa ter pelo menos um produto. Para desistir dele, use Excluir." };
+    if (kindOf(current) === "basket_mold_component"
+      && !editable.some((item) => item !== current && kindOf(item) === "basket_mold_component" && item.metadata?.basket_id === current.metadata?.basket_id)) {
+      return { error: "last_basket_item", status: 409, message: "Este é o último produto da cesta. Troque por outro em vez de retirar." };
+    }
+  }
+
+  const money2 = (value: number) => Math.round(value * 100) / 100;
+  const lineTotal = money2(unit * nextQuantity);
+  const delta = money2(lineTotal - Number(current?.line_total || 0));
+  const total = money2(Number(order.total || 0) + delta);
+  if (total < 0) return { error: "negative_total", status: 409, message: "O desconto do pedido ficaria maior que o valor. Ajuste o valor antes." };
+  const snapshot = order.checkout_snapshot && typeof order.checkout_snapshot === "object" ? order.checkout_snapshot : {};
+  const entry = {
+    from: current ? clean(current.name_snapshot, 160) : null, from_quantity: current ? Number(current.quantity) : 0,
+    to: nextQuantity ? clean(product?.name || current?.name_snapshot, 160) : null, to_quantity: nextQuantity,
+    by: clean(editedBy, 80), at: new Date().toISOString(),
+  };
+  // Primeiro o total, condicionado à versão lida: duas telas não conseguem editar ao mesmo tempo.
+  const claimed = await db.from("orders").update({
+    total,
+    subtotal: money2(Number(order.subtotal ?? order.total ?? 0) + delta),
+    fiscal_subtotal: money2(Number(order.fiscal_subtotal ?? order.subtotal ?? order.total ?? 0) + delta),
+    checkout_snapshot: { ...snapshot, admin_item_edits: [...(Array.isArray(snapshot.admin_item_edits) ? snapshot.admin_item_edits : []), entry].slice(-60) },
+    updated_at: new Date().toISOString(),
+  }).eq("id", id).eq("updated_at", order.updated_at).eq("status", order.status).select("id").maybeSingle();
+  if (claimed.error) throw claimed.error;
+  if (!claimed.data) return { error: "order_changed", status: 409, message: "O pedido mudou em outra tela. Abra a edição de novo." };
+
+  // A linha da cesta guarda o valor dela inteiro; acompanha os produtos de dentro.
+  const header = current && kindOf(current) === "basket_mold_component"
+    ? items.find((item) => kindOf(item) === "basket_mold" && item.metadata?.basket_id === current.metadata?.basket_id) : null;
+  const columns = (item: any) => ({
+    product_id: item.product_id, sku_snapshot: item.sku_snapshot, name_snapshot: item.name_snapshot,
+    quantity: item.quantity, unit_price: item.unit_price, line_total: item.line_total, metadata: item.metadata,
+  });
+  let insertedId = "";
+  let removed = false;
+  const rollback = async () => {
+    const undo = [
+      insertedId ? await db.from("order_items").delete().eq("id", insertedId) : null,
+      current && removed ? await db.from("order_items").insert({ id: current.id, order_id: id, ...columns(current) }) : null,
+      current && !removed ? await db.from("order_items").update(columns(current)).eq("id", current.id) : null,
+      header ? await db.from("order_items").update(columns(header)).eq("id", header.id) : null,
+      await db.from("orders").update({
+        total: order.total, subtotal: order.subtotal, fiscal_subtotal: order.fiscal_subtotal, checkout_snapshot: snapshot,
+      }).eq("id", id),
+      await syncReservations(),
+    ];
+    for (const step of undo) if (step?.error) console.error("order_edit_rollback", id, clean(step.error.message, 200));
+  };
+  const syncReservations = async () => {
+    const rows = await db.from("order_items").select("id,product_id,quantity,metadata").eq("order_id", id);
+    if (rows.error) return { error: rows.error, data: null };
+    const kept = [...new Set((rows.data || []).map((row: any) => row.product_id).filter(Boolean).map(String))];
+    // Apaga em vez de marcar "released": uma reserva liberada impede a baixa de estoque do pedido na separação.
+    let gone = db.from("vitrine_stock_reservations").delete().eq("order_id", id).eq("status", "reserved");
+    if (kept.length) gone = gone.not("product_id", "in", "(" + kept.join(",") + ")");
+    const cleaned = await gone;
+    if (cleaned.error) return { error: cleaned.error, data: null };
+    return await db.rpc("reserve_vitrine_order_stock_v1", { p_order_id: id });
+  };
+  const productName = clean(product?.name || current?.name_snapshot, 100);
+  try {
+    if (nextQuantity === 0) {
+      const gone = await db.from("order_items").delete().eq("id", current.id).select("id").maybeSingle();
+      if (gone.error || !gone.data) throw gone.error || new Error("item_changed");
+      removed = true;
+    } else if (current) {
+      const metadata: any = { ...(current.metadata || {}), manual_replacement_required: false, manual_replacement_reason: null };
+      if (kindOf(current) === "basket_mold_component") {
+        metadata.selected_quantity = nextQuantity / Math.max(1, Number(metadata.basket_quantity || 1));
+      }
+      if (product) Object.assign(metadata, {
+        image_url: product.image_url || "", replaces_product_id: current.product_id, replaces_name: clean(current.name_snapshot, 160),
+        ...(kindOf(current) === "basket_mold_component" ? { selected_product_id: product.id } : {}),
+      });
+      const changed = await db.from("order_items").update({
+        quantity: nextQuantity, unit_price: unit, line_total: lineTotal, metadata,
+        ...(product ? { product_id: product.id, sku_snapshot: product.sku || null, name_snapshot: product.name } : {}),
+      }).eq("id", current.id).select("id").maybeSingle();
+      if (changed.error || !changed.data) throw changed.error || new Error("item_changed");
+    } else {
+      const inserted = await db.from("order_items").insert({
+        order_id: id, product_id: product.id, sku_snapshot: product.sku || null, name_snapshot: product.name,
+        quantity: nextQuantity, unit_price: unit, line_total: lineTotal,
+        metadata: { source: "admin_edit", history_kind: "product", image_url: product.image_url || "" },
+      }).select("id").single();
+      if (inserted.error) throw inserted.error;
+      insertedId = String(inserted.data.id);
+    }
+    if (header && delta) {
+      const headerTotal = money2(Number(header.line_total) + delta);
+      const changed = await db.from("order_items")
+        .update({ line_total: headerTotal, unit_price: money2(headerTotal / Math.max(1, Number(header.quantity))) }).eq("id", header.id);
+      if (changed.error) throw changed.error;
+    }
+    const reserved = await syncReservations();
+    if (reserved.error) throw reserved.error;
+    const lineId = insertedId || String(current?.id || "");
+    const needsMore = Boolean(product) || !current || nextQuantity > Number(current.quantity);
+    let short = reserved.data?.ok !== true;
+    if (!short && needsMore) {
+      // Falta de estoque em produto de cesta não dá erro na reserva: vem marcada no item.
+      const line = await db.from("order_items").select("metadata").eq("id", lineId).maybeSingle();
+      if (line.error) throw line.error;
+      short = line.data?.metadata?.manual_replacement_required === true;
+    }
+    // Outro produto do pedido sem estoque não impede diminuir ou retirar este.
+    if (short && needsMore) {
+      const blockedId = String(reserved.data?.product_id || "");
+      const other = blockedId ? items.find((item) => String(item.product_id) === blockedId && blockedId !== String(product?.id || current?.product_id)) : null;
+      await rollback();
+      return { error: "insufficient_stock", status: 409, message: other
+        ? "O produto \"" + clean(other.name_snapshot, 100) + "\" deste pedido está sem estoque. Troque ou retire ele primeiro."
+        : "Sem estoque suficiente de \"" + productName + "\" para " + nextQuantity + " unidade(s). Escolha outro produto ou uma quantidade menor." };
+    }
+    if (reserved.data?.ok !== true && current && nextQuantity > 0) {
+      const sameProduct = items.filter((item) => item !== current && String(item.product_id) === String(current.product_id) && kindOf(item) !== "basket_mold")
+        .reduce((sum, item) => sum + Number(item.quantity), 0);
+      const lowered = await db.from("vitrine_stock_reservations").update({ quantity: sameProduct + nextQuantity, updated_at: new Date().toISOString() })
+        .eq("order_id", id).eq("product_id", current.product_id).eq("status", "reserved");
+      if (lowered.error) throw lowered.error;
+    }
+  } catch (error) {
+    console.error("order_edit_failed", id, clean((error as any)?.message || error, 200));
+    await rollback();
+    return { error: "order_edit_failed", status: 502, message: "Não foi possível mudar este produto. O pedido ficou como estava." };
+  }
+  const refreshed = await db.rpc("ops2_refresh_order_public_snapshot_v1", { p_order_id: id });
+  if (refreshed.error) console.error("order_edit_snapshot", clean(refreshed.error.message, 180));
+  return { edited: true, total, message: nextQuantity === 0 ? "\"" + productName + "\" retirado do pedido."
+    : product && current ? "Trocado por \"" + productName + "\"." : !current || insertedId ? "\"" + productName + "\" incluído." : "Quantidade atualizada." };
+}
+
+// Botão "Enviar pedido ao cliente": a mesma mensagem que o checkout do site manda (admin-orders-v1).
+// Pedido criado no Admin não passa pelo checkout, então o aviso fica parado na fila até alguém enviar.
+async function sendOrderToCustomer(input: any) {
+  const orderId = uuid(input?.order_id);
+  if (!orderId) return { error: "invalid_order_id", status: 400, message: "Pedido inválido." };
+  const found = await db.from("orders").select("id,status,cancelled_at,checkout_snapshot").eq("id", orderId).maybeSingle();
+  if (found.error) throw found.error;
+  if (!found.data) return { error: "order_not_found", status: 404, message: "Pedido não encontrado." };
+  if (found.data.cancelled_at || String(found.data.status) === "cancelled") {
+    return { error: "order_cancelled", status: 409, message: "Este pedido foi cancelado." };
+  }
+  const pending = found.data.checkout_snapshot?.pending_replacements;
+  if (Array.isArray(pending) && pending.length) {
+    return { error: "replacements_pending", status: 409, message: "Ainda há produtos para substituir. Resolva isso antes de enviar o pedido ao cliente." };
+  }
+  const queued = await db.from("ops2_whatsapp_outbox_v1").select("id,status,sent_at,updated_at")
+    .eq("order_id", orderId).eq("recipient_kind", "customer").eq("message_kind", "order_received").maybeSingle();
+  if (queued.error) throw queued.error;
+  const row = queued.data;
+  if (!row) return { error: "order_message_missing", status: 409, message: "Este pedido não tem mensagem preparada. Envie pela conversa do cliente." };
+  if (row.status === "sending" && Date.now() - Date.parse(row.updated_at) < 15 * 60000) {
+    return { error: "order_message_sending", status: 409, message: "A mensagem está sendo enviada agora. Aguarde e atualize a lista." };
+  }
+  if (["sent", "accepted"].includes(row.status)) {
+    if (input.resend !== true) return { error: "order_message_already_sent", status: 409, message: "O pedido já foi enviado ao cliente. Atualize a lista para reenviar." };
+    if (Date.now() - Date.parse(row.sent_at || row.updated_at) < 2 * 60000) {
+      return { error: "order_message_just_sent", status: 409, message: "O pedido acabou de ser enviado. Aguarde 2 minutos para reenviar." };
+    }
+  }
+  // A troca só vale se ninguém mexeu na linha: dois cliques não viram duas mensagens.
+  const reset = await db.from("ops2_whatsapp_outbox_v1").update({
+    status: "pending", attempt_count: 0, external_message_id: null, last_error: null, locked_at: null, sent_at: null,
+    available_at: new Date(Date.now() - 1000).toISOString(), updated_at: new Date().toISOString(),
+  }).eq("id", row.id).eq("status", row.status).eq("updated_at", row.updated_at).select("id").maybeSingle();
+  if (reset.error) throw reset.error;
+  if (!reset.data) return { error: "order_message_changed", status: 409, message: "O envio mudou em outra tela. Atualize a lista." };
+  // O link "ver meu pedido" precisa mostrar os produtos já trocados.
+  const refreshed = await db.rpc("ops2_refresh_order_public_snapshot_v1", { p_order_id: orderId });
+  if (refreshed.error) console.error("order_message_snapshot", clean(refreshed.error.message, 180));
+  let result: any = null;
+  try {
+    const response = await fetch(SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/admin-orders-v1", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-internal-key": SERVICE_ROLE_KEY },
+      body: JSON.stringify({ order_id: orderId, dispatch_scope: "admin_manual" }),
+      signal: AbortSignal.timeout(45000),
+    });
+    result = await response.json().catch(() => null);
+  } catch (error) {
+    console.error("order_message_send", clean((error as Error)?.message || error, 180));
+  }
+  if (result?.ok === true && result.status === "sent") return { sent: true, message: "Pedido enviado ao WhatsApp do cliente." };
+  if (result?.status === "suppressed") return { error: "order_message_paused", status: 409, message: "O envio da mensagem de pedido está desligado neste número." };
+  if (!result || result.uncertain === true) {
+    return { error: "order_message_uncertain", status: 502, message: "O WhatsApp não confirmou o envio. Confira a conversa do cliente antes de tentar de novo." };
+  }
+  return { error: "order_message_failed", status: 502, message: "Não foi possível enviar o pedido ao cliente (" + (clean(result.error || result.status, 80) || "erro") + ")." };
+}
+
 // Pós-venda: quem comprou em cada dia do mês (relatório compacto do Admin). A consulta fica no banco.
 async function postsaleReport(input: any) {
   const month = clean(input?.month, 7) || todayInCuiaba().slice(0, 7);
@@ -2675,6 +2927,9 @@ async function orderDetail(input: any) {
       line_total: item.line_total,
       image_url: item.metadata?.image_url || "",
       sku: item.sku_snapshot || "",
+      product_id: item.product_id || null,
+      basket_name: item.metadata?.basket_name || "",
+      editable: Boolean(item.product_id) && ["product", "basket_mold_component"].includes(String(item.metadata?.history_kind || "product")),
     }));
   const [trackedOrder] = await attachOrderWhatsappNotices([order]);
   return { order: trackedOrder, items, label: shippingLabelInfo(allItems, await labelVolumeSettings()) };
@@ -3456,7 +3711,16 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
   if (!cart.length || !customer || !source.phone_e164) {
     return { error: "order_not_duplicable", status: 409, message: "Este pedido não guarda a lista original de produtos, então não dá para duplicar." };
   }
-  const multiplied = cart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
+  let sourceCart = cart;
+  const edited = (Array.isArray(snapshot.admin_item_edits) && snapshot.admin_item_edits.length > 0)
+    || (Array.isArray(snapshot.replacements_done) && snapshot.replacements_done.some((entry: any) => entry?.auto !== true));
+  if (edited) {
+    const sold = await db.from("order_items").select("product_id,quantity,metadata").eq("order_id", id);
+    if (sold.error) throw sold.error;
+    const rebuilt = cartFromOrderItems(cart, sold.data || []);
+    if (rebuilt.length) sourceCart = rebuilt;
+  }
+  const multiplied = sourceCart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
   const { items, swaps } = await adaptBasketsToCurrentMold(multiplied);
   delete customer.expected_total_cents;
   delete customer.coupon_code;
@@ -7075,6 +7339,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "order_complete_separation") result = await completeOrderSeparation(input);
     else if (req.method === "POST" && action === "order_resend_bling") result = await resendOrderToBling(input);
     else if (req.method === "POST" && action === "order_replace_pending") result = await replacePendingProduct(input);
+    else if (req.method === "POST" && action === "order_edit_item") result = await editOrderItem(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
+    else if (req.method === "POST" && action === "order_send_customer_message") result = await sendOrderToCustomer(input);
     else if (req.method === "POST" && action === "order_invoice_whatsapp") result = await resendInvoiceWhatsapp(input);
     else if (req.method === "POST" && action === "order_duplicate") result = await duplicateOrder(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
     else if (req.method === "POST" && action === "order_adjust_total") result = await adjustOrderTotal(input, adminAccess.name || (adminAccess.kind === "user" ? "Administrador" : "Admin"));
