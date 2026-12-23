@@ -33,14 +33,21 @@ test("basket availability excludes expired stock and matches the server stock ba
     Date, Intl, URL, TextEncoder, crypto, console, basketSellableStock, todayInCuiaba
   };
   runInNewContext(source + "\nglobalThis.fixtureStock = moldAvailableStockMap;", sandbox);
-  const out = await sandbox.fixtureStock(website.map(row => row.product_id));
+  // Regra de estoque estrita (produtos avulsos, "Leve também"): vencido e sem saldo não vendem.
+  const out = await sandbox.fixtureStock(website.map(row => row.product_id), false);
   assert.equal(out.get("expired"), 0);
   assert.equal(out.get("active"), 15);
   assert.equal(out.get("low-ean"), 3);
   assert.equal(out.get("inactive"), 0);
+  // Produtos da cesta: vencido ou sem saldo continuam na cesta e vendem; só o inativo sai.
+  const cesta = await sandbox.fixtureStock(website.map(row => row.product_id));
+  assert.equal(cesta.get("expired"), 9999);
+  assert.equal(cesta.get("active"), 9999);
+  assert.equal(cesta.get("low-ean"), 9999);
+  assert.equal(cesta.get("inactive"), 0);
 });
 
-test("a missing server stock row cannot be offered as a basket product", async () => {
+test("a missing server stock row cannot be offered as a loose product", async () => {
   const sandbox = {
     Deno: { env: { get() { return "fixture"; } }, serve() {} },
     createClient: () => ({ from: (table) => ({
@@ -52,6 +59,6 @@ test("a missing server stock row cannot be offered as a basket product", async (
     Date, Intl, URL, TextEncoder, crypto, console, basketSellableStock, todayInCuiaba
   };
   runInNewContext(source + "\nglobalThis.fixtureStock = moldAvailableStockMap;", sandbox);
-  const out = await sandbox.fixtureStock(["missing"]);
+  const out = await sandbox.fixtureStock(["missing"], false);
   assert.equal(out.get("missing") || 0, 0);
 });

@@ -437,7 +437,7 @@ async function basketAisles(basketId:string,compositionNumber:number){
     if(role==="leve"||role==="ambos")leveRows.push({positionId,typeId,productId:String(option.product_id),sort:Number(option.sort_order||0)});
   }
   const leveIds=leveRows.map((row:any)=>row.productId);
-  const [products,stock]=await Promise.all([moldProductsMap(leveIds),moldAvailableStockMap(leveIds)]);
+  const [products,stock]=await Promise.all([moldProductsMap(leveIds),moldAvailableStockMap(leveIds,false)]);
   const leve:Record<string,any[]>={};
   const seen=new Set<string>();
   leveRows
@@ -687,7 +687,10 @@ function moldProductIdChunks(ids:string[]){
   }
   return chunks;
 }
-async function moldAvailableStockMap(productIds:string[]){
+// Produtos da cesta: estoque zerado ou validade vencida NÃO tiram o produto da cesta nem mudam o valor (é erro de estoque, o produto existe).
+// Só o produto inativo deixa de aparecer. `cestaIgnoraEstoque=false` mantém a regra de estoque para produtos avulsos.
+const CESTA_ESTOQUE_LIVRE=9999;
+async function moldAvailableStockMap(productIds:string[],cestaIgnoraEstoque=true){
   const ids=[...new Set(productIds.filter(Boolean))],out=new Map<string,number>();
   if(!ids.length)return out;
   const batches=await Promise.all(moldProductIdChunks(ids).map(async(chunk:string[])=>{
@@ -706,7 +709,7 @@ async function moldAvailableStockMap(productIds:string[]){
     const checkoutById=new Map<string,any>(batch.checkout.map((row:any)=>[String(row.product_id),row]));
     for(const row of batch.website){
       const id=String(row.product_id),checkout=checkoutById.get(id);
-      out.set(id,basketSellableStock(row,checkout,today).quantity);
+      out.set(id,cestaIgnoraEstoque?(row.is_active===true?CESTA_ESTOQUE_LIVRE:0):basketSellableStock(row,checkout,today).quantity);
     }
   }
   return out;
