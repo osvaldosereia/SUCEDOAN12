@@ -8526,7 +8526,7 @@ async function vitrineCustomerOrderDetail(sb:any,body:any){
 
 async function blingHubCustomerSnapshot(sb:any,customerId:string){
   const customer=await sb.from("customers")
-    .select("id,name,cpf_cnpj,primary_whatsapp_e164,is_active,bling_contact_id,updated_at")
+    .select("id,name,cpf_cnpj,primary_whatsapp_e164,is_active,bling_contact_id,updated_at,state_registration,state_registration_indicator")
     .eq("id",customerId).maybeSingle();
   if(customer.error)throw customer.error;
   if(!customer.data)return null;
@@ -8558,7 +8558,7 @@ function blingHubSuspiciousPersonName(local:any){
 function blingHubCustomerPayload(current:any,local:any){
   const payload:any={};
   const preserve=[
-    "codigo","tipoContato","fantasia","indicadorIe","ie","rg","orgaoEmissor","contribuinte","sexo",
+    "codigo","tipoContato","telefone","tiposContato","financeiro","inscricaoMunicipal","fantasia","indicadorIe","ie","rg","orgaoEmissor","contribuinte","sexo",
     "dataNascimento","naturalidade","limiteCredito","pais","vendedor","dadosAdicionais",
     "nome","numeroDocumento","tipo","situacao","fone","celular","email","emailNotaFiscal","endereco"
   ];
@@ -8572,6 +8572,13 @@ function blingHubCustomerPayload(current:any,local:any){
   const doc=blingHubDigits(local?.cpf_cnpj);
   if(doc){payload.numeroDocumento=doc;payload.tipo=doc.length===14?"J":"F";}
   payload.situacao=local?.is_active===false?"I":"A";
+  // IE: só envia quando o admin tem o dado; vazio preserva o que já está no Bling.
+  const ieIndicator=Number(local?.state_registration_indicator||0);
+  if([1,2,9].includes(ieIndicator)){
+    payload.indicadorIe=ieIndicator;
+    const ie=blingHubDigits(local?.state_registration);
+    if(ieIndicator===1&&ie)payload.ie=ie;
+  }
   const phone=blingHubBrazilPhone(local?.primary_whatsapp_e164);
   if(phone)payload.celular=phone;
   const email=clean(local?.email,220);
@@ -8592,7 +8599,7 @@ function blingHubCustomerPayload(current:any,local:any){
   return payload;
 }
 function blingHubManagedCustomerDiff(current:any,payload:any){
-  const keys=["nome","numeroDocumento","tipo","situacao","celular","email","emailNotaFiscal"];
+  const keys=["nome","numeroDocumento","tipo","situacao","celular","email","emailNotaFiscal","ie","indicadorIe"];
   const diff:any={};
   for(const key of keys){
     const a=current?.[key]??null,b=payload?.[key]??null;
