@@ -101,7 +101,8 @@
     $("order-code").textContent = data.public_code ? "Pedido " + data.public_code : "Seu pedido";
     $("order-status").textContent = statusText(data.current_status);
     $("order-delivery").textContent = dateLabel ? "Entrega: " + dateLabel : "Data de entrega conforme combinado com a loja";
-    $("order-items").innerHTML = items.map((item) => {
+    const repeated = (Array.isArray(snapshot.baskets) ? snapshot.baskets : []).filter((basket) => Number(basket.quantity) > 1);
+    $("order-items").innerHTML = repeated.map((basket) => '<p class="public-order-baskets"><strong>' + Number(basket.quantity) + ' cestas iguais: ' + esc(basket.name || "Cesta") + '</strong><br>As quantidades abaixo já somam todas as cestas.</p>').join("") + items.map((item) => {
       const quantity = Math.max(0, Number(item.quantity || 0));
       return '<article class="public-order-item">' +
         '<img src="' + esc(item.image_url || "/img/logoantonia5.png") + '" alt="" width="58" height="58" loading="lazy" decoding="async">' +
@@ -156,7 +157,7 @@
     const edit = await getJson(editUrl.toString(), headers);
     const cart = Array.isArray(edit.cart) ? edit.cart : [];
     const baskets = cart.filter((line) => line && line.type === "basket_mold");
-    const supported = edit.can_edit === true && baskets.length <= 1 && (!baskets.length || Number(baskets[0].qty) === 1);
+    const supported = edit.can_edit === true && baskets.length <= 1 && (!baskets.length || (Number(baskets[0].qty) >= 1 && Number(baskets[0].qty) <= 10));
     if (!supported) {
       const hint = $("order-edit-hint");
       if (edit.can_edit === true && hint) {
@@ -196,6 +197,7 @@
       try {
         window.localStorage.setItem("dona-antonia:storefront-cart:v1", JSON.stringify({
           version: 2, saved_at: Date.now(), size_key: sizeKey, custom: !basketLine,
+          basket_quantity: basketLine ? Number(basketLine.qty) : 1, share_code: basketLine ? String(basketLine.share_code || "") : "",
           items, extras, home_extras: []
         }));
         window.localStorage.setItem("dona-antonia:edit-order:v1", JSON.stringify({

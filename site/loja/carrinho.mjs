@@ -3,6 +3,7 @@
 
 export const MINIMO_CENTAVOS = 7500;
 export const MAXIMO_POR_PRODUTO = 30;
+export const MAXIMO_DE_CESTAS = 10;
 export const CHAVE_CARRINHO = "dona-antonia:storefront-cart:v1";
 export const CHAVE_ULTIMO = "dona-antonia:ultimo-pedido:v1";
 const VALIDADE_CARRINHO = 7 * 24 * 60 * 60 * 1000;
@@ -43,6 +44,12 @@ export function lerCesta(dados, produtos) {
     preco: Number(cesta.display_price_cents || 0), total: Number(cesta.display_price_cents || 0),
     aVenda: Number(cesta.stock_quantity || 0) > 0, posicoes
   };
+}
+
+// Código da cesta compartilhada: 2 letras e 2 números. Aceita minúsculas, espaço e traço.
+export function codigoDaCesta(valor) {
+  const c = String(valor || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /^[A-Z]{2}\d{2}$/.test(c) ? c : "";
 }
 
 export const unidades = (cesta) => cesta.posicoes.reduce((soma, p) => soma + p.vem.reduce((s, o) => s + o.q, 0), 0);
@@ -97,20 +104,21 @@ export function mudancas(posicoes) {
 export const somaExtras = (extras) => [...extras.values()].reduce((total, e) => total + e.q * e.preco, 0);
 export const contaExtras = (extras) => [...extras.values()].reduce((total, e) => total + e.q, 0);
 
-export function itensDoPedido(cesta, extras) {
+export function itensDoPedido(cesta, extras, vezes = 1) {
   const avulsos = [...extras.values()].filter((e) => e.q > 0).map((e) => ({ type: "product", id: e.id, qty: e.q }));
   if (!cesta) return avulsos;
   return [{
-    type: "basket_mold", id: cesta.id, qty: 1, composition_number: cesta.composicao,
+    type: "basket_mold", id: cesta.id, qty: vezes, ...(cesta.codigo ? { share_code: cesta.codigo } : {}), composition_number: cesta.composicao,
     components: posicoesParaServidor(cesta.posicoes)
   }, ...avulsos];
 }
 
 // O que fica guardado no aparelho: só produtos e quantidades. Nunca telefone, nome, CPF ou endereço.
-export function paraGuardar(tamanho, cesta, extras) {
+export function paraGuardar(tamanho, cesta, extras, vezes = 1) {
   if (!cesta && !extras.size) return null;
   return {
     version: 2, saved_at: Date.now(), size_key: cesta ? tamanho : "", custom: !cesta,
+    basket_quantity: cesta ? vezes : 1, share_code: cesta?.codigo || "",
     items: cesta ? posicoesParaServidor(cesta.posicoes) : [],
     extras: [...extras.values()].map((e) => ({ id: e.id, quantity: e.q, name: e.nome, image_url: e.foto, price_cents: e.preco, stock_quantity: e.estoque })),
     home_extras: []
@@ -134,7 +142,8 @@ export function lerGuardado(cru, agora = Date.now(), validade = VALIDADE_CARRINH
     pos: String(linha && linha.position_id || ""),
     tem: escolhas({ selected_options: linha && linha.options, quantity: linha && linha.quantity, product_id: linha && linha.product_id })
   })).filter((linha) => linha.pos);
-  return tamanho || extras.size ? { tamanho, itens, extras } : null;
+  const vezes = tamanho ? Math.max(1, inteiro(salvo.basket_quantity, MAXIMO_DE_CESTAS)) : 1;
+  return tamanho || extras.size ? { tamanho, itens, extras, vezes, codigo: tamanho ? codigoDaCesta(salvo.share_code) : "" } : null;
 }
 
 // Junta o que estava guardado com a cesta de hoje. Só mexe nas posições que a pessoa mudou.

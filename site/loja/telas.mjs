@@ -1,6 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=4";
-import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=4";
+import { texto as E, reais as R } from "./api.mjs?v=5";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=5";
+import { dataBr } from "./partilha.mjs?v=5";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -29,9 +30,11 @@ const campo = (S, id, rotulo, atributos = "", dica = "") =>
 const erroSolto = (S) => S.erro && !S.erro.campo ? erro(S) : "";
 
 // O ajuste só existe quando o servidor avisou, no envio, que o total é outro; some na próxima mudança do pedido.
-export const total = (S, cesta = S.cesta) => (cesta ? cesta.total : 0) + somaExtras(S.extras) + (cesta === S.cesta ? S.ajuste : 0);
+export const vezes = (S, cesta = S.cesta) => cesta && cesta === S.cesta ? S.vezes : 1;
+export const total = (S, cesta = S.cesta) => (cesta ? cesta.total * vezes(S, cesta) : 0) + somaExtras(S.extras) + (cesta === S.cesta ? S.ajuste : 0);
 export const falta = (S, cesta = S.cesta) => Math.max(0, MINIMO_CENTAVOS - total(S, cesta));
 const linhaTotal = (valor, rotulo = "Total") => `<div class="tot"><span>${rotulo}</span><span class="big" id="total">${R(valor)}</span></div>`;
+const rotuloTotal = (S, c) => vezes(S, c) > 1 ? `Total (${S.vezes} cestas)` : S.extras.size ? "Total do pedido" : "Total da cesta";
 const botao = (rotulo, acao, extra = "") => `<button type="button" class="pri" data-a="${acao}" ${extra}>${rotulo}</button>`;
 const segundo = (rotulo, acao) => `<button type="button" class="sec" data-a="${acao}">${rotulo}</button>`;
 
@@ -122,14 +125,19 @@ export function cartaoCesta(chave, nome, preco, conta) {
   return `<button class="cesta" type="button" data-a="abrir" data-v="${chave}"><img src="assets/cestas/cesta-${chave}.webp" alt="" width="400" height="400" decoding="async"><span><b>${nome}</b>${valor}${chave === "pequena" ? "<em>A mais pedida</em>" : ""}<u>Ver ${conta ? `os ${conta} produtos` : "os produtos"}</u></span></button>`;
 }
 
+const campoCodigo = (S) => `${campo(S, "codigo", "Digite o código da imagem", 'type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="Ex.: AB27"')}<button type="button" class="sec" data-a="abrecodigo">Abrir a cesta</button>`;
+const doCodigo = (c) => c.codigo ? `<div class="aviso"><b>Cesta do código ${c.codigo}</b><br>Preço válido até ${dataBr(c.vale)}.${c.trocas.map((t) => `<br>${E(t.from)} acabou. No lugar vai ${E(t.to)}, pelo mesmo preço.`).join("")}${c.saiu.map((t) => `<br>${E(t.name)} acabou e saiu da cesta. O valor já foi descontado.`).join("")}</div>` : "";
+const ICONE_MANDAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v8h14v-8"/></svg>';
+
 export const TELAS = {
   inicio(S) {
     const tem = S.cesta || S.extras.size;
     return [`<div class="topo">${h1("Qual cesta básica você quer?")}<p>Entrega grátis em Cuiabá e Várzea Grande. Você não paga nada agora.</p></div>
-${tem ? `<section class="seu" aria-label="Seu pedido"><p><b>Você já começou um pedido</b><span>${[S.cesta ? S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto a mais", "produtos a mais") : ""].filter(Boolean).join(" e ")}: <b class="nq">${R(total(S))}</b></span></p><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar o pedido</button><button type="button" class="link" data-a="esvaziar">Esvaziar</button></section>` : ""}
+${tem ? `<section class="seu" aria-label="Seu pedido"><p><b>Você já começou um pedido</b><span>${[S.cesta ? (S.vezes > 1 ? S.vezes + " × " : "") + S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto a mais", "produtos a mais") : ""].filter(Boolean).join(" e ")}: <b class="nq">${R(total(S))}</b></span></p><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar o pedido</button><button type="button" class="link" data-a="esvaziar">Esvaziar</button></section>` : ""}
 ${!tem && S.ultimo ? `<button class="rep" type="button" data-a="repetir"><b>Já comprou aqui?</b>Repetir o meu último pedido</button>` : ""}
 <div class="cestas">${CESTAS.map(([chave, nome]) => cartaoCesta(chave, nome, S.precos ? S.precos[chave] ?? null : undefined, S.contas[chave])).join("")}</div>
 <button type="button" class="mais" data-a="avulso">Quero só alguns produtos</button>
+<section class="cod"><h2>Recebeu uma cesta com código?</h2>${campoCodigo(S)}</section>
 <section id="my-orders" class="meus" hidden></section>`, ""];
   },
 
@@ -139,10 +147,25 @@ ${!tem && S.ultimo ? `<button class="rep" type="button" data-a="repetir"><b>Já 
     const mudou = mudancas(c.posicoes).length, vazia = !c.posicoes.some((p) => p.tem.length);
     const troca = S.cesta && S.chave !== S.chaveVendo && !S.mudando;
     const rodape = (rotulo, acao, mais = "") => linhaTotal(total(S, c)) + botao(rotulo, acao, vazia || !c.aVenda ? "disabled" : "") + mais;
-    return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : `Vêm ${unidades(c)} produtos. Confira a lista:`}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${c.aVenda ? "" : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
+    return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : `Vêm ${unidades(c)} produtos. Confira a lista:`}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${doCodigo(c)}${c.aVenda ? vazia ? "" : `<button type="button" class="mais manda" data-a="compartilhar">${ICONE_MANDAR}Compartilhar esta cesta</button>` : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
 ${erroSolto(S)}<div class="grade">${linhasDaCesta(S, c)}</div>${vazia ? '<p class="erro">Você tirou todos os produtos. Deixe pelo menos um.</p>' : ""}
 ${S.mudando ? '<button type="button" class="mais" data-a="outros">Colocar outro produto</button>' + (mudou ? '<button type="button" class="mais fraco" data-a="original">Deixar a cesta como ela vem</button>' : "") : ""}`,
-      S.mudando ? rodape("Pronto", "fimmudar") : rodape(S.voltar ? "Voltar para o pedido" : S.repetindo ? "Pedir igual" : mudou ? "Continuar" : "Quero esta cesta", "quero", segundo(mudou ? "Mudar mais algum produto" : "Quero trocar algum produto", "mudar"))];
+      S.mudando ? rodape("Pronto", "fimmudar") : rodape(S.voltar ? "Voltar para o pedido" : S.repetindo ? "Pedir igual" : mudou || c.codigo ? "Continuar" : "Quero esta cesta", "quero", segundo(mudou ? "Mudar mais algum produto" : "Quero trocar algum produto", "mudar"))];
+  },
+
+  // Quem recebeu um código digita aqui. O link da mensagem já chega com ele escrito.
+  codigo(S) {
+    return [`${h1("Abrir cesta com código")}<p>O código tem 2 letras e 2 números. Ele está na imagem que você recebeu.</p>${S.ocupado ? espera("Procurando a cesta…") : campo(S, "codigo", "Código", 'type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="Ex.: AB27"')}`,
+      S.ocupado ? "" : botao("Abrir a cesta", "abrecodigo")];
+  },
+
+  compartilhar(S) {
+    const p = S.partilha;
+    if (p.falhou) return [`${h1("Compartilhar esta cesta")}<p class="erro" role="alert">Não deu para preparar a imagem agora. Confira a internet e tente de novo.</p>`, botao("Tentar de novo", "compartilhar")];
+    if (!p.url) return [`${h1("Compartilhar esta cesta")}${espera("Preparando a imagem…")}`, ""];
+    return [`${h1("Compartilhar esta cesta")}<p>Quem receber pode pedir com o código <b class="nq">${p.codigo}</b> até <b class="nq">${dataBr(p.vale)}</b>, por <b class="nq">${R(p.centavos)}</b>.</p>${p.direto ? "" : '<p class="aviso">A mensagem vai com o link e o código. Para mandar a imagem também, toque em “Salvar a imagem” e coloque na conversa.</p>'}
+<img class="previa" src="${p.url}" alt="Imagem da ${E(p.titulo)} com os produtos, o preço e o código ${p.codigo}">`,
+      botao("Mandar no WhatsApp", "manda") + `<a class="sec" href="${p.url}" download="dona-antonia-${p.codigo}.jpg">Salvar a imagem</a>`];
   },
 
   produto(S) {
@@ -158,7 +181,7 @@ ${S.mistura ? "" : `<h2>Quantos você quer?</h2><div class="qt gr"><button type=
 ${q ? '<button type="button" class="op meio" data-a="tirar">Não quero este produto</button>' : `<p class="erro">${vinha ? "Este produto vai sair da cesta." : "Este produto não está na cesta."}</p>`}`}
 ${mudou ? '<button type="button" class="op meio" data-a="volta">Deixar como vem na cesta</button>' : ""}
 ${!ops || ops.carregando && !lista.length ? espera("Carregando as opções de troca…") : ops.falhou && !lista.length ? '<p class="aviso">Não deu para carregar as trocas.</p><button type="button" class="mais" data-a="opcoes">Tentar de novo</button>' : lista.length > 1 && (q || S.mistura) ? opcoes + (ops.proxima != null ? `<button type="button" class="mais" data-a="opcoes" ${ops.carregando ? "disabled" : ""}>${ops.carregando ? "Carregando…" : "Ver mais opções"}</button>` : "") + (S.mistura ? "" : '<button type="button" class="link" data-a="misturar">Quero levar de mais de um tipo</button>') : ""}`,
-      linhaTotal(total(S, c), S.extras.size ? "Total do pedido" : "Total da cesta") + botao("Pronto", "fimitem")];
+      linhaTotal(total(S, c), rotuloTotal(S, S.vendo)) + botao("Pronto", "fimitem")];
   },
 
   produtos(S) {
@@ -232,8 +255,8 @@ ${campo(S, "ref", "Complemento ou ponto de referência (se quiser)", 'autocomple
     const conflito = S.conflitos.length ? `<div class="conf">${S.conflitos.map((c) => `<div class="bl"><div><b>${E(c.name || "Produto")}</b><small>${Number(c.available) > 0 ? `Você pediu ${Number(c.requested)}. Temos só ${Math.trunc(Number(c.available))}.` : "Acabou agora há pouco."}</small></div>${S.extras.has(String(c.id)) ? `<button type="button" data-a="tiraconflito" data-v="${E(c.id)}">Tirar</button>` : ""}</div>`).join("")}</div>` : "";
     const envia = S.edicao ? "Salvar alterações" : "Fazer o pedido";
     return [`${h1(S.edicao ? "Salvar o pedido assim?" : "Está tudo certo?")}${erroSolto(S)}${conflito}
-${S.cesta ? bloco(`${S.cesta.titulo}: ${R(S.cesta.total)}`, m.length ? m.map((x) => fraseMudanca(S, x)).join("<br>") : "Do jeito que ela vem", "cesta", "Ver produtos") : ""}
-${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaExtras(S.extras))}` : "Produtos a mais", extras.length ? extras.map((e) => `${e.q} ${E(e.nome)}`).join("<br>") : "Nenhum", "produtos", "Ver produtos")}
+${S.cesta ? bloco(`${S.vezes > 1 ? S.vezes + " cestas iguais: " : ""}${S.cesta.titulo}${S.vezes > 1 ? "" : ": " + R(S.cesta.total)}`, m.length ? m.map((x) => fraseMudanca(S, x)).join("<br>") : "Do jeito que ela vem", "cesta", "Ver produtos") + `<div class="bl quantas"><div><b>Quantas cestas iguais?</b><small>${S.vezes > 1 ? `${S.vezes} × ${R(S.cesta.total)} = <b class="nq">${R(S.cesta.total * S.vezes)}</b>` : "Todas com os mesmos produtos"}${S.vezes === MAXIMO_DE_CESTAS ? "<br>Para mais de 10, toque em Ajuda." : ""}</small></div><span class="qt"><button type="button" data-a="menoscesta" aria-label="Diminuir cestas" ${S.vezes < 2 ? "disabled" : ""}>−</button><b aria-live="polite">${S.vezes}</b><button type="button" data-a="maiscesta" aria-label="Aumentar cestas" ${S.vezes === MAXIMO_DE_CESTAS ? "disabled" : ""}>+</button></span></div>` : ""}
+${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaExtras(S.extras))}` : "Produtos a mais", extras.length ? extras.map((e) => `${e.q} ${E(e.nome)}`).join("<br>") + (S.vezes > 1 ? "<br>Vão uma vez só, não multiplicam." : "") : "Nenhum", "produtos", "Ver produtos")}
 <div class="customer-address-book">${bloco("Entregar em", E(enderecoTexto(S.endereco)), "endereco")}</div>${bloco("Dia da entrega", S.dia ? nomeDoDia(S.dia).join(", ") : "", "dia")}${bloco("Pagamento", nomePagamento(S.pag), "pagamento")}
 <div id="customer-card">${bloco("Seu WhatsApp", `${telefoneBonito(S.fone)}${S.cli?.display_name ? "<br>" + E(S.cli.display_name) : ""}`, "telefone")}</div>
 <p class="gratis">Entrega: <b>grátis</b></p>${S.falhas > 0 ? '<button type="button" class="mais" data-a="zap">Mandar o pedido pelo WhatsApp</button>' : ""}`,
@@ -243,7 +266,7 @@ ${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaEx
   pronto(S) {
     const f = S.feito;
     return [`<div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 10 18 20 6.5"/></svg></div>${h1(f.editado ? "Pedido alterado!" : "Pedido feito!")}
-<p class="recibo">${f.codigo ? `Número do pedido: <b>${E(f.codigo)}</b><br>` : ""}Entrega: <b>${E(f.dia)}</b><br>Pagamento: <b>${E(f.pag)}</b><br>Total: <b class="nq">${R(f.total)}</b></p>
+<p class="recibo">${f.codigo ? `Número do pedido: <b>${E(f.codigo)}</b><br>` : ""}${f.cestas ? `<b>${E(f.cestas)}</b><br>` : ""}Entrega: <b>${E(f.dia)}</b><br>Pagamento: <b>${E(f.pag)}</b><br>Total: <b class="nq">${R(f.total)}</b></p>
 <p>A confirmação chega no seu WhatsApp em alguns minutos.</p>${f.link ? `<a class="mais" href="${E(f.link)}">Acompanhar o meu pedido</a>` : ""}<button type="button" class="mais fraco" data-a="zap">Falar com a loja no WhatsApp</button>`, botao("Voltar para o início", "inicio")];
   },
 
@@ -268,7 +291,7 @@ export const FICHA = {
     const seletor = (q, menos, mais, cheio) => `<div class="qt gr"><button type="button" data-a="${menos}" data-v="${id}" aria-label="Diminuir" ${q ? "" : "disabled"}>−</button><b aria-live="polite">${q}</b><button type="button" data-a="${mais}" data-v="${id}" aria-label="Aumentar" ${cheio ? "disabled" : ""}>+</button></div>`;
     if (pos) {
       const linha = S.vendo.posicoes.find((x) => x.pos === pos), q = linha.tem.find((o) => o.id === id)?.q || 0;
-      return `${erroSolto(S)}<p class="quantos">${q ? "Quantos na cesta" : "Este produto vai sair da cesta"}</p>${seletor(q, "menosmix", "maismix", false)}${linhaTotal(total(S, S.vendo), S.extras.size ? "Total do pedido" : "Total da cesta")}${botao("Pronto", "fechaficha")}${q ? segundo("Trocar por outro", "trocaficha") : ""}`;
+      return `${erroSolto(S)}<p class="quantos">${q ? "Quantos na cesta" : "Este produto vai sair da cesta"}</p>${seletor(q, "menosmix", "maismix", false)}${linhaTotal(total(S, S.vendo), rotuloTotal(S, S.vendo))}${botao("Pronto", "fechaficha")}${q ? segundo("Trocar por outro", "trocaficha") : ""}`;
     }
     const q = S.extras.get(id)?.q || 0;
     return q ? `<p class="quantos">Quantos você quer?</p>${seletor(q, "menos1", "mais1", q >= Math.min(30, p.estoque))}${linhaTotal(q * p.preco, `${q} × ${R(p.preco)}`)}${botao("Pronto", "fechaficha")}` : `<button type="button" class="pri" data-a="mais1" data-v="${id}">Colocar no pedido</button>`;

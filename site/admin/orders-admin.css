@@ -586,3 +586,9 @@
 .order-edit-actions label { font-size: .85rem; font-weight: 700; }
 .order-edit-actions input { width: 72px; min-height: 40px; padding: 6px 8px; border: 1px solid #d9c9b8; border-radius: 9px; font: inherit; }
 .order-edit-swap:not([hidden]) { display: grid; gap: 6px; }
+
+/* Várias cestas iguais e cesta feita com código compartilhado. */
+.order-same-baskets{display:grid;gap:3px;padding:9px 11px;border:1px solid #e0a800;border-radius:9px;background:#fff4d6;color:#4a3200;text-align:left}
+.order-same-baskets strong{font-size:.95rem;overflow-wrap:anywhere}
+.order-same-baskets span,.order-detail-summary .order-same-baskets span{color:#4a3200;font-size:.82rem}
+.order-detail-summary .order-same-baskets,.separation-items>.order-same-baskets{grid-column:1/-1}

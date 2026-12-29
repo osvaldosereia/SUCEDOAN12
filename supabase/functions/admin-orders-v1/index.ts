@@ -158,7 +158,7 @@ async function orderDetails(orderId:string){
     lines[index]||"\u200B"
   ] as const));
 
-  const cartBaskets=arr(checkout.cart).map(obj).filter(item=>text(item.type,30)==="basket");
+  const cartBaskets=arr(checkout.cart).map(obj).filter(item=>["basket","basket_mold"].includes(text(item.type,30)));
   const basketNames=arr(checkout.basket_names).map(v=>text(v,180)).filter(Boolean);
   let basketLines:string[]=[];
   if(basketNames.length){

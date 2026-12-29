@@ -124,6 +124,15 @@ select { font-size: 1rem; }
 .chips [aria-pressed="true"] { border-color: var(--ok); background: var(--okt); color: var(--ok); }
 
 .mais { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; margin: 14px 0 0; padding: 8px 14px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-weight: 700; text-align: center; text-decoration: none; }
+.manda { gap: 10px; min-height: 50px; margin: 10px 0 4px; }
+.manda svg { flex: none; }
+.previa { display: block; width: 100%; max-width: 460px; margin: 12px auto 0; border: 1px solid var(--line); border-radius: 12px; }
+a.sec { display: grid; place-items: center; text-decoration: none; }
+.cod { margin-top: 22px; padding: 14px; border: 2px solid var(--line); border-radius: 16px; }
+.cod h2 { margin-top: 0; }
+#codigo { text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+#codigo::placeholder { letter-spacing: normal; font-weight: 400; text-transform: none; }
+.quantas { align-items: center; }
 .mais.fraco { border-color: var(--line); color: var(--ink); }
 .link { display: block; min-height: 50px; margin: 6px auto 0; padding: 0 14px; border: 0; background: none; color: var(--w); font-weight: 700; text-decoration: underline; }
 

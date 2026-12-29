@@ -227,6 +227,22 @@
     return "<span class='order-edited-badge'>Editado pelo cliente" + (count > 1 ? " (" + count + "x)" : "") + esc(when) + "</span>";
   }
 
+  // Pedido com várias cestas iguais (ou feito com código de cesta compartilhada): aparece antes dos produtos.
+  function sameBaskets(order) {
+    const plan = order && order.checkout_snapshot && order.checkout_snapshot.separation_plan;
+    return (Array.isArray(plan) ? plan : []).map((row) => ({ name: String(row.basket_name || "Cesta"), quantity: Number(row.quantity || 1) })).filter((row) => row.quantity > 1);
+  }
+  function basketsMarkup(order, full) {
+    const repeated = sameBaskets(order);
+    const cart = order && order.checkout_snapshot && order.checkout_snapshot.cart;
+    const codes = (Array.isArray(cart) ? cart : []).map((row) => row && row.share_code).filter(Boolean);
+    if (!repeated.length && !codes.length) return "";
+    return "<span class='order-same-baskets'>" +
+      repeated.map((row) => "<strong>" + esc(row.quantity) + " CESTAS IGUAIS: " + esc(row.name) + "</strong>").join("") +
+      (repeated.length && full ? "<span>As quantidades abaixo já somam todas as cestas.</span>" : "") +
+      codes.map((code) => "<span>Cesta compartilhada, código " + esc(code) + "</span>").join("") + "</span>";
+  }
+
   function renderList() {
     const list = $("orders-list");
     const status = $("orders-status");
@@ -330,6 +346,7 @@
           "<span class='order-card-top'><strong>" + esc(orderNumber(order)) + "</strong><time>" + esc(date(order.created_at)) + "</time></span>" +
           "<span class='order-card-name'>" + esc(customerName(order)) + "</span>" +
           editedBadgeMarkup(order) +
+          basketsMarkup(order, false) +
           sourceChannelMarkup +
           customerPhoneMarkup +
           deliveryDetails +
@@ -409,6 +426,7 @@
         "<div><span>Total</span><strong>" + esc(money(order.total)) + "</strong></div>" +
         "<div><span>Pagamento</span><strong>" + esc(paymentName(order)) + "</strong></div>" +
         "<div class='order-detail-address'><span>Endereço de entrega</span><strong>" + esc(deliveryAddress(order)) + "</strong></div>" +
+        basketsMarkup(order, true) +
         orderWhatsAppNoticeDetail(order);
       const items = Array.isArray(result.items) ? result.items : [];
       $("order-detail-items").innerHTML = items.length ? items.map((item) =>
@@ -495,7 +513,8 @@
     $("order-separator").value = separation.separatorKey;
     $("separation-progress").textContent = doneCount + " de " + totalCount + " produtos conferidos";
     $("separation-total-value").textContent = money(total);
-    $("separation-items").innerHTML = separation.items.map((item) => {
+    const repeated = sameBaskets(separation.order), copies = repeated.length === 1 ? repeated[0].quantity : 1;
+    $("separation-items").innerHTML = basketsMarkup(separation.order, true) + separation.items.map((item) => {
       const done = ["separated", "missing", "substituted"].includes(item.state);
       const chosenLabel = item.state === "separated" ? "Encontrado"
         : item.state === "missing" ? "Não encontrado"
@@ -512,7 +531,7 @@
         : "";
       return "<article class='separation-item " + cardClass + "'>" +
         "<div class='separation-photo'><img src='" + esc(item.image_url || "../img/logoantonia5.png") + "' alt='' loading='lazy'>" + separationStamp(item) + "</div>" +
-        "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade <b>" + esc(item.quantity) + "</b></span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
+        "<div class='separation-item-copy'><strong>" + esc(displayName) + "</strong><span class='separation-item-quantity'>Quantidade <b>" + esc(item.quantity) + "</b>" + (copies > 1 && item.kind === "basket_mold_component" && Number(item.quantity) % copies === 0 ? " (" + esc(Number(item.quantity) / copies) + " em cada cesta)" : "") + "</span><small>" + esc(chosenLabel) + (item.state === "missing" ? " · abatido " + esc(money(item.line_total)) : "") + "</small></div>" +
         "<div class='separation-item-actions'>" +
           separationButton(item, "separated", "Confirmar produto encontrado", "OK", "Encontrado", done, hasSeparator) +
           separationButton(item, "missing", "Confirmar produto não encontrado", "X", "Não encontrado", done, hasSeparator) +
