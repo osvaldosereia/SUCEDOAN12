@@ -33,17 +33,16 @@
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2" crossorigin>
   <link rel="preload" as="image" href="assets/cestas/cesta-economica.webp" fetchpriority="high">
   <link rel="preconnect" href="https://ssbesxgaijknwsjbsbcz.supabase.co" crossorigin>
-  <link rel="modulepreload" href="loja/api.mjs?v=2">
-  <link rel="modulepreload" href="loja/carrinho.mjs?v=2">
-  <link rel="modulepreload" href="loja/telas.mjs?v=2">
-  <link rel="stylesheet" href="loja/loja.css?v=2">
-  <script>try{var g=Number(localStorage.getItem("dona-antonia:letra:v1"));if(g)document.documentElement.className="g"+g}catch(e){}</script>
+  <link rel="modulepreload" href="loja/api.mjs?v=3">
+  <link rel="modulepreload" href="loja/carrinho.mjs?v=3">
+  <link rel="modulepreload" href="loja/telas.mjs?v=3">
+  <link rel="stylesheet" href="loja/loja.css?v=3">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
   <script src="storefront/track.js?v=3" defer></script>
-  <script type="module" src="loja/loja.mjs?v=2"></script>
+  <script type="module" src="loja/loja.mjs?v=3"></script>
 </head>
 <body class="larga" data-tela="inicio">
   <div id="storefront-maintenance-screen" class="storefront-maintenance-screen" role="status" aria-live="polite" hidden>
@@ -58,7 +57,6 @@
     <button type="button" id="voltar" data-a="tras" hidden>← Voltar</button>
     <a id="marca" href="#inicio" data-a="inicio" aria-label="Dona Antônia, início"><img src="../img/logoantonia5.png" alt="Dona Antônia" width="545" height="118"></a>
     <span class="vao"></span>
-    <button type="button" data-a="letra" aria-label="Aumentar a letra">A+</button>
     <button type="button" id="pedir-ajuda" data-a="ajuda">Ajuda</button>
   </div></header>
   <main id="tela">

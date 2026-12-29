@@ -1,6 +1,6 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=2";
-import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=2";
+import { texto as E, reais as R } from "./api.mjs?v=3";
+import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=3";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];

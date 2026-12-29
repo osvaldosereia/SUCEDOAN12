@@ -1,18 +1,17 @@
-// Loja da Dona Antônia: uma pergunta por tela, letra grande e preço sempre à vista.
+// Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais } from "./api.mjs?v=2";
+import { digitos, linkWhatsapp, pedir, reais } from "./api.mjs?v=3";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=2";
-import { CESTAS, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=2";
+} from "./carrinho.mjs?v=3";
+import { CESTAS, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=3";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
   ler(chave) { try { return localStorage.getItem(chave); } catch (_) { return null; } },
   gravar(chave, valor) { try { valor == null ? localStorage.removeItem(chave) : localStorage.setItem(chave, valor); } catch (_) { /* navegador sem armazenamento */ } }
 };
-const CHAVE_LETRA = "dona-antonia:letra:v1";
 const UM_ANO = 400 * 24 * 60 * 60 * 1000;
 const visitante = () => window.DonaTrack?.visitorId ? window.DonaTrack.visitorId() : "";
 const codigoDoErro = (e) => e && e.dados && e.dados.error ? String(e.dados.error) : "";
@@ -547,7 +546,6 @@ const A = {
     S.voltar = false;
     Number(history.state?.n || 0) > 0 ? history.back() : ir("inicio");
   },
-  letra: () => { const n = (Number(memoria.ler(CHAVE_LETRA) || 0) + 1) % 3; memoria.gravar(CHAVE_LETRA, String(n)); document.documentElement.className = n ? "g" + n : ""; },
   ajuda: () => ir("ajuda"),
   zap: () => { const link = linkWhatsapp(mensagemLoja()); if (!window.open(link, "_blank")) location.href = link; },
 
