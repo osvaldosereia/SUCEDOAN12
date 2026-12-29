@@ -65,7 +65,7 @@ test("servidor liga o visitante ao cliente no cadastro e no pedido", () => {
 });
 
 test("cadastro simplificado: sem nome do endereço, complemento e referência juntos, mês de aniversário", () => {
-  const html = read("site/index.html");
+  const html = read("site/loja-classica.html");
   assert.doesNotMatch(html, /Nome do endereço \*/);
   assert.match(html, /Complemento ou ponto de referência/);
   assert.match(html, /id="customer-birthday-month"/);

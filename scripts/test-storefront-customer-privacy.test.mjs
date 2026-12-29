@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 const edge = readFileSync(new URL("../supabase/functions/storefront-v2/index.ts", import.meta.url), "utf8");
 const checkout = readFileSync(new URL("../site/storefront/checkout.js", import.meta.url), "utf8");
-const publicPages = ["../site/index.html", "../site/experimento.html", "../site/versao-anterior.html"]
+const publicPages = ["../site/loja-classica.html", "../site/experimento.html", "../site/versao-anterior.html"]
   .map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
 
 function edgeFunctions() {
@@ -156,6 +156,6 @@ test("checkout preenche o endereço pelo CEP e já marca a primeira data de entr
   assert.match(checkout, /Entregamos só em Cuiabá e Várzea Grande/);
   assert.match(checkout, /\$\("customer-postal-code"\)\.addEventListener\("input", fillAddressFromCep\)/);
   assert.match(checkout, /select\.value = keptPrevious \? previousDate : options\[0\]\.date/);
-  const html = readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../site/loja-classica.html", import.meta.url), "utf8");
   assert.ok(html.indexOf('id="customer-postal-code"') < html.indexOf('id="customer-street"'));
 });

@@ -238,7 +238,9 @@
       panel.hidden = !active;
       panel.classList.toggle("active", active);
     });
-    $("page-title").textContent = ({ customers: "Clientes", baskets: "Cestas", products: "Produtos", "extra-sections": "Produtos Extras", quotes: "Orçamentos", receipts: "Recibos", "builder-categories": "Categorias do Monte sua Cesta", orders: "Pedidos", delivery: "Entregas", alerts: "Alertas", reports: "Relatórios", postsale: "Pós-venda", invoices: "Notas fiscais", "purchase-xml": "Compras (XML)", "quick-balance": "Balanço rápido", cards: "Cartão", whatsapp: "WhatsApp", instagram: "Instagram", overview: "Visão geral" })[name] || "Visão geral";
+    $("page-title").textContent = ({ customers: "Clientes", baskets: "Cestas", products: "Produtos", "extra-sections": "Produtos Extras", quotes: "Orçamentos", receipts: "Recibos", "builder-categories": "Categorias do Monte sua Cesta", orders: "Pedidos", delivery: "Entregas", alerts: "Alertas", reports: "Relatórios", postsale: "Pós-venda", invoices: "Notas fiscais", "purchase-xml": "Compras (XML)", "quick-balance": "Balanço rápido", cards: "Cartão", whatsapp: "WhatsApp", instagram: "Instagram", overview: "Hoje", featured: "Destaques", settings: "Loja e conexões" })[name] || "Hoje";
+    window.DonaPainelAdmin?.shown(name);
+    if (name === "featured") window.DonaFeaturedAdmin?.load();
     if (name === "baskets") (window.DonaBasketAdmin?.openSection || window.DonaBasketAdmin?.loadBaskets)?.();
     if (name === "extra-sections") { window.DonaExtraShelvesAdmin?.load(); window.DonaExtraSectionsAdmin?.load(); }
     if (name === "builder-categories") window.DonaBuilderCategoriesAdmin?.load();

@@ -15,7 +15,7 @@ test("the admin loads exactly one copy of the WhatsApp editor", () => {
 });
 
 test("the public checkout pages use a common version of the checkout code", () => {
-  const entries = ["site/index.html", "site/experimento.html", "site/versao-anterior.html"];
+  const entries = ["site/loja-classica.html", "site/experimento.html", "site/versao-anterior.html"];
   const versions = entries.map((entry) => {
     const scripts = [...read(entry).matchAll(/<script\b[^>]*\bsrc="storefront\/checkout\.js\?v=([1-9]\d*)"/g)];
     assert.equal(scripts.length, 1, entry);
