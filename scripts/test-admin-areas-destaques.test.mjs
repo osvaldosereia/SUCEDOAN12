@@ -26,6 +26,10 @@ test("Destaques: lista, salva na hora e tem limite no servidor e no banco", () =
   assert.match(js, /featured_products_save/);
   assert.match(edge, /action === "featured_products_save"/);
   assert.match(edge, /const FEATURED_LIMIT = 24/);
+  // O aviso de vencido precisa da validade vinda do servidor.
+  assert.match(js, /vencido em/);
+  const lista = edge.slice(edge.indexOf("async function featuredProductsList()"), edge.indexOf("async function featuredProductsSave("));
+  assert.match(lista, /validity_date/);
   const sql = read("supabase/migrations/20261229200000_site_featured_products_v1.sql");
   assert.match(sql, /enable row level security/i);
   assert.match(sql, /featured_too_many/);

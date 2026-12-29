@@ -82,6 +82,7 @@ test("a página pública usa a loja nova, com uma versão só dos arquivos", () 
 test("a loja nova mantém as funções da anterior", () => {
   const loja = read("site/loja/loja.mjs") + read("site/loja/telas.mjs");
   for (const parte of ["basket_mold_quote", "submit_order", "customer_register", "customer_address_add", "resolve_identity_code", "catalog_code", "birthday_month", "checkout_price_changed", "marketing", "viacep"]) assert.ok(loja.includes(parte), parte);
+  assert.match(loja, /A partir de/, "o preço das cestas é a partir de");
   // Formas de pagamento aceitas pelo servidor.
   for (const valor of ["PIX", "Dinheiro", "Cartão de crédito", "Cartão alimentação/refeição"]) assert.ok(loja.includes(`"${valor}"`), valor);
   // A versão anterior continua no ar, fora do Google, para voltar se precisar.

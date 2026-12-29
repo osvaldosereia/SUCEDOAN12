@@ -1,11 +1,11 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra grande e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais } from "./api.mjs?v=1";
+import { digitos, linkWhatsapp, pedir, reais } from "./api.mjs?v=2";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=1";
-import { CESTAS, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total } from "./telas.mjs?v=1";
+} from "./carrinho.mjs?v=2";
+import { CESTAS, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=2";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -676,7 +676,7 @@ function pintaCartao(chave) {
   const cartao = document.querySelector(`.cesta[data-v="${chave}"]`);
   if (!cartao) return;
   const preco = S.precos?.[chave], valor = cartao.querySelector(".big");
-  valor.textContent = typeof preco === "number" ? reais(preco) : S.precos ? "Veja o preço" : "Carregando…";
+  valor.innerHTML = precoCesta(typeof preco === "number" ? preco : S.precos ? null : undefined);
   valor.classList.toggle("carregando", typeof preco !== "number");
   if (S.contas[chave]) cartao.querySelector("u").textContent = "Ver os " + S.contas[chave] + " produtos";
 }

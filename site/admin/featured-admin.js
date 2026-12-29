@@ -29,11 +29,20 @@
   const priceOf = (product) => (product.is_offer && Number(product.offer_price) > 0 ? product.offer_price : product.price);
   const image = (product) => (product.image_url ? `<img src="${esc(product.image_url)}" alt="" loading="lazy">` : '<span class="fd-noimg" aria-hidden="true"></span>');
   const listed = (id) => state.products.some((product) => product.id === id);
+  // Validade que já passou (vale até o fim do dia, no horário de Cuiabá), do mesmo jeito que a loja confere.
+  function expiredOn(product) {
+    const date = String(product.validity_date || "").slice(0, 10);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && date < today ? date.split("-").reverse().join("/") : "";
+  }
   // Produto que está na lista mas a loja não mostra: dizer o motivo.
   function hiddenReason(product) {
     if (product.is_active === false) return "Não aparece na loja: produto inativo.";
     if (!(Number(priceOf(product)) > 0)) return "Não aparece na loja: produto sem preço.";
-    if (!(Number(product.sellable_stock) > 0)) return "Não aparece na loja agora: sem estoque.";
+    const expired = expiredOn(product);
+    const noStock = !(Number(product.sellable_stock) > 0);
+    if (expired) return `Não aparece na loja: vencido em ${expired}${noStock ? " e sem estoque" : ""}. Confira a validade em Produtos.`;
+    if (noStock) return "Não aparece na loja agora: sem estoque.";
     return "";
   }
 

@@ -1,6 +1,6 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=1";
-import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=1";
+import { texto as E, reais as R } from "./api.mjs?v=2";
+import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=2";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -112,8 +112,10 @@ function linhasDaCesta(S, c) {
   }).join("");
 }
 
+// O valor da cesta como ela vem: trocas e produtos a mais mudam o total, por isso "A partir de".
+export const precoCesta = (preco) => typeof preco === "number" ? `<small>A partir de</small> ${R(preco)}` : preco === null ? "Veja o preço" : "Carregando…";
 export function cartaoCesta(chave, nome, preco, conta) {
-  const valor = typeof preco === "number" ? `<span class="big">${R(preco)}</span>` : `<span class="big carregando">${preco === null ? "Veja o preço" : "Carregando…"}</span>`;
+  const valor = `<span class="big${typeof preco === "number" ? "" : " carregando"}">${precoCesta(preco)}</span>`;
   return `<button class="cesta" type="button" data-a="abrir" data-v="${chave}"><img src="assets/cestas/cesta-${chave}.webp" alt="" width="400" height="400" decoding="async"><span><b>${nome}</b>${valor}${chave === "pequena" ? "<em>A mais pedida</em>" : ""}<u>Ver ${conta ? `os ${conta} produtos` : "os produtos"}</u></span></button>`;
 }
 
