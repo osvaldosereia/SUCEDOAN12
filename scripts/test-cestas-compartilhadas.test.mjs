@@ -56,3 +56,15 @@ test("Admin, página do pedido e WhatsApp dizem quantas cestas iguais são", () 
   assert.match(read("site/pedido.js"), /cestas iguais/);
   assert.match(read("supabase/functions/admin-orders-v1/index.ts"), /\["basket","basket_mold"\]\.includes\(text\(item\.type,30\)\)/);
 });
+
+test("Admin: tela dos códigos lista, mostra os pedidos e abre a loja no código", () => {
+  const tela = read("site/admin/shared-baskets-admin.js");
+  assert.match(tela, /shared_baskets_list/);
+  assert.match(tela, /shared_basket_detail/);
+  assert.match(tela, /href="\.\.\/#codigo\/\$\{encodeURIComponent\(code\)\}"/);
+  assert.match(read("site/admin/admin.js"), /DonaSharedBasketsAdmin\?\.load\(\)/);
+  const lista = admin.slice(admin.indexOf("async function sharedBasketsList()"), admin.indexOf("async function sharedBasketDetail("));
+  // Pedido cancelado não conta, e a lista não traz telefone nem nome de cliente.
+  assert.match(lista, /cancelled/);
+  assert.doesNotMatch(lista, /phone|customer/);
+});

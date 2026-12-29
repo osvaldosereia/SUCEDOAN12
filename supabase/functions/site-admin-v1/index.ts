@@ -7043,6 +7043,62 @@ async function featuredProductsSave(input: any) {
   return { saved: true, ...(await featuredProductsList()) };
 }
 
+// Cestas compartilhadas pelo site: cada código com a validade e os pedidos que ele gerou.
+const SHARED_LIMIT = 100;
+const sharedCode = (value: unknown) => clean(value, 12).toUpperCase().replace(/[^A-Z0-9]/g, "");
+async function sharedBasketsList() {
+  const listed = await db.from("shared_baskets_v1")
+    .select("code,size_key,price_cents,valid_on,share_count,open_count,created_at")
+    .eq("retired", false).order("created_at", { ascending: false }).limit(SHARED_LIMIT);
+  if (listed.error) throw listed.error;
+  const rows: any[] = listed.data || [];
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
+  const byCode = new Map<string, any[]>();
+  if (rows.length) {
+    const found = await db.from("orders").select("id,order_number,status,cancelled_at,total,created_at,cart:checkout_snapshot->cart")
+      .gte("created_at", rows[rows.length - 1].created_at).like("checkout_snapshot->>cart", "%share_code%")
+      .order("created_at", { ascending: false }).limit(500);
+    if (found.error) throw found.error;
+    const valid = (found.data || []).filter((order: any) => !order.cancelled_at && String(order.status) !== "cancelled");
+    for (const order of await attachPublicOrderCodes(valid)) {
+      const codes = new Set((Array.isArray(order.cart) ? order.cart : []).map((line: any) => sharedCode(line?.share_code)).filter(Boolean));
+      for (const code of codes as Set<string>) {
+        byCode.set(code, [...(byCode.get(code) || []), { id: order.id, number: order.public_code || order.order_number, total: Number(order.total || 0), created_at: order.created_at }]);
+      }
+    }
+  }
+  return {
+    limit: SHARED_LIMIT,
+    baskets: rows.map((row) => ({
+      ...row, expired: String(row.valid_on) < today,
+      // O código pode ser usado de novo meses depois: só conta pedido feito a partir da criação dele.
+      orders: (byCode.get(String(row.code)) || []).filter((order) => Date.parse(order.created_at) >= Date.parse(row.created_at)),
+    })),
+  };
+}
+
+// Produtos do código como a loja abre hoje, com as trocas do que ficou inativo.
+async function sharedBasketDetail(input: any) {
+  const code = sharedCode(input.code);
+  if (!/^[A-Z]{2}[0-9]{2}$/.test(code)) return { error: "shared_basket_not_found", status: 404, message: "O código tem 2 letras e 2 números." };
+  const resolved = await db.rpc("shared_basket_resolve_v1", { p_code: code, p_allow_expired: true });
+  if (resolved.error) throw resolved.error;
+  const share: any = resolved.data;
+  if (share?.ok !== true) {
+    return share?.error === "shared_basket_unavailable"
+      ? { error: "shared_basket_unavailable", status: 409, message: "A cesta deste código está inativa." }
+      : { error: "shared_basket_not_found", status: 404, message: "Não existe cesta com este código." };
+  }
+  const chosen = (share.components || []).flatMap((component: any) => component.options || []).filter((option: any) => Number(option.quantity) > 0);
+  const products = await db.from("products").select("id,name,image_url").in("id", [...new Set(chosen.map((option: any) => String(option.product_id)))]);
+  if (products.error) throw products.error;
+  const byId = new Map((products.data || []).map((product: any) => [String(product.id), product]));
+  return {
+    code: share.code, price_cents: share.price_cents, valid_on: share.valid_on, swaps: share.swaps || [], removed: share.removed || [],
+    products: chosen.map((option: any) => ({ quantity: Number(option.quantity), name: byId.get(String(option.product_id))?.name || "Produto", image_url: byId.get(String(option.product_id))?.image_url || "" })),
+  };
+}
+
 async function extraShelvesAdminSave(input: any) {
   const floorsInput = Array.isArray(input.floors) ? input.floors.slice(0, 40) : null;
   const shelvesInput = Array.isArray(input.shelves) ? input.shelves.slice(0, 200) : null;
@@ -7370,6 +7426,8 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "extra_shelves_admin_list") result = await extraShelvesAdminList();
     else if (req.method === "POST" && action === "extra_shelves_admin_save") result = await extraShelvesAdminSave(input);
     else if (req.method === "POST" && action === "today_summary") result = await todaySummary();
+    else if (req.method === "POST" && action === "shared_baskets_list") result = await sharedBasketsList();
+    else if (req.method === "POST" && action === "shared_basket_detail") result = await sharedBasketDetail(input);
     else if (req.method === "POST" && action === "featured_products_list") result = await featuredProductsList();
     else if (req.method === "POST" && action === "featured_products_save") result = await featuredProductsSave(input);
     else if (req.method === "POST" && action === "builder_categories_admin_list") result = await builderCategoriesAdminList();

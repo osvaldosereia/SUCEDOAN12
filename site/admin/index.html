@@ -30,7 +30,7 @@
   <link rel="stylesheet" href="quick-balance-admin.css?v=4">
   <link rel="stylesheet" href="cards-admin.css?v=2">
   <link rel="stylesheet" href="../ean-camera.css?v=2">
-  <link rel="stylesheet" href="painel-admin.css?v=1">
+  <link rel="stylesheet" href="painel-admin.css?v=2">
   <script src="../config.js?v=3"></script>
   <script src="../ean-camera.js?v=2" defer></script>
   <script src="admin-auth.js?v=8" defer></script>
@@ -65,8 +65,9 @@
   <script src="quick-balance-admin.js?v=7" defer></script>
   <script src="cards-admin.js?v=3" defer></script>
   <script src="featured-admin.js?v=2" defer></script>
+  <script src="shared-baskets-admin.js?v=1" defer></script>
   <script src="painel-admin.js?v=1" defer></script>
-  <script src="admin.js?v=45" defer></script>
+  <script src="admin.js?v=46" defer></script>
 </head>
 <body class="admin-page">
   <main id="admin-login" class="admin-login-main">
@@ -124,6 +125,9 @@
           </button>
           <button class="nav-tab" type="button" data-view="orders">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8 10h8M8 14h8M8 18h4"/></svg></span><span>Pedidos</span>
+          </button>
+          <button class="nav-tab" type="button" data-view="shared-baskets">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v8h14v-8"/></svg></span><span>Compartilhadas</span>
           </button>
           <button class="nav-tab" type="button" data-view="delivery">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h11v11H3zM14 10h4l3 3v4h-7z"/><circle cx="7.5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M6 9h5M6 12h3"/></svg></span><span>Entregas</span>
@@ -222,6 +226,11 @@
           <button class="shortcut-card" type="button" data-go="whatsapp"><strong>WhatsApp</strong><span>Conversas, ANA, modelos e campanhas</span></button>
         </div>
         <p id="admin-status" class="admin-muted" role="status">Painel administrativo disponível.</p>
+      </section>
+
+      <section class="admin-view" data-panel="shared-baskets" hidden>
+        <div class="section-title"><div><h2>Cestas compartilhadas</h2><p>Quando alguém compartilha uma cesta no site, o código dela aparece aqui. O preço vale até a data mostrada.</p></div><button id="shared-baskets-reload" class="button button-outline" type="button">Atualizar</button></div>
+        <div id="shared-baskets-admin" class="shared-baskets-admin"></div>
       </section>
 
       <section class="admin-view" data-panel="featured" hidden>
