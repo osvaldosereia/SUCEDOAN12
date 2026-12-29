@@ -7014,7 +7014,7 @@ async function featuredProductsList() {
   const ids = (rows.data || []).map((row: any) => String(row.product_id));
   if (!ids.length) return { products: [], limit: FEATURED_LIMIT };
   const [products, stock] = await Promise.all([
-    db.from("products").select("id,name,image_url,price,offer_price,is_offer,stock,is_active").in("id", ids),
+    db.from("products").select("id,name,image_url,price,offer_price,is_offer,stock,is_active,validity_date").in("id", ids),
     db.from("storefront_product_sellable_stock_v1").select("product_id,sellable_stock").in("product_id", ids),
   ]);
   if (products.error) throw products.error;
