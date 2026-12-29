@@ -299,7 +299,7 @@ ${bloco("Pagamento", `<p><b>Você não paga nada no site.</b></p><ul>${PAGAMENTO
 ${bloco("Atendimento", `<ul>${HORARIO.map((h) => `<li>${h.charAt(0).toUpperCase() + h.slice(1)}</li>`).join("")}<li>Domingo e feriado: fechado</li></ul><p>Pelo site você pode pedir a qualquer hora.</p>`)}
 ${bloco("Pedido mínimo", `<p>${R(MINIMO_CENTAVOS)}, com cesta ou só com produtos.</p><p>Mais de 10 cestas, para empresa ou doação? Combine pelo WhatsApp.</p>`)}
 ${bloco("Onde ficamos", "<p>Bairro Nossa Senhora Aparecida, região do Coxipó, em Cuiabá, Mato Grosso.</p>")}
-${bloco("Fale com a gente", `<p><a href="https://wa.me/5565998150975" target="_blank" rel="noopener">WhatsApp (65) 99815-0975</a></p>`)}
+${bloco("Fale com a gente", `<p><a href="https://wa.me/5565998150975" target="_blank" rel="noopener">WhatsApp (65) 99815-0975</a></p><p><a href="https://www.instagram.com/super.cestas.dona.antonia/" target="_blank" rel="noopener">Instagram @super.cestas.dona.antonia</a></p>`)}
 ${bloco("Dados da empresa", '<p>Super Cestas Dona Antonia LTDA<br>CNPJ <span class="nq">51.385.335/0001-06</span></p>')}
 ${bloco("Seus dados", '<p>Usamos os seus dados para entregar o pedido e emitir a nota fiscal. Não vendemos nem repassamos.</p><p><a href="privacidade.html">Ler sobre privacidade</a></p>')}</div>`,
       botao("Falar no WhatsApp", "zap")];

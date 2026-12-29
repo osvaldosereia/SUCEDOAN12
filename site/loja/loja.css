@@ -179,7 +179,7 @@ a.sec { display: grid; place-items: center; text-decoration: none; }
 .inf li { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .inf li:last-child { border-bottom: 0; }
 .inf li small { display: block; font-size: .95em; color: var(--soft); }
-.inf a { color: var(--w); font-weight: 700; }
+.inf a { color: var(--w); font-weight: 700; overflow-wrap: anywhere; }
 @media (min-width: 900px) { [data-tela="informacoes"] main { max-width: 980px; } .infs { grid-template-columns: 1fr 1fr; } }
 
 .rodape { width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px 16px 28px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--soft); }
