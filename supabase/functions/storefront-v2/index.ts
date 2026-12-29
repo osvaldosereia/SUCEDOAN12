@@ -12,7 +12,7 @@ const STOCK_CONFLICT_CODES=new Set<string>([
 const ORDER_CONFLICT_CODES=new Set<string>([
   ...STOCK_CONFLICT_CODES,"basket_mold_unavailable","basket_mold_not_configured",
   "basket_mold_component_invalid","basket_mold_option_invalid","basket_mold_composition_invalid",
-  "checkout_price_changed","checkout_stock_changed"
+  "checkout_price_changed","checkout_stock_changed","shared_basket_expired","shared_basket_not_found","shared_basket_unavailable"
 ]);
 const CUTOFF_HOUR=11;
 const TZ="America/Cuiaba";
@@ -298,6 +298,7 @@ async function moldDetail(basketId:string,compositionNumber:number,selections:an
       conditional_hidden_product_id:mold.conditional_hidden_product_id||null,
       conditional_hidden_adjustment_cents:cents(mold.conditional_hidden_adjustment||0),
       conditional_hidden_applied_cents:conditionalHidden,
+      products_total_cents:productTotal,
       display_price_cents:totalCents,stock_quantity:capacity
     },
     items,extras:extraSections.sections,extras_configured:extraSections.configured
@@ -512,8 +513,60 @@ async function moldQuote(payload:any){
   try{
     const d=await moldDetail(id,n,Array.isArray(payload?.items)?payload.items:[],payload?.lightweight!==true,allowUnavailablePreview);
     if(!d)return {error:"basket_mold_unavailable",status:409};
+    const code=shareCode(payload?.share_code);
+    if(code)d.basket.display_price_cents=await sharedBasketPrice(code,d.basket,payload?.share_editing===true);
     return {ok:true,total_cents:d.basket.display_price_cents,basket:d.basket,items:d.items,extras:d.extras};
-  }catch(e:any){const code=txt(e?.message,100);return {error:["basket_mold_option_invalid","basket_mold_component_invalid"].includes(code)?code:"basket_mold_unavailable",status:409}}
+  }catch(e:any){const code=txt(e?.message,100);return {error:["basket_mold_option_invalid","basket_mold_component_invalid"].includes(code)||code.startsWith("shared_basket_")?code:"basket_mold_unavailable",status:409}}
+}
+
+// Cesta compartilhada: o código (2 letras e 2 números) guarda produtos e preço por 3 dias. As regras ficam no banco.
+const shareCode=(value:any)=>{const code=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");return /^[A-HJKMNPR-Z]{2}\d{2}$/.test(code)?code:""};
+async function sharedBasketPrice(code:string,basket:any,editing=false){
+  const r=await db.rpc("shared_basket_unit_price_v1",{
+    p_code:code,p_basket_id:basket.id,p_products_total:basket.products_total_cents/100,
+    p_conditional:basket.conditional_hidden_applied_cents/100,p_allow_expired:editing
+  });
+  if(r.error)throw new Error(txt(r.error.message,100));
+  return cents(r.data);
+}
+async function shareAllowed(req:Request,bucket:string,limit:number){
+  const gate=await db.rpc("consume_public_rate_limit",{p_rate_key:"shared-basket:ip:"+await sha(ip(req)||"unknown"),p_bucket:bucket,p_limit:limit,p_window_seconds:600});
+  if(gate.error){console.error("shared_basket_rate_limit_unavailable",txt(gate.error.message,100));return true}
+  return gate.data===true;
+}
+async function shareBasket(req:Request,payload:any){
+  if(!(await shareAllowed(req,"shared_basket_create",30)))return {error:"rate_limited",status:429};
+  const id=uid(payload?.basket_id),items=Array.isArray(payload?.items)?payload.items:[],from=shareCode(payload?.share_code);
+  if(!id||!items.length||items.length>200)return {error:"invalid_basket",status:400};
+  // O preço vem sempre do servidor; o navegador só diz quais produtos a pessoa escolheu.
+  const [quote,shell,origin]=await Promise.all([
+    moldQuote({...payload,lightweight:true,allow_unavailable_preview:false}),homeSizeCards(),
+    from?db.rpc("shared_basket_resolve_v1",{p_code:from}):Promise.resolve({data:null,error:null} as any)
+  ]) as any[];
+  if(quote.error)return quote;
+  if(origin.error)throw origin.error;
+  if(quote.items.some((item:any)=>item.manual_replacement_required))return {error:"basket_mold_unavailable",status:409};
+  const card=(shell.baskets||[]).find((item:any)=>String(item.card_key||"").startsWith(id+"@"));
+  if(!card?.size_key)return {error:"basket_mold_unavailable",status:409};
+  const components=quote.items.map((item:any)=>({position_id:item.position_id,options:item.selected_options.map((option:any)=>({product_id:option.product_id,quantity:option.quantity}))}));
+  const created=await db.rpc("shared_basket_create_v1",{
+    p_basket_id:id,p_size_key:String(card.size_key),p_composition_number:quote.basket.composition_number,
+    p_components:components,p_price_cents:quote.total_cents,p_valid_on:origin.data?.valid_on||null
+  });
+  if(created.error)throw created.error;
+  return {ok:true,code:created.data.code,valid_on:created.data.valid_on,total_cents:quote.total_cents};
+}
+async function sharedBasket(req:Request,raw:any,editing:boolean){
+  if(!(await shareAllowed(req,"shared_basket_open",40)))return {error:"rate_limited",status:429};
+  const code=shareCode(raw);if(!code)return {error:"shared_basket_not_found",status:404};
+  const r=await db.rpc("shared_basket_resolve_v1",{p_code:code,p_allow_expired:editing});
+  if(r.error)throw r.error;
+  const share=r.data;
+  if(share?.ok!==true)return {error:share?.error||"shared_basket_not_found",valid_on:share?.valid_on,status:share?.error==="shared_basket_not_found"?404:409};
+  const quote:any=await moldQuote({basket_id:share.basket_id,composition_number:share.composition_number,items:share.components,lightweight:true,share_code:code,share_editing:editing});
+  if(quote.error)return {error:quote.error,status:409};
+  await db.rpc("shared_basket_opened_v1",{p_code:code});
+  return {...quote,share_code:code,valid_on:share.valid_on,size_key:share.size_key,swaps:share.swaps,removed:share.removed};
 }
 
 async function home(priorityOnly=false){
@@ -1570,7 +1623,11 @@ async function submit(req:Request,p:any){
   if(!del){await logRejection("delivery_date_unavailable");return {error:"delivery_date_unavailable",status:409}}
   if(!pay){await logRejection("invalid_payment");return {error:"invalid_payment",status:400}}
   const stock=await reconcileOrderItemsForStock(requestedItems);
-  const items=stock.items;
+  const items=stock.items.map((item:any)=>{
+    if(item.share_code===undefined)return item;
+    const {share_code,...rest}=item,code=item.type==="basket_mold"?shareCode(share_code):"";
+    return code?{...rest,share_code:code}:rest;
+  });
   const stockAdjustment=stock.stock_adjustment;
   const adjustedItems=[...stock.adjusted_items];
   const productConflicts=adjustedItems.filter((item:StockAdjustment)=>item.kind==="product");
@@ -1721,6 +1778,10 @@ Deno.serve(async(req:Request)=>{
       const r=await basketBySize(u.searchParams.get("size_key")||"",u.searchParams.get("lightweight")==="1");
       return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"});
     }
+    if(req.method==="GET"&&action==="shared_basket"){
+      const r:any=await sharedBasket(req,u.searchParams.get("code"),u.searchParams.get("editing")==="1");
+      return json(req,r.error?{ok:false,...r}:r,r.error?r.status:200,{"Cache-Control":"no-store"});
+    }
     if(req.method==="GET"&&action==="basket"){
       const raw=txt(u.searchParams.get("basket_id"),100);
       const match=raw.match(/^([0-9a-f-]{36})@([1-6])$/i);
@@ -1759,6 +1820,7 @@ Deno.serve(async(req:Request)=>{
     }
     if(req.method==="POST"&&action==="customer_register"){const r=await registerCustomer(req,body);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
 
+    if(req.method==="POST"&&action==="share_basket"){const r:any=await shareBasket(req,body);return json(req,r.error?{ok:false,...r}:r,r.error?r.status:200,{"Cache-Control":"no-store"})}
     if(req.method==="POST"&&action==="basket_mold_quote"){const r=await moldQuote(body);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
 
 

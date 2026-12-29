@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import * as C from "../site/loja/carrinho.mjs";
-import { descricao } from "../site/loja/telas.mjs";
+import { TELAS as telas, descricao } from "../site/loja/telas.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const dados = () => ({
@@ -102,4 +102,14 @@ test("troca mostra o preço de cada produto e a conferência leva para Ver produ
   assert.doesNotMatch(telas, /"mais" : "menos"/);
   assert.equal(telas.split('"Ver produtos")').length, 3);
   assert.match(read("site/index.html"), /<dialog id="ficha"/);
+});
+
+test("Informações e Ajuda ficam no topo e dizem o que a loja confirma", () => {
+  const pagina = read("site/index.html");
+  assert.match(pagina, /id="ver-informacoes"[^>]*>Informações<\/button>\s*<button[^>]*id="pedir-ajuda"/);
+  const vazio = { cesta: null, extras: new Map(), vezes: 1 };
+  const informacoes = telas.informacoes(vazio)[0], ajuda = telas.ajuda(vazio)[0];
+  for (const parte of ["51.385.335/0001-06", "Várzea Grande", "8h às 18h", "R$\u00a075,00", "99815-0975", "instagram.com/super.cestas.dona.antonia", "privacidade.html"]) assert.ok(informacoes.includes(parte), parte);
+  assert.match(ajuda, /Editar pedido/);
+  assert.match(ajuda, /Quantas cestas iguais\?/);
 });

@@ -3720,7 +3720,8 @@ async function duplicateOrder(input: any, createdBy = "Admin") {
     const rebuilt = cartFromOrderItems(cart, sold.data || []);
     if (rebuilt.length) sourceCart = rebuilt;
   }
-  const multiplied = sourceCart.map((row: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
+  // Pedido novo tem preço de hoje: o código da cesta compartilhada não vai junto.
+  const multiplied = sourceCart.map(({ share_code: _code, ...row }: any) => ({ ...row, qty: Math.min(999, Math.round(Number(row.qty || 1) * multiplier)) }));
   const { items, swaps } = await adaptBasketsToCurrentMold(multiplied);
   delete customer.expected_total_cents;
   delete customer.coupon_code;

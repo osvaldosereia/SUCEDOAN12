@@ -1,11 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=4";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=5";
 import {
-  CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, diferentesDoGuardado, documentoValido, estimativa,
+  CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=4";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=4";
+} from "./carrinho.mjs?v=5";
+import { fazImagem, mensagem } from "./partilha.mjs?v=5";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=5";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -22,7 +23,7 @@ const S = {
   vitrine: null, categorias: null, falhouVitrine: false, verMais: false, jaTem: [], tipo: null, busca: "", achados: null,
   form: {}, fone: "", cli: null, novo: false, nomeOk: false, pedeDocumento: "", docOk: false, doc4: "", endereco: null, outro: false, dicaCep: "",
   dias: null, falhouDias: false, dia: "", pag: "", voltar: false, erro: null, conflitos: [], ajuste: 0, falhas: 0,
-  ocupado: false, enviando: false, feito: null, edicao: null, ultimo: null, ficha: null, detalhes: new Map()
+  ocupado: false, enviando: false, feito: null, edicao: null, ultimo: null, ficha: null, detalhes: new Map(), vezes: 1, partilha: null
 };
 
 /* ---------- navegação ---------- */
@@ -34,6 +35,7 @@ function rota() {
   try { h = decodeURIComponent(location.hash.slice(1)); } catch (_) { h = ""; }
   h = h.toLowerCase().replace("mais_vendidos", "mais-vendidos");
   if (h.startsWith("cesta/")) return ["cesta", h.slice(6)];
+  if (h.startsWith("codigo/")) return ["codigo", h.slice(7)];
   if (h === "monte-sua-cesta") return ["produtos"];
   if (h === "categoria/mais-vendidos") return ["tipo", "mais-vendidos"];
   if (h === "ofertas" || h === "mais-vendidos") return ["tipo", h];
@@ -56,6 +58,7 @@ const ORDEM = ["telefone", "documento", "nome", "endereco", "dia", "pagamento", 
 function permitida(tela) {
   if (tela === "pronto") return S.feito ? tela : "inicio";
   if (tela === "produto") return S.item && S.vendo ? tela : S.chaveVendo ? "cesta/" + S.chaveVendo : "inicio";
+  if (tela === "compartilhar") return S.partilha ? tela : S.chaveVendo ? "cesta/" + S.chaveVendo : "inicio";
   if (!ORDEM.includes(tela)) return tela;
   if (!S.cesta && !S.extras.size) return "inicio";
   if (tela === "nome" && (!S.novo || S.cli)) return proxima();
@@ -86,12 +89,19 @@ function pinta() {
 }
 function ver() {
   let [tela, arg] = rota();
+  // Atualizou a página ou voltou para uma cesta aberta por código: abre o código de novo.
+  const codigo = tela === "cesta" && history.state?.codigo;
+  if (codigo && S.vendo?.codigo !== codigo && !restaurando) {
+    if (S.cesta?.codigo === codigo) Object.assign(S, { chaveVendo: S.chave, vendo: S.cesta });
+    else { endereca("codigo/" + codigo, true); [tela, arg] = rota(); }
+  }
   const certa = restaurando && ORDEM.includes(tela) ? tela : permitida(tela);
   if (certa !== tela) { endereca(certa, true); [tela, arg] = rota(); }
   if (restaurando && ORDEM.includes(tela)) { endereca("inicio", true); tela = "inicio"; }
   if (tela === "cesta") abreCesta(CESTAS.some(([c]) => c === arg) ? arg : "economica");
   if (tela === "produtos" && atual !== "produtos" && !atual.startsWith("tipo")) { S.jaTem = [...S.extras.keys()]; S.busca = ""; S.achados = null; S.verMais = false; }
   if (tela === "tipo") abreTipo(arg);
+  if (tela === "codigo" && arg) abreCodigo(arg);
   if (["cesta", "produtos", "tipo"].includes(tela)) carregaVitrine();
   if (tela === "produtos" && !S.cesta) carregaCategorias();
   if (tela === "produto") carregaOpcoes();
@@ -100,7 +110,7 @@ function ver() {
   const casa = tela === "inicio" || tela === "pronto";
   document.body.dataset.tela = tela;
   document.body.classList.toggle("larga", LARGAS.has(tela));
-  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = tela === "ajuda";
+  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = tela === "ajuda"; $("ver-informacoes").hidden = tela === "informacoes";
   pinta();
   const nome = tela + (arg ? "/" + arg : "");
   if (nome !== atual) {
@@ -159,7 +169,7 @@ const naTela = (...nomes) => nomes.includes(rota()[0]);
 function salva() {
   S.ajuste = 0;
   if (restaurando) return;
-  const dados = paraGuardar(S.chave, S.cesta, S.extras);
+  const dados = paraGuardar(S.chave, S.cesta, S.extras, S.vezes);
   memoria.gravar(CHAVE_CARRINHO, dados ? JSON.stringify(dados) : null);
 }
 function carregaCesta(chave) {
@@ -178,13 +188,78 @@ function carregaCesta(chave) {
 }
 function abreCesta(chave) {
   if (S.chaveVendo === chave && (S.vendo || S.carregandoCesta)) return;
-  Object.assign(S, { chaveVendo: chave, vendo: S.cestas[chave] || null, falhouCesta: false });
+  Object.assign(S, { chaveVendo: chave, vendo: S.chave === chave && S.cesta || S.cestas[chave] || null, falhouCesta: false });
   if (S.vendo) return;
   S.carregandoCesta = true;
   carregaCesta(chave).then((cesta) => { if (S.chaveVendo === chave) S.vendo = cesta; }, () => { if (S.chaveVendo === chave) S.falhouCesta = true; })
     .finally(() => { S.carregandoCesta = false; if (naTela("cesta") && S.chaveVendo === chave) pinta(); });
 }
-const cota = (cesta, posicoes) => pedir("basket_mold_quote", { leitura: true, corpo: { basket_id: cesta.id, composition_number: cesta.composicao, lightweight: true, items: posicoesParaServidor(posicoes) } });
+const cota = (cesta, posicoes) => pedir("basket_mold_quote", { leitura: true, corpo: { basket_id: cesta.id, composition_number: cesta.composicao, lightweight: true, items: posicoesParaServidor(posicoes), ...(cesta.codigo ? { share_code: cesta.codigo, share_editing: Boolean(S.edicao) } : {}) } });
+
+/* ---------- cesta compartilhada por código ---------- */
+const doCodigo = (e) => codigoDoErro(e).startsWith("shared_basket_");
+async function buscaCodigo(codigo) {
+  const dados = await pedir("shared_basket", { params: { code: codigo, editing: S.edicao ? 1 : 0 } });
+  const cesta = lerCesta(dados, S.produtos), chave = String(dados.size_key);
+  Object.assign(cesta, { titulo: nomeCesta(chave), aceitas: cesta.posicoes, chave, codigo: dados.share_code, vale: dados.valid_on, trocas: dados.swaps || [], saiu: dados.removed || [] });
+  return cesta;
+}
+async function abreCodigo(valor) {
+  const codigo = codigoDaCesta(valor);
+  if (S.ocupado || abreCodigo.ultimo === valor) return;
+  abreCodigo.ultimo = valor;
+  S.form.codigo = String(valor).toUpperCase().slice(0, 6);
+  let aviso = "O código tem 2 letras e 2 números, como AB27. Confira na imagem.";
+  if (codigo) {
+    S.ocupado = true;
+    try {
+      const cesta = await buscaCodigo(codigo);
+      S.ocupado = false; S.form.codigo = ""; abreCodigo.ultimo = "";
+      Object.assign(S, { chaveVendo: cesta.chave, vendo: cesta, falhouCesta: false, mudando: false, repetindo: false, voltar: false });
+      window.DonaTrack?.event("page_view", { section: "cesta-compartilhada" });
+      if (naTela("codigo")) { ir("cesta/" + cesta.chave, true); history.replaceState({ ...history.state, codigo }, ""); }
+      return;
+    } catch (e) {
+      S.ocupado = false;
+      const vencida = e.dados?.valid_on;
+      aviso = codigoDoErro(e) === "shared_basket_expired" ? `O prazo desta cesta terminou${vencida ? " em " + vencida.split("-").reverse().join("/") : ""}. Escolha uma cesta na página inicial para ver o preço de hoje.`
+        : codigoDoErro(e) === "shared_basket_not_found" ? "Não achamos este código. Confira as letras e os números na imagem."
+        : codigoDoErro(e) === "rate_limited" ? LIMITE : codigoDoErro(e) ? "Esta cesta não está disponível agora. Toque em Ajuda para falar com a loja." : "Não deu para procurar agora. Confira a internet e tente de novo.";
+    }
+  }
+  if (naTela("codigo")) falha(aviso, "codigo");
+}
+// O prazo terminou com a cesta já no pedido: ficam os mesmos produtos, com o preço de hoje.
+async function semCodigo() {
+  const { codigo } = S.cesta, vista = S.vendo === S.cesta;
+  zera(S.cestas[S.chave]);
+  await monta({ tamanho: S.chave, itens: S.cesta.posicoes.map(({ pos, tem }) => ({ pos, tem })), extras: S.extras, vezes: S.vezes, codigo: "" });
+  if (vista) S.vendo = S.cesta;
+  salva();
+  return `O prazo do código ${codigo} terminou. O valor agora é o de hoje: ${reais(total(S))}. Confira e toque de novo.`;
+}
+function preparaPartilha() {
+  const cesta = S.vendo, produtos = cesta.posicoes.flatMap((p) => p.tem).map((o) => ({ q: o.q, nome: S.produtos.get(o.id)?.nome || "Produto", foto: S.produtos.get(o.id)?.foto || "" }));
+  if (S.partilha?.url) URL.revokeObjectURL(S.partilha.url);
+  const p = S.partilha = { titulo: cesta.titulo };
+  (async () => {
+    const r = await pedir("share_basket", { leitura: true, corpo: { basket_id: cesta.id, composition_number: cesta.composicao, items: posicoesParaServidor(cesta.posicoes), ...(cesta.codigo ? { share_code: cesta.codigo } : {}) } });
+    Object.assign(p, { codigo: r.code, vale: r.valid_on, centavos: r.total_cents });
+    p.arquivo = await fazImagem({ ...p, produtos });
+    p.url = URL.createObjectURL(p.arquivo);
+    try { p.direto = matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files: [p.arquivo] })); } catch (_) { p.direto = false; }
+  })().catch(() => { p.falhou = true; }).finally(() => { if (S.partilha === p && naTela("compartilhar")) pinta(); });
+}
+async function manda() {
+  const p = S.partilha, texto = mensagem(p.titulo, p.centavos, p.codigo, p.vale);
+  window.DonaTrack?.event("page_view", { section: "compartilhou-cesta" });
+  if (p.direto) {
+    try { return await navigator.share({ files: [p.arquivo], text: texto }); }
+    catch (e) { if (e?.name === "AbortError") return; p.direto = false; pinta(); }
+  }
+  const link = "https://wa.me/?text=" + encodeURIComponent(texto);
+  if (!window.open(link, "_blank")) location.href = link;
+}
 
 // Toque numa troca: o valor muda na hora e o servidor confere logo em seguida. Se ele não aceitar, a cesta volta como estava.
 function mexe(posicoes) {
@@ -212,7 +287,8 @@ async function confere(cesta) {
     cesta.pendente = false;
   } catch (e) {
     if (vez !== cesta.vez) return;
-    if (codigoDoErro(e)) {
+    if (doCodigo(e) && cesta === S.cesta) S.erro = { texto: await semCodigo() };
+    else if (codigoDoErro(e)) {
       cesta.posicoes = cesta.aceitas;
       cesta.total = estimativa(cesta, S.produtos);
       cesta.pendente = false;
@@ -223,6 +299,18 @@ async function confere(cesta) {
   if (naTela("cesta", "produto", "conferir")) pinta();
 }
 
+// A cesta que está na tela passa a ser a do pedido. Cesta nova sempre começa com 1.
+function poe() {
+  if (S.cesta !== S.vendo) S.vezes = 1;
+  Object.assign(S, { chave: S.chaveVendo, cesta: S.vendo, mudando: false });
+  salva();
+}
+function mudaVezes(passo) {
+  S.vezes = Math.max(1, Math.min(MAXIMO_DE_CESTAS, S.vezes + passo));
+  S.erro = null;
+  salva(); pinta();
+  (document.querySelector(`[data-a="${passo < 0 ? "menoscesta" : "maiscesta"}"]:not(:disabled)`) || document.querySelector(".quantas button:not(:disabled)"))?.focus({ preventScroll: true });
+}
 function mudaExtra(id, passo) {
   const produto = S.extras.get(id) || S.produtos.get(id);
   if (!produto) return;
@@ -259,7 +347,17 @@ async function monta(guardado) {
   guardado.extras.forEach((e, id) => { if (!S.produtos.has(id)) S.produtos.set(id, e); });
   const avisos = [];
   if (guardado.tamanho) {
-    const cesta = await carregaCesta(guardado.tamanho), diferentes = diferentesDoGuardado(cesta, guardado.itens);
+    let cesta = null;
+    if (guardado.codigo) {
+      try { cesta = await buscaCodigo(guardado.codigo); } catch (e) {
+        if (!doCodigo(e)) throw e;
+        avisos.push(`O prazo do código ${guardado.codigo} terminou. O valor agora é o de hoje.`);
+      }
+    }
+    cesta ||= await carregaCesta(guardado.tamanho);
+    // Produto que acabou já foi trocado pelo servidor: a posição dele fica como veio agora.
+    const acabou = new Set([...(cesta.trocas || []), ...(cesta.saiu || [])].map((t) => t.from_id));
+    const diferentes = diferentesDoGuardado(cesta, guardado.itens).filter((i) => !i.tem.some((o) => acabou.has(o.id)));
     if (diferentes.length) {
       const novas = cesta.posicoes.map((p) => { const d = diferentes.find((i) => i.pos === p.pos); return d ? { ...p, tem: d.tem } : p; });
       try {
@@ -271,16 +369,23 @@ async function monta(guardado) {
         avisos.push("Uma troca que você tinha feito não está mais disponível. Confira a lista.");
       }
     }
-    Object.assign(S, { chave: guardado.tamanho, cesta });
+    Object.assign(S, { chave: guardado.tamanho, cesta, vezes: guardado.vezes });
   }
   const sumiram = await atualizaExtras();
   if (sumiram.length) avisos.push("Acabou e saiu do pedido: " + sumiram.join(", ") + ".");
   return avisos.join(" ");
 }
+function zera(c) {
+  if (!c) return;
+  clearTimeout(c.relogio);
+  Object.assign(c, { vez: (c.vez || 0) + 1, posicoes: c.posicoes.map((p) => ({ ...p, tem: p.vem })), total: c.preco, pendente: false });
+  c.aceitas = c.posicoes;
+}
 function limpaCarrinho() {
-  Object.values(S.cestas).forEach((c) => { clearTimeout(c.relogio); c.vez = (c.vez || 0) + 1; c.posicoes = c.posicoes.map((p) => ({ ...p, tem: p.vem })); c.aceitas = c.posicoes; c.total = c.preco; c.pendente = false; });
+  Object.values(S.cestas).forEach(zera);
+  if (S.vendo?.codigo) Object.assign(S, { vendo: null, chaveVendo: "" });
   S.extras.clear();
-  Object.assign(S, { chave: "", cesta: null, repetindo: false, mudando: false, voltar: false, conflitos: [], falhas: 0, jaTem: [] });
+  Object.assign(S, { chave: "", cesta: null, vezes: 1, repetindo: false, mudando: false, voltar: false, conflitos: [], falhas: 0, jaTem: [] });
   salva();
 }
 
@@ -506,7 +611,7 @@ function mensagemLoja() {
   if (!S.cesta && !S.extras.size) return "Olá! Estou no site e quero ajuda para fazer um pedido.";
   const linhas = ["Olá! Estou no site e quero ajuda com este pedido:", ""];
   const limpa = (html) => html.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-  if (S.cesta) linhas.push("*" + S.cesta.titulo + "*", ...mudancas(S.cesta.posicoes).map((m) => "• " + limpa(fraseMudanca(S, m))));
+  if (S.cesta) linhas.push("*" + (S.vezes > 1 ? S.vezes + " cestas iguais: " : "") + S.cesta.titulo + "*" + (S.cesta.codigo ? " (código " + S.cesta.codigo + ")" : ""), ...mudancas(S.cesta.posicoes).map((m) => "• " + limpa(fraseMudanca(S, m))));
   S.extras.forEach((e) => linhas.push("+ " + e.q + " " + e.nome));
   linhas.push("", "Total: " + reais(total(S)).replace("\u00a0", " "));
   if (S.dia) linhas.push("Entrega: " + nomeDoDia(S.dia).join(", "));
@@ -528,7 +633,7 @@ async function envia() {
     if (S.erro) return mostra(S.erro.texto);
     if (total(S) !== antes) return mostra("O total mudou para " + reais(total(S)) + ". Confira e toque de novo.");
   }
-  const esperado = total(S), itens = itensDoPedido(S.cesta, S.extras), a = S.endereco;
+  const esperado = total(S), itens = itensDoPedido(S.cesta, S.extras, S.vezes), a = S.endereco;
   try {
     const r = await pedir("submit_order", { corpo: {
       whatsapp_phone: S.cli.phone || S.fone, delivery_date: S.dia, payment_method: S.pag, expected_total_cents: esperado, visitor_id: visitante(),
@@ -542,7 +647,7 @@ async function envia() {
     const pago = Number.isFinite(Number(r.total_cents ?? NaN)) ? Number(r.total_cents) : esperado, codigo = String(r.order_number || S.edicao?.orderNumber || "").slice(0, 24);
     const link = window.DonaMyOrders?.safeTrackingUrl(r.order_public_url) || "";
     if (link) window.DonaMyOrders.save({ code: codigo, url: link, totalCents: pago });
-    S.feito = { codigo, link, total: pago, dia: nomeDoDia(S.dia).join(", "), pag: nomePagamento(S.pag), editado: Boolean(S.edicao) };
+    S.feito = { cestas: S.cesta && S.vezes > 1 ? S.vezes + " cestas iguais: " + S.cesta.titulo : "", codigo, link, total: pago, dia: nomeDoDia(S.dia).join(", "), pag: nomePagamento(S.pag), editado: Boolean(S.edicao) };
     memoria.gravar(CHAVE_ULTIMO, JSON.stringify(paraGuardar(S.chave, S.cesta, S.extras)));
     if (S.edicao) { window.DonaOrderEdit?.clear(); S.edicao = null; }
     limpaCarrinho();
@@ -556,6 +661,7 @@ async function envia() {
       S.ajuste = dados.actual_total_cents - total(S);
       return mostra(`O total mudou de ${reais(esperado)} para ${reais(dados.actual_total_cents)}. O pedido ainda não foi feito. Confira e toque de novo.`);
     }
+    if (doCodigo(e) && S.cesta?.codigo) return mostra(await semCodigo());
     if (codigo === "delivery_date_unavailable") {
       Object.assign(S, { enviando: false, dia: "", dias: null });
       ir("dia");
@@ -585,9 +691,11 @@ const A = {
     Number(history.state?.n || 0) > 0 ? history.back() : ir("inicio");
   },
   ajuda: () => ir("ajuda"),
+  informacoes: () => ir("informacoes"),
   zap: () => { const link = linkWhatsapp(mensagemLoja()); if (!window.open(link, "_blank")) location.href = link; },
 
-  abrir: (v) => { Object.assign(S, { mudando: false, repetindo: false, voltar: false }); ir("cesta/" + v); },
+  // Cesta de um código que a pessoa só olhou não toma o lugar da cesta normal.
+  abrir: (v) => { if (S.vendo?.codigo && S.vendo !== S.cesta) S.chaveVendo = ""; Object.assign(S, { mudando: false, repetindo: false, voltar: false }); ir("cesta/" + v); },
   tentar: () => { S.chaveVendo = ""; ver(); },
   continuar: () => proxima() === "conferir" ? ir("conferir") : S.cesta ? A.abrir(S.chave) : ir("produtos"),
   esvaziar: () => { if (window.confirm("Tirar tudo do pedido e começar de novo?")) { limpaCarrinho(); ver(); } },
@@ -598,7 +706,7 @@ const A = {
     const botao = document.querySelector('[data-a="repetir"]');
     if (botao) { botao.disabled = true; botao.lastChild.textContent = "Carregando…"; }
     try {
-      const aviso = await monta(S.ultimo);
+      const aviso = await monta({ ...S.ultimo, vezes: 1, codigo: "" });
       salva();
       S.repetindo = Boolean(S.cesta);
       ir(S.cesta ? "cesta/" + S.chave : "produtos");
@@ -607,15 +715,15 @@ const A = {
   },
 
   quero: () => {
-    Object.assign(S, { chave: S.chaveVendo, cesta: S.vendo, mudando: false });
-    salva();
-    if (S.voltar) return segue();
+    poe();
+    // Quem veio pelo código já escolheu: vai direto para o telefone.
+    if (S.voltar || S.cesta.codigo) return segue();
     ir("produtos");
   },
   mudar: () => { S.mudando = true; S.erro = null; ver(); scrollTo(0, 0); $("h")?.focus({ preventScroll: true }); },
   fimmudar: () => { S.mudando = false; if (S.voltar) return segue(); S.erro = null; ver(); scrollTo(0, 0); $("h")?.focus({ preventScroll: true }); },
   original: () => mexe(S.vendo.posicoes.map((p) => ({ ...p, tem: p.vem }))),
-  outros: () => { Object.assign(S, { chave: S.chaveVendo, cesta: S.vendo, mudando: false }); salva(); ir("produtos"); },
+  outros: () => { poe(); ir("produtos"); },
   item: (v) => {
     const [pos, id] = v.split("|");
     Object.assign(S, { item: { pos, id }, mistura: S.vendo.posicoes.find((p) => p.pos === pos).tem.length > 1 });
@@ -644,6 +752,11 @@ const A = {
   },
   opcoes: () => { carregaOpcoes(true); pinta(); },
   fimitem: () => history.back(),
+
+  abrecodigo: () => { const v = String(S.form.codigo || "").trim(); if (!codigoDaCesta(v)) return falha("O código tem 2 letras e 2 números, como AB27. Confira na imagem.", "codigo"); abreCodigo.ultimo = ""; ir("codigo/" + codigoDaCesta(v)); },
+  compartilhar: () => { preparaPartilha(); naTela("compartilhar") ? pinta() : ir("compartilhar"); },
+  manda,
+  menoscesta: () => mudaVezes(-1), maiscesta: () => mudaVezes(1),
 
   mais1: (v) => mudaExtra(v, 1), menos1: (v) => mudaExtra(v, -1),
   limpa: () => { S.busca = ""; $("busca").value = ""; procura(); $("busca").focus(); },
@@ -711,7 +824,7 @@ const A = {
   pag: (v) => { S.pag = v; segue(); }, fimpagamento: segue,
   editar: (v) => {
     S.voltar = true; S.conflitos = [];
-    if (v === "cesta") { S.mudando = false; return ir("cesta/" + S.chave); }
+    if (v === "cesta") { Object.assign(S, { mudando: false, chaveVendo: S.chave, vendo: S.cesta }); return ir("cesta/" + S.chave); }
     if (v === "endereco") S.outro = !S.cli.addresses.length;
     ir(v);
   },
@@ -756,6 +869,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.target.tagName !== "INPUT" || e.target.type === "checkbox") return;
   e.preventDefault();
   if (e.target.id === "busca") return e.target.blur();
+  if (e.target.id === "codigo") return A.abrecodigo();
   $("pe").querySelector(".pri")?.click();
 });
 document.addEventListener("change", (e) => { if (e.target.id === "secao") { A.secao(e.target.value); $("secao")?.focus({ preventScroll: true }); } });
