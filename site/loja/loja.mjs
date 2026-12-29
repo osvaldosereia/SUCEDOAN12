@@ -110,7 +110,7 @@ function ver() {
   const casa = tela === "inicio" || tela === "pronto";
   document.body.dataset.tela = tela;
   document.body.classList.toggle("larga", LARGAS.has(tela));
-  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = tela === "ajuda";
+  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = tela === "ajuda"; $("ver-informacoes").hidden = tela === "informacoes";
   pinta();
   const nome = tela + (arg ? "/" + arg : "");
   if (nome !== atual) {
@@ -691,6 +691,7 @@ const A = {
     Number(history.state?.n || 0) > 0 ? history.back() : ir("inicio");
   },
   ajuda: () => ir("ajuda"),
+  informacoes: () => ir("informacoes"),
   zap: () => { const link = linkWhatsapp(mensagemLoja()); if (!window.open(link, "_blank")) location.href = link; },
 
   // Cesta de um código que a pessoa só olhou não toma o lugar da cesta normal.

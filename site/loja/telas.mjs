@@ -12,6 +12,18 @@ export const PAGAMENTOS = [
   ["Cartão alimentação/refeição", "Vale-alimentação", "Alelo, Sodexo, Pluxee, Caju, Flash, iFood, Atacadão e Assaí"],
   ["Dinheiro", "Dinheiro", ""]
 ];
+const HORARIO = ["segunda a sexta, das 8h às 18h", "sábado, das 8h às 12h"];
+const DUVIDAS = [
+  ["Como faço o pedido?", "<ol><li>Escolha a cesta e toque em <b>Quero esta cesta</b>.</li><li>Se quiser, leve mais algum produto.</li><li>Coloque o seu WhatsApp e o endereço.</li><li>Escolha o dia da entrega e como vai pagar.</li><li>Confira tudo e toque em <b>Fazer o pedido</b>.</li></ol>"],
+  ["Posso trocar produtos da cesta?", "<p>Pode. Abra a cesta e toque em <b>Quero trocar algum produto</b>. Dá para trocar, tirar ou mudar a quantidade. O valor novo aparece na hora.</p>"],
+  ["Quero mais de uma cesta igual", "<p>Na última tela, em <b>Quantas cestas iguais?</b>, toque no <b>+</b>. Vai até 10 cestas. Para mais, fale com a gente no WhatsApp.</p>"],
+  ["Recebi uma cesta com código", "<p>No início do site, embaixo das cestas, digite o código que está na imagem, com 2 letras e 2 números. A cesta abre com os mesmos produtos e o mesmo preço, até o dia escrito na imagem.</p>"],
+  ["Quando e como eu pago?", "<p>No site você não paga nada. No Pix, a chave chega no WhatsApp. Dinheiro, cartão e vale-alimentação são na entrega.</p>"],
+  ["Quanto custa a entrega?", "<p>Nada. A entrega é <b>grátis</b> em Cuiabá e Várzea Grande.</p>"],
+  ["Meu pedido chegou na loja?", "<p>A confirmação chega no seu WhatsApp em alguns minutos. Se não chegar, toque em <b>Falar no WhatsApp</b>, aqui embaixo.</p>"],
+  ["Quero mudar ou cancelar o pedido", "<p>Abra o link do pedido que chegou no WhatsApp e toque em <b>Editar pedido</b>. Dá para mudar até a loja começar a separar. Para cancelar, fale com a gente.</p>"],
+  ["Veio produto errado ou com defeito", "<p>Mande uma foto no WhatsApp com o número do pedido. A equipe resolve com você.</p>"]
+];
 export const nomePagamento = (valor) => (PAGAMENTOS.find(([v]) => v === valor) || ["", ""])[1];
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const SUGESTOES = 8;
@@ -270,8 +282,27 @@ ${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaEx
 <p>A confirmação chega no seu WhatsApp em alguns minutos.</p>${f.link ? `<a class="mais" href="${E(f.link)}">Acompanhar o meu pedido</a>` : ""}<button type="button" class="mais fraco" data-a="zap">Falar com a loja no WhatsApp</button>`, botao("Voltar para o início", "inicio")];
   },
 
+  // Dúvidas abertas uma por vez: a tela fica curta e a pessoa acha rápido o que procura.
   ajuda(S) {
-    return [`${h1("Quer ajuda para pedir?")}<p>Uma pessoa da Dona Antônia continua o pedido com você pelo WhatsApp.</p>${S.cesta || S.extras.size ? "<p><b>O que você já escolheu vai escrito na mensagem.</b> Você não perde nada.</p>" : ""}<p>O número da loja é <b class="nq">(65) 99815-0975</b>.</p><h2>Mais de 10 cestas?</h2><p>Para empresas e doações, fale com a gente e combinamos o seu pedido.</p>`, botao("Abrir o WhatsApp", "zap") + segundo("Voltar para a loja", "tras")];
+    const tem = S.cesta || S.extras.size;
+    return [`${h1("Como podemos ajudar?")}<p>Toque na sua dúvida para ver a resposta.</p>
+<div class="duvidas">${DUVIDAS.map(([p, r]) => `<details name="duvida"><summary>${p}</summary><div>${r}</div></details>`).join("")}</div>
+<div class="gente"><h2>Prefere falar com uma pessoa?</h2><p>A equipe da Dona Antônia continua o pedido com você pelo WhatsApp <b class="nq">(65) 99815-0975</b>.</p>${tem ? "<p><b>O que você já escolheu vai escrito na mensagem.</b> Você não perde nada.</p>" : ""}<p class="soft">Atendemos ${HORARIO.join("; ")}.</p></div>`,
+      botao("Falar no WhatsApp", "zap")];
+  },
+
+  informacoes() {
+    const bloco = (titulo, texto) => `<section class="inf"><h2>${titulo}</h2>${texto}</section>`;
+    return [`${h1("Informações da loja")}<p>A Dona Antônia vende cestas básicas e produtos de mercado pela internet, com entrega na sua casa.</p>
+<div class="infs">${bloco("Entrega", "<p><b>Grátis</b> em Cuiabá e Várzea Grande.</p><p>Você escolhe o dia na hora do pedido, e avisamos no WhatsApp quando sair para entrega.</p>")}
+${bloco("Pagamento", `<p><b>Você não paga nada no site.</b></p><ul>${PAGAMENTOS.map(([, nome, dica]) => `<li><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}</li>`).join("")}</ul>`)}
+${bloco("Atendimento", `<ul>${HORARIO.map((h) => `<li>${h.charAt(0).toUpperCase() + h.slice(1)}</li>`).join("")}<li>Domingo e feriado: fechado</li></ul><p>Pelo site você pode pedir a qualquer hora.</p>`)}
+${bloco("Pedido mínimo", `<p>${R(MINIMO_CENTAVOS)}, com cesta ou só com produtos.</p><p>Mais de 10 cestas, para empresa ou doação? Combine pelo WhatsApp.</p>`)}
+${bloco("Onde ficamos", "<p>Bairro Nossa Senhora Aparecida, região do Coxipó, em Cuiabá, Mato Grosso.</p>")}
+${bloco("Fale com a gente", `<p><a href="https://wa.me/5565998150975" target="_blank" rel="noopener">WhatsApp (65) 99815-0975</a></p>`)}
+${bloco("Dados da empresa", '<p>Super Cestas Dona Antonia LTDA<br>CNPJ <span class="nq">51.385.335/0001-06</span></p>')}
+${bloco("Seus dados", '<p>Usamos os seus dados para entregar o pedido e emitir a nota fiscal. Não vendemos nem repassamos.</p><p><a href="privacidade.html">Ler sobre privacidade</a></p>')}</div>`,
+      botao("Falar no WhatsApp", "zap")];
   }
 };
 // Texto do cadastro sem o que não ajuda quem compra: código de barras e textos só com abreviações em maiúsculas.
