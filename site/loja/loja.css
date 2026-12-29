@@ -1,10 +1,8 @@
-/* Loja da Dona Antônia: letra grande, botões grandes, uma coisa por tela. */
+/* Loja da Dona Antônia: letra fácil de ler, botões grandes, uma coisa por tela. */
 @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 400; font-display: swap; src: url(../assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; font-display: swap; src: url(../assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2"); }
 :root { --w: #7e3029; --w2: #64241f; --ink: #2b1c18; --soft: #5f4d47; --line: #dccfc8; --campo: #927d75; --tint: #fbf3ee; --ok: #176c3f; --okt: #e9f5ee; --mal: #b3261e; --malt: #fdecea; }
-html { font-size: 19px; -webkit-text-size-adjust: 100%; }
-html.g1 { font-size: 22px; }
-html.g2 { font-size: 25px; }
+html { font-size: 17px; -webkit-text-size-adjust: 100%; }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; margin: 0; background: #fff; color: var(--ink); color-scheme: light; font: 1rem/1.4 "Atkinson Hyperlegible", Verdana, sans-serif; overflow-x: clip; }
@@ -14,10 +12,10 @@ button:disabled { cursor: default; }
 :focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
 h1:focus { outline: 0; }
 
-.cab { position: sticky; top: 0; z-index: 3; background: #fff; border-bottom: 1px solid var(--line); font-size: 18px; }
+.cab { position: sticky; top: 0; z-index: 3; background: #fff; border-bottom: 1px solid var(--line); font-size: 16px; }
 .cab > div { display: flex; align-items: center; gap: 8px; max-width: 1080px; margin: auto; padding: 8px 12px; }
 .cab .vao { flex: 1; }
-.cab button { min-height: 50px; padding: 0 13px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; white-space: nowrap; }
+.cab button { min-height: 46px; padding: 0 13px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; white-space: nowrap; }
 .cab #pedir-ajuda { border-color: var(--ok); color: var(--ok); }
 .cab #marca { display: block; line-height: 0; }
 .cab #marca img { width: 158px; height: auto; }
@@ -32,7 +30,7 @@ s { color: var(--soft); }
 .dica { margin: 6px 0 0; font-size: .95rem; }
 .conta { margin-top: 12px; }
 .nq { white-space: nowrap; }
-.big { font-size: 1.45rem; font-weight: 700; color: var(--w); white-space: nowrap; }
+.big { font-size: 1.35rem; font-weight: 700; color: var(--w); white-space: nowrap; }
 .big.carregando { font-size: 1rem; color: var(--soft); }
 .espera { margin: 18px 0; color: var(--soft); }
 .aviso, .erro { margin: 14px 0; padding: 12px 14px; border-radius: 12px; font-weight: 700; }
@@ -50,7 +48,7 @@ s { color: var(--soft); }
 .cesta { display: grid; grid-template-columns: 134px minmax(0, 1fr); align-items: stretch; width: 100%; margin: 0 0 12px; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 16px; background: #fff; text-align: left; }
 .cesta img { display: block; width: 100%; height: 100%; min-height: 7rem; object-fit: cover; }
 .cesta > span { display: flex; flex-direction: column; justify-content: center; padding: 10px 12px; }
-.cesta b { font-size: 1.25rem; line-height: 1.2; }
+.cesta b { font-size: 1.2rem; line-height: 1.2; }
 .cesta .big small { display: block; color: var(--soft); font-size: 1rem; font-weight: 700; line-height: 1.2; }
 .cesta em { font-style: normal; font-weight: 700; color: var(--ok); }
 .cesta u { font-weight: 700; color: var(--w); text-decoration: none; }
@@ -66,12 +64,12 @@ s { color: var(--soft); }
 .lin .t em { display: block; font-style: normal; font-weight: 700; color: var(--ok); }
 .lin .m { flex: none; padding: 9px 11px; border: 2px solid var(--w); border-radius: 10px; color: var(--w); font-weight: 700; }
 .lin .ac { flex: none; }
-.lin .add { min-height: 52px; padding: 0 13px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-weight: 700; }
+.lin .add { min-height: 48px; padding: 0 13px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-weight: 700; }
 .lin.fora .t > span { color: var(--soft); text-decoration: line-through; }
 .lin.fora .im { opacity: .35; }
 
 .qt { display: flex; align-items: center; flex: none; }
-.qt button { width: 52px; height: 52px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-size: 1.5rem; font-weight: 700; line-height: 1; }
+.qt button { width: 48px; height: 48px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-size: 1.5rem; font-weight: 700; line-height: 1; }
 .qt button:disabled { border-color: var(--line); color: #a3938d; }
 .qt b { min-width: 2.1rem; font-size: 1.25rem; text-align: center; }
 .qt.gr { justify-content: center; gap: 12px; margin: 8px 0; }
@@ -88,7 +86,7 @@ s { color: var(--soft); }
 
 label, legend { display: block; margin: 16px 0 6px; padding: 0; font-weight: 700; }
 fieldset { margin: 0; padding: 0; border: 0; }
-input:not([type="checkbox"]), select { width: 100%; min-height: 60px; padding: 0 14px; border: 2px solid var(--campo); border-radius: 12px; background: #fff; font-size: 1.2rem; }
+input:not([type="checkbox"]), select { width: 100%; min-height: 54px; padding: 0 14px; border: 2px solid var(--campo); border-radius: 12px; background: #fff; font-size: 1.1rem; }
 input[aria-invalid="true"] { border-color: var(--mal); }
 select { font-size: 1rem; }
 .marca { display: flex; align-items: flex-start; gap: 12px; margin-top: 18px; font-weight: 400; }
@@ -138,9 +136,9 @@ body:not([data-tela="inicio"]) .rodape { display: none; }
 #pe { position: sticky; bottom: 0; z-index: 2; background: #fff; border-top: 2px solid var(--line); }
 #pe:empty { display: none; }
 #pe > div { max-width: 620px; margin: auto; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
-.pri { width: 100%; min-height: 60px; padding: 8px 14px; border: 2px solid var(--w); border-radius: 14px; background: var(--w); color: #fff; font-size: 1.15rem; font-weight: 700; }
+.pri { width: 100%; min-height: 54px; padding: 8px 14px; border: 2px solid var(--w); border-radius: 14px; background: var(--w); color: #fff; font-size: 1.15rem; font-weight: 700; }
 .pri:disabled { border-color: #b9a49d; background: #b9a49d; }
-.sec { width: 100%; min-height: 54px; margin-top: 8px; padding: 6px 14px; border: 2px solid var(--w); border-radius: 14px; background: #fff; color: var(--w); font-size: 1.05rem; font-weight: 700; }
+.sec { width: 100%; min-height: 50px; margin-top: 8px; padding: 6px 14px; border: 2px solid var(--w); border-radius: 14px; background: #fff; color: var(--w); font-size: 1.05rem; font-weight: 700; }
 .tot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .nx, .fal { margin: 0 0 6px; font-weight: 700; }
 .nx { color: var(--ok); }
@@ -148,7 +146,7 @@ body:not([data-tela="inicio"]) .rodape { display: none; }
 
 .order-edit-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; padding: 10px 16px; background: #fff3cd; color: #4a3500; }
 .order-edit-banner button { min-height: 48px; padding: 0 14px; border: 2px solid #4a3500; border-radius: 10px; background: #fff; font-weight: 700; }
-#privacy-notice { font-family: inherit !important; font-size: 17px !important; }
+#privacy-notice { font-family: inherit !important; font-size: 16px !important; }
 #privacy-notice button { min-height: 48px; }
 
 @media (hover: hover) {
@@ -159,17 +157,7 @@ body:not([data-tela="inicio"]) .rodape { display: none; }
 @media (max-width: 360px) {
   .cesta { grid-template-columns: 108px minmax(0, 1fr); }
   .cesta b { font-size: 1.15rem; }
-  html.g1 .lin { flex-wrap: wrap; }
-  html.g1 .lin .t { flex-basis: 55%; }
-  html.g1 .lin .ac, html.g1 .lin .m, html.g1 .lin > .qt { margin-left: auto; }
   .cab #marca img { width: 128px; }
-}
-@media (max-width: 480px) {
-  html.g2 .cesta { grid-template-columns: minmax(0, 1fr); }
-  html.g2 .cesta img { height: 9rem; }
-  html.g2 .lin { flex-wrap: wrap; }
-  html.g2 .lin .t { flex-basis: 55%; }
-  html.g2 .lin .ac, html.g2 .lin .m, html.g2 .lin > .qt { margin-left: auto; }
 }
 @media (min-width: 760px) {
   main { padding-top: 28px; }
