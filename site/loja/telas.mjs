@@ -1,7 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=5";
-import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=5";
-import { dataBr } from "./partilha.mjs?v=5";
+import { texto as E, reais as R } from "./api.mjs?v=6";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=6";
+import { dataBr } from "./partilha.mjs?v=6";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -58,7 +58,7 @@ export function acaoExtra(S, p) {
 }
 const precoLinha = (p) => `${p.antes > p.preco ? `<s>${R(p.antes)}</s> ` : ""}<b>${R(p.preco)}</b>`;
 // A lupa avisa que tocar na foto abre a tela do produto.
-const fotoVer = (p) => `<span class="lupa">${foto(p)}</span>`;
+const fotoVer = (p, lado = 68) => `<span class="lupa">${foto(p, lado)}</span>`;
 export const linhaProduto = (S, p) => `<div class="lin" data-product-row="${p.id}"><button type="button" class="ver" data-a="ficha" data-v="${p.id}" aria-haspopup="dialog">${fotoVer(p)}<span class="t">${E(p.nome)}<small>${precoLinha(p)}</small></span></button><span class="ac">${acaoExtra(S, p)}</span></div>`;
 const linhas = (S, lista) => `<div class="grade">${lista.map((p) => linhaProduto(S, p)).join("")}</div>`;
 
@@ -113,16 +113,30 @@ export function resultadoBusca(S) {
   return `<p class="conta">${S.achados.mais ? `Mostrando os ${S.achados.lista.length} primeiros` : plural(S.achados.lista.length, "produto", "produtos")}</p>${linhas(S, S.achados.lista)}`;
 }
 
-function linhasDaCesta(S, c) {
+// A lista da cesta vem separada por tipo, para a pessoa conferir uma parte de cada vez.
+export function tipoDoGrupo(grupo) {
+  if (/sabonete|papel hig|creme dental|escova|shampoo|desodorante|fralda|absorvente/i.test(grupo)) return "Higiene";
+  if (/lava-?roupa|sab[aã]o|amaciante|sanit[aá]ria|desinfetante|detergente|palha de a[cç]o|limpeza|inseticida/i.test(grupo)) return "Limpeza";
+  return "Alimentos";
+}
+// "85 g" não pode quebrar no meio da linha.
+const medidaJunta = (nome) => nome.replace(/(\d) (kg|g|ml|l|m|un|rolos)\b/gi, "$1\u00a0$2");
+function listaDaCesta(S, c) {
+  return ["Alimentos", "Higiene", "Limpeza"].map((tipo) => {
+    const posicoes = c.posicoes.filter((p) => tipoDoGrupo(p.grupo) === tipo), html = linhasDaCesta(S, c, posicoes);
+    return html ? `<h2 class="tipo">${tipo}</h2><div class="grade vem">${html}</div>` : "";
+  }).join("");
+}
+function linhasDaCesta(S, c, posicoes) {
   const muda = S.mudando, marca = new Map();
   mudancas(c.posicoes).forEach((m) => marca.set(m.pos + "|" + m.id, m));
-  return c.posicoes.flatMap((p) => {
+  return posicoes.flatMap((p) => {
     const ids = p.tem.map((o) => ({ ...o }));
     p.vem.forEach((o) => { if (!ids.some((t) => t.id === o.id) && marca.get(p.pos + "|" + o.id)?.tipo === "tirou") ids.push({ id: o.id, q: 0, vinha: o.q }); });
     return ids.map((o) => {
       const m = marca.get(p.pos + "|" + o.id), produto = S.produtos.get(o.id), fora = !o.q;
       const aviso = !m ? "" : m.tipo === "tirou" ? "Você tirou" : m.tipo === "trocou" ? "Você trocou" : m.tipo === "colocou" ? "Você colocou" : `Vinham ${m.qAntes}`;
-      const dentro = `${muda ? foto(produto) : fotoVer(produto)}<span class="t"><span><b>${fora ? o.vinha : o.q}</b> ${E(produto?.nome || "Produto")}</span>${aviso ? `<em>${aviso}</em>` : ""}</span>`;
+      const dentro = `${muda ? foto(produto, 84) : fotoVer(produto, 84)}<span class="t"><span>${medidaJunta(E(produto?.nome || "Produto"))}</span>${fora ? "" : `<span class="quanto">Quantidade: <b>${o.q}</b></span>`}${aviso ? `<em>${aviso}</em>` : ""}</span>`;
       return muda
         ? `<button type="button" class="lin ${fora ? "fora" : ""}" data-a="item" data-v="${p.pos}|${o.id}">${dentro}<span class="m">Mudar</span></button>`
         : `<button type="button" class="lin ${fora ? "fora" : ""}" data-a="ficha" data-v="${p.pos}|${o.id}" aria-haspopup="dialog">${dentro}</button>`;
@@ -160,7 +174,7 @@ ${!tem && S.ultimo ? `<button class="rep" type="button" data-a="repetir"><b>Já 
     const troca = S.cesta && S.chave !== S.chaveVendo && !S.mudando;
     const rodape = (rotulo, acao, mais = "") => linhaTotal(total(S, c)) + botao(rotulo, acao, vazia || !c.aVenda ? "disabled" : "") + mais;
     return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : `Vêm ${unidades(c)} produtos. Confira a lista:`}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${doCodigo(c)}${c.aVenda ? vazia ? "" : `<button type="button" class="mais manda" data-a="compartilhar">${ICONE_MANDAR}Compartilhar esta cesta</button>` : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
-${erroSolto(S)}<div class="grade">${linhasDaCesta(S, c)}</div>${vazia ? '<p class="erro">Você tirou todos os produtos. Deixe pelo menos um.</p>' : ""}
+${erroSolto(S)}${listaDaCesta(S, c)}${vazia ? '<p class="erro">Você tirou todos os produtos. Deixe pelo menos um.</p>' : ""}
 ${S.mudando ? '<button type="button" class="mais" data-a="outros">Colocar outro produto</button>' + (mudou ? '<button type="button" class="mais fraco" data-a="original">Deixar a cesta como ela vem</button>' : "") : ""}`,
       S.mudando ? rodape("Pronto", "fimmudar") : rodape(S.voltar ? "Voltar para o pedido" : S.repetindo ? "Pedir igual" : mudou || c.codigo ? "Continuar" : "Quero esta cesta", "quero", segundo(mudou ? "Mudar mais algum produto" : "Quero trocar algum produto", "mudar"))];
   },
@@ -314,8 +328,10 @@ export function descricao(detalhe, nome = "") {
 export const FICHA = {
   texto(S) {
     const { id, pos } = S.ficha, p = S.produtos.get(id), d = S.detalhes.get(id), t = descricao(d, p.nome);
+    // Na cesta basta a foto grande e o nome; a descrição fica para os produtos a mais.
+    if (pos) return `<h2 id="ficha-nome" tabindex="-1">${E(p.nome)}</h2>`;
     const dados = (d?.characteristics || []).filter((c) => ["Marca", "Embalagem"].includes(c.label)).map((c) => `${E(c.label)}: <b>${E(c.value)}</b>`).join("<br>");
-    return `<h2 id="ficha-nome" tabindex="-1">${E(p.nome)}</h2>${pos ? "" : `<p class="big">${precoLinha(p)}</p>`}${t ? `<p class="desc">${E(t)}</p>` : ""}${dados ? `<p class="soft">${dados}</p>` : ""}${d === undefined ? espera("Carregando a descrição…") : ""}`;
+    return `<h2 id="ficha-nome" tabindex="-1">${E(p.nome)}</h2><p class="big">${precoLinha(p)}</p>${t ? `<p class="desc">${E(t)}</p>` : ""}${dados ? `<p class="soft">${dados}</p>` : ""}${d === undefined ? espera("Carregando a descrição…") : ""}`;
   },
   acoes(S) {
     const { id, pos } = S.ficha, p = S.produtos.get(id);

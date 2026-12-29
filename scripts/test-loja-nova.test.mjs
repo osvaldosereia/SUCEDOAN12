@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import * as C from "../site/loja/carrinho.mjs";
-import { TELAS as telas, descricao } from "../site/loja/telas.mjs";
+import { FICHA, TELAS as telas, descricao, tipoDoGrupo } from "../site/loja/telas.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const dados = () => ({
@@ -112,4 +112,19 @@ test("Informações e Ajuda ficam no topo e dizem o que a loja confirma", () => 
   for (const parte of ["51.385.335/0001-06", "Várzea Grande", "8h às 18h", "R$\u00a075,00", "99815-0975", "instagram.com/super.cestas.dona.antonia", "privacidade.html"]) assert.ok(informacoes.includes(parte), parte);
   assert.match(ajuda, /Editar pedido/);
   assert.match(ajuda, /Quantas cestas iguais\?/);
+});
+
+test("lista da cesta: separada por tipo, com a quantidade escrita e sem descrição na foto", () => {
+  assert.equal(tipoDoGrupo("Arroz"), "Alimentos");
+  assert.equal(tipoDoGrupo("Bolo, Creme de Leite, Leite Condensado..."), "Alimentos");
+  for (const g of ["Sabonete", "Papel higiênico", "Creme dental, Escova, Enxaquante bucal..."]) assert.equal(tipoDoGrupo(g), "Higiene", g);
+  for (const g of ["Lava-Roupa em Pó", "Sabão em Barra", "Amaciante", "Água Sanitária, Pedra Sanitária...", "Desinfetante, Essencia...", "Detergente, Cif, Veja...", "Palha de Aço, Pano, Balde, Vassora, Rodo"]) assert.equal(tipoDoGrupo(g), "Limpeza", g);
+  const { cesta, produtos } = nova();
+  const S = { produtos, detalhes: new Map([["arroz", { description: "Arroz branco tipo 1" }]]), extras: new Map(), vendo: cesta, chaveVendo: "mini", vezes: 1, ajuste: 0, ficha: { id: "arroz", pos: "p-arroz" } };
+  const html = telas.cesta(S)[0];
+  assert.match(html, /<h2 class="tipo">Alimentos<\/h2>/);
+  assert.doesNotMatch(html, /Higiene/);
+  assert.match(html, /Quantidade: <b>2<\/b>/);
+  assert.doesNotMatch(FICHA.texto(S), /Arroz branco/);
+  assert.match(FICHA.texto({ ...S, ficha: { id: "arroz", pos: "" } }), /Arroz branco/);
 });
