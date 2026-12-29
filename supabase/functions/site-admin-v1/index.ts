@@ -6989,6 +6989,59 @@ async function extraShelvesAdminList() {
   };
 }
 
+// Produtos em destaque na tela "Quer levar mais alguma coisa?" da loja: a dona da loja escolhe quais e em que ordem.
+const FEATURED_LIMIT = 24;
+// Resumo da tela "Hoje": só contagens, para abrir rápido.
+async function todaySummary() {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Cuiaba" }).format(new Date());
+  const count = (statuses: string[]) => db.from("orders").select("id", { count: "exact", head: true }).in("source", ORDER_SOURCES).in("status", statuses);
+  const [fresh, separating, deliver, waiting] = await Promise.all([
+    count(["storefront_received", "received"]),
+    count(["confirmed", "processing"]),
+    count(["storefront_received", "received", "confirmed", "processing", "ready", "out_for_delivery"]).eq("checkout_snapshot->delivery->>date", today),
+    db.from("conversations").select("last_inbound_at,last_outbound_at").eq("human_required", true)
+      .gte("last_inbound_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).limit(500),
+  ]);
+  for (const result of [fresh, separating, deliver, waiting]) if (result.error) throw result.error;
+  // Espera resposta: precisa de uma pessoa e a última mensagem, nas últimas 24 horas, foi do cliente.
+  const humanWaiting = (waiting.data || []).filter((row: any) => !row.last_outbound_at || Date.parse(row.last_inbound_at) > Date.parse(row.last_outbound_at)).length;
+  return { today, new_orders: fresh.count || 0, separating: separating.count || 0, deliver_today: deliver.count || 0, human_waiting: humanWaiting };
+}
+
+async function featuredProductsList() {
+  const rows = await db.from("site_featured_products").select("product_id,sort_order").order("sort_order").limit(FEATURED_LIMIT);
+  if (rows.error) throw rows.error;
+  const ids = (rows.data || []).map((row: any) => String(row.product_id));
+  if (!ids.length) return { products: [], limit: FEATURED_LIMIT };
+  const [products, stock] = await Promise.all([
+    db.from("products").select("id,name,image_url,price,offer_price,is_offer,stock,is_active").in("id", ids),
+    db.from("storefront_product_sellable_stock_v1").select("product_id,sellable_stock").in("product_id", ids),
+  ]);
+  if (products.error) throw products.error;
+  if (stock.error) throw stock.error;
+  const byId = new Map((products.data || []).map((product: any) => [String(product.id), product]));
+  const sellable = new Map((stock.data || []).map((row: any) => [String(row.product_id), Math.max(0, Number(row.sellable_stock || 0))]));
+  return {
+    limit: FEATURED_LIMIT,
+    products: ids.map((id) => byId.get(id)).filter(Boolean)
+      .map((product: any) => ({ ...product, sellable_stock: product.is_active === true ? sellable.get(String(product.id)) || 0 : 0 })),
+  };
+}
+
+async function featuredProductsSave(input: any) {
+  const raw = Array.isArray(input.product_ids) ? input.product_ids : null;
+  if (!raw) return { error: "featured_invalid", status: 400, message: "Envie a lista de destaques." };
+  const ids = raw.map((id: unknown) => uuid(id));
+  if (ids.some((id: string) => !id) || new Set(ids).size !== ids.length) return { error: "featured_invalid", status: 400, message: "A lista de destaques tem um produto repetido ou inválido." };
+  if (ids.length > FEATURED_LIMIT) return { error: "featured_too_many", status: 400, message: "O limite é de " + FEATURED_LIMIT + " destaques." };
+  const saved = await db.rpc("site_featured_products_save_v1", { p_ids: ids });
+  if (saved.error) {
+    if (String(saved.error.message || "").includes("featured_product_not_found")) return { error: "featured_product_not_found", status: 409, message: "Um dos produtos não existe mais. Atualize a página." };
+    throw saved.error;
+  }
+  return { saved: true, ...(await featuredProductsList()) };
+}
+
 async function extraShelvesAdminSave(input: any) {
   const floorsInput = Array.isArray(input.floors) ? input.floors.slice(0, 40) : null;
   const shelvesInput = Array.isArray(input.shelves) ? input.shelves.slice(0, 200) : null;
@@ -7315,6 +7368,9 @@ Deno.serve(async (req: Request) => {
     else if (req.method === "POST" && action === "extra_sections_list") result = await extraSectionsList();
     else if (req.method === "POST" && action === "extra_shelves_admin_list") result = await extraShelvesAdminList();
     else if (req.method === "POST" && action === "extra_shelves_admin_save") result = await extraShelvesAdminSave(input);
+    else if (req.method === "POST" && action === "today_summary") result = await todaySummary();
+    else if (req.method === "POST" && action === "featured_products_list") result = await featuredProductsList();
+    else if (req.method === "POST" && action === "featured_products_save") result = await featuredProductsSave(input);
     else if (req.method === "POST" && action === "builder_categories_admin_list") result = await builderCategoriesAdminList();
     else if (req.method === "POST" && action === "builder_categories_admin_save") result = await builderCategoriesAdminSave(input);
     else if (req.method === "POST" && action === "extra_section_save") result = await extraSectionSave(input);

@@ -467,12 +467,18 @@ async function basketAisles(basketId:string,compositionNumber:number){
 let extraShelvesCache:{at:number,data:any}|null=null;
 async function extraShelves(){
   if(extraShelvesCache&&Date.now()-extraShelvesCache.at<60_000)return extraShelvesCache.data;
-  const layout=await db.rpc("site_extra_shelves_v1");
+  // Destaques escolhidos no Admin, na ordem da dona da loja. Se a leitura falhar, a vitrine continua sem eles.
+  const [layout,featuredRows]=await Promise.all([
+    db.rpc("site_extra_shelves_v1"),
+    db.from("site_featured_products").select("product_id").order("sort_order").limit(24)
+  ]);
   if(layout.error)throw layout.error;
+  if(featuredRows.error)console.error("featured_products_unavailable",txt(featuredRows.error.message,120));
+  const featuredIds=(featuredRows.data||[]).map((row:any)=>String(row.product_id));
   const raw=layout.data||{};
   const floorsRaw=Array.isArray(raw.floors)?raw.floors:[];
   const offerIds=(Array.isArray(raw.offers)?raw.offers:[]).map((id:any)=>String(id));
-  const ids=[...new Set(offerIds.concat(floorsRaw.flatMap((floor:any)=>(floor.shelves||[]).flatMap((shelf:any)=>(shelf.product_ids||[]).map((id:any)=>String(id))))))];
+  const ids=[...new Set(offerIds.concat(featuredIds,floorsRaw.flatMap((floor:any)=>(floor.shelves||[]).flatMap((shelf:any)=>(shelf.product_ids||[]).map((id:any)=>String(id))))))];
   const products=await moldProductsMap(ids);
   const stock=new Map<string,number>();
   for(let index=0;index<ids.length;index+=150){
@@ -495,7 +501,8 @@ async function extraShelves(){
       .filter((shelf:any)=>shelf.product_ids.length)
   })).filter((floor:any)=>floor.shelves.length);
   const offers=offerIds.filter(available).filter((id:string)=>cards[id]?.is_offer===true);
-  const data={ok:true,offers,floors,products:cards};
+  const featured=featuredIds.filter(available);
+  const data={ok:true,offers,floors,featured,products:cards};
   extraShelvesCache={at:Date.now(),data};
   return data;
 }

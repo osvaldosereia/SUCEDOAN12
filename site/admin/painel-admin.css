@@ -1,0 +1,108 @@
+/* Organização do Admin em áreas. Fica separado do admin.css porque a página de Entregas também usa aquele arquivo. */
+.admin-page { --area-bar: 0px; }
+.area-nav { display: grid; gap: 4px; }
+.area-tab { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: #3d444c; font: inherit; font-size: 1rem; font-weight: 700; text-align: left; cursor: pointer; }
+.area-tab:hover { background: #f5f6f8; }
+.area-tab.active { background: #7e3029; color: #fff; }
+.area-tab:focus-visible, .area-more-sheet button:focus-visible, .today-step:focus-visible { outline: 3px solid #a85b50; outline-offset: 2px; }
+.area-tab .nav-icon, .area-tab .nav-icon svg { width: 22px; height: 22px; }
+.area-tab .nav-icon { flex-basis: 22px; }
+.area-badge { min-width: 24px; margin-left: auto; padding: 2px 7px; border-radius: 999px; background: #b3261e; color: #fff; font-size: .78rem; font-weight: 800; text-align: center; }
+.area-tab.active .area-badge { background: #fff; color: #7e3029; }
+.area-badge[hidden], .area-tab-more { display: none; }
+
+/* Telas da área, em cima do conteúdo */
+.admin-nav.area-tabs { display: block; width: min(1180px, 100%); margin: 0 auto 18px; }
+.area-tabs.is-single { display: none; }
+.area-tabs .nav-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.area-tabs .nav-group[hidden] { display: none; }
+.area-tabs .nav-group-label { display: none; }
+.area-tabs .nav-tab { flex: 0 0 auto; width: auto; min-height: 46px; padding: 0 15px; border: 1px solid #dcdfe3; border-radius: 12px; background: #fff; color: #3d444c; font-size: .95rem; font-weight: 700; }
+.area-tabs .nav-tab:hover { background: #f8f4f3; }
+.area-tabs .nav-tab.active { border-color: #7e3029; background: #f8eeec; color: #7e3029; }
+.area-tabs .nav-tab.active::before { content: none; }
+/* O nome da tela já está na aba e no título do painel; continua disponível para leitores de tela. */
+.admin-page .admin-heading { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Hoje */
+.today-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.today-heading h2, .today-heading p { margin: 0; }
+.today-heading h2 { font-size: 1.6rem; }
+.today-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.today-step { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid #e3e6ea; border-radius: 14px; background: #fff; color: #302923; font: inherit; text-align: left; cursor: pointer; }
+.today-step:hover { border-color: #7e3029; }
+.today-step span { font-size: 1rem; font-weight: 700; }
+.today-step strong { font-size: 2.1rem; line-height: 1.1; }
+.today-step em { color: #7e3029; font-style: normal; font-weight: 700; }
+.today-pending { margin: 18px 0 0; padding: 14px 18px; border: 1px solid #e6c48b; border-radius: 14px; background: #fff8ec; }
+.today-pending h3 { margin: 0; color: #7a4500; font-size: 1.1rem; }
+.today-pending.is-clear { border-color: #b9d8c0; background: #f1f9f3; }
+.today-pending.is-clear h3 { color: #22633a; }
+.today-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0; border-top: 1px solid #f0dcb8; }
+.today-pending h3 + .today-item { margin-top: 10px; }
+.today-item p { flex: 1 1 240px; margin: 0; }
+.today-item strong, .today-item span { display: block; }
+.today-item strong { color: #302923; }
+.today-item span { color: #5f564c; font-size: .92rem; }
+.today-title { margin: 26px 0 12px; font-size: 1.1rem; }
+
+/* Ajustes */
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; }
+.storefront-maintenance-actions { flex-wrap: wrap; }
+.settings-row > div { display: grid; flex: 1 1 260px; gap: 3px; }
+
+/* Destaques */
+.fd-label { display: block; margin-bottom: 6px; font-weight: 700; }
+.fd-search { width: 100%; max-width: 560px; min-height: 50px; padding: 0 14px; border: 1px solid #a99a8d; border-radius: 12px; background: #fff; color: inherit; font: inherit; font-size: 1rem; }
+.featured-admin h3 { margin: 22px 0 6px; }
+.fd-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.fd-row img, .fd-noimg { flex: 0 0 54px; width: 54px; height: 54px; border-radius: 10px; background: #f3eee7; object-fit: contain; }
+.fd-name { flex: 1 1 auto; min-width: 0; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.fd-name small { display: block; color: #5f564c; font-size: .9rem; font-weight: 600; }
+.fd-name small.fd-warn { color: #9a3412; }
+.fd-listed { color: #22633a; font-weight: 700; }
+#featured-results { max-width: 760px; }
+#featured-results .fd-row { border-bottom: 1px solid #eceef0; }
+.fd-list { display: grid; gap: 0; max-width: 900px; margin: 0; padding: 0; list-style: none; }
+.fd-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-bottom: 1px solid #eceef0; }
+.fd-item .fd-row { flex: 1 1 300px; }
+.fd-actions { display: flex; gap: 8px; padding: 4px 0 10px; }
+.fd-actions .button { min-width: 48px; min-height: 46px; padding: 0 12px; }
+.fd-actions .fd-remove { border-color: #d9a8a2; color: #9b1c12; }
+.fd-undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; max-width: 900px; margin: 8px 0; padding: 10px 14px; border-radius: 12px; background: #f1f9f3; font-weight: 700; }
+.fd-store { margin-top: 18px; }
+
+.area-more-sheet { display: none; }
+
+@media (max-width: 720px) {
+  .admin-page { --area-bar: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  .admin-page #admin-app { padding-bottom: var(--area-bar); }
+  .admin-page .admin-sidebar { position: fixed; inset: auto 0 0; z-index: 40; height: var(--area-bar); padding: 0 0 env(safe-area-inset-bottom, 0px); border-top: 1px solid #dcdfe3; border-bottom: 0; }
+  .area-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; height: 100%; }
+  .area-tab, .area-tab-more { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 0; height: 100%; padding: 0 2px; border-radius: 0; font-size: .8rem; text-align: center; }
+  .area-tab-extra { display: none; }
+  .area-tab.active { background: #fff; color: #7e3029; box-shadow: inset 0 4px #7e3029; }
+  .area-tab .area-badge, .area-tab.active .area-badge { position: absolute; top: 5px; left: 54%; min-width: 19px; padding: 0 5px; background: #b3261e; color: #fff; font-size: .68rem; line-height: 19px; }
+  /* Com o teclado aberto a barra sai da frente do que está sendo digitado. */
+  .admin-page:has(textarea:focus, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]):focus) .admin-sidebar { visibility: hidden; }
+
+  .area-more-sheet:not([hidden]) { position: fixed; right: 0; bottom: var(--area-bar); left: 0; z-index: 39; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: 70vh; padding: 14px; overflow-y: auto; border-radius: 18px 18px 0 0; background: #fff; box-shadow: 0 -10px 40px rgba(30, 20, 15, .28); }
+  .area-more-sheet p { grid-column: 1 / -1; margin: 4px 0 0; color: #5f564c; font-weight: 700; }
+  .area-more-sheet button { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 12px; border: 1px solid #dcdfe3; border-radius: 12px; background: #fff; color: #302923; font: inherit; font-weight: 700; line-height: 1.2; text-align: left; }
+
+  .admin-page .admin-main { padding-top: 12px; }
+  .admin-nav.area-tabs { margin-bottom: 12px; overflow: visible; }
+  .area-tabs.is-single { display: none; }
+  .area-tabs .nav-tab, .area-tabs .nav-tab.active { min-height: 46px; padding: 0 12px; border-radius: 11px; font-size: .92rem; }
+  .area-tabs .nav-tab .nav-icon { display: none; }
+  .today-steps { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .today-step { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 10px 14px; }
+  .today-step strong { font-size: 1.6rem; }
+  .today-heading { flex-wrap: nowrap; }
+  .today-item .button { width: 100%; }
+  .fd-actions { width: 100%; }
+  .fd-actions .button { flex: 1 1 auto; }
+  /* Rodapés que grudam embaixo precisam ficar acima da barra de áreas. */
+  .quick-balance-savebar, .basket-manage-footer { bottom: var(--area-bar); }
+}
+@media (max-width: 380px) { .area-tab { font-size: .74rem; } }

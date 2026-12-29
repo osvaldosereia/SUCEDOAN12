@@ -1,0 +1,253 @@
+// O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
+import { texto as E, reais as R } from "./api.mjs?v=1";
+import { MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=1";
+
+export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
+export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
+// O valor é o nome que o sistema já conhece; o que aparece na tela é mais simples.
+export const PAGAMENTOS = [
+  ["PIX", "Pix", "Você recebe a chave no WhatsApp"],
+  ["Cartão de crédito", "Cartão de crédito ou débito", "No crédito, em até 3 vezes sem juros"],
+  ["Cartão alimentação/refeição", "Vale-alimentação", "Alelo, Sodexo, Pluxee, Caju, Flash, iFood, Atacadão e Assaí"],
+  ["Dinheiro", "Dinheiro", ""]
+];
+export const nomePagamento = (valor) => (PAGAMENTOS.find(([v]) => v === valor) || ["", ""])[1];
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const SUGESTOES = 8;
+
+const h1 = (t) => `<h1 id="h" tabindex="-1">${t}</h1>`;
+const minuscula = (nome) => /^.[A-ZÀ-Ý]/.test(nome) ? nome : nome.charAt(0).toLowerCase() + nome.slice(1);
+const telefoneBonito = (fone) => fone.replace(/^\+55(\d\d)(\d{4,5})(\d{4})$/, "($1) $2-$3");
+const plural = (n, um, muitos) => n + " " + (n === 1 ? um : muitos);
+export const foto = (p, lado = 58) => p && p.foto
+  ? `<img class="im" src="${E(p.foto)}" alt="" width="${lado}" height="${lado}" loading="lazy" decoding="async">`
+  : '<span class="im sem"></span>';
+const erro = (S) => S.erro ? `<p class="erro" role="alert">${E(S.erro.texto)}</p>` : "";
+const espera = (t) => `<p class="espera" role="status">${t}</p>`;
+const campo = (S, id, rotulo, atributos = "", dica = "") =>
+  `<label for="${id}">${rotulo}</label><input id="${id}" value="${E(S.form[id] || "")}" ${S.erro && S.erro.campo === id ? 'aria-invalid="true"' : ""} ${atributos}>${dica ? `<p class="dica" id="${id}-dica">${dica}</p>` : ""}${S.erro && S.erro.campo === id ? erro(S) : ""}`;
+const erroSolto = (S) => S.erro && !S.erro.campo ? erro(S) : "";
+
+// O ajuste só existe quando o servidor avisou, no envio, que o total é outro; some na próxima mudança do pedido.
+export const total = (S, cesta = S.cesta) => (cesta ? cesta.total : 0) + somaExtras(S.extras) + (cesta === S.cesta ? S.ajuste : 0);
+export const falta = (S, cesta = S.cesta) => Math.max(0, MINIMO_CENTAVOS - total(S, cesta));
+const linhaTotal = (valor) => `<div class="tot"><span>Total</span><span class="big" id="total">${R(valor)}</span></div>`;
+const botao = (rotulo, acao, extra = "") => `<button type="button" class="pri" data-a="${acao}" ${extra}>${rotulo}</button>`;
+const segundo = (rotulo, acao) => `<button type="button" class="sec" data-a="${acao}">${rotulo}</button>`;
+
+export function acaoExtra(S, p) {
+  const q = S.extras.get(p.id)?.q || 0;
+  if (!q) return `<button type="button" class="add" data-a="mais1" data-v="${p.id}" aria-label="Colocar ${E(p.nome)}">Colocar</button>`;
+  const cheio = q >= Math.min(30, p.estoque);
+  return `<span class="qt"><button type="button" data-a="menos1" data-v="${p.id}" aria-label="Diminuir ${E(p.nome)}">−</button><b aria-live="polite">${q}</b><button type="button" data-a="mais1" data-v="${p.id}" aria-label="Aumentar ${E(p.nome)}" ${cheio ? "disabled" : ""}>+</button></span>`;
+}
+export const linhaProduto = (S, p) => `<div class="lin" data-product-row="${p.id}">${foto(p)}<span class="t">${E(p.nome)}<small>${p.antes > p.preco ? `<s>${R(p.antes)}</s> ` : ""}<b>${R(p.preco)}</b></small></span><span class="ac">${acaoExtra(S, p)}</span></div>`;
+const linhas = (S, lista) => `<div class="grade">${lista.map((p) => linhaProduto(S, p)).join("")}</div>`;
+
+const PERGUNTAS = ["telefone", "documento", "nome", "endereco", "dia", "pagamento"];
+export function perguntas(S) {
+  return PERGUNTAS.filter((p) => p === "nome" ? S.novo : p === "documento" ? Boolean(S.pedeDocumento) : true);
+}
+function passo(S, tela) {
+  const lista = perguntas(S), n = lista.indexOf(tela);
+  return `<p class="passo">Pergunta ${n + 1} de ${lista.length}<i>${lista.map((_, k) => `<b class="${k <= n ? "on" : ""}"></b>`).join("")}</i></p>`;
+}
+
+export function fraseMudanca(S, m) {
+  const nome = (id) => E(S.produtos.get(id)?.nome || "produto");
+  if (m.tipo === "tirou") return "Sem " + minuscula(nome(m.id));
+  if (m.tipo === "trocou") return `${m.q} ${nome(m.id)}, no lugar de ${minuscula(nome(m.antes))}`;
+  if (m.tipo === "quantidade") return `${m.q} ${nome(m.id)} (vinham ${m.qAntes})`;
+  return `${m.q} ${nome(m.id)}, a mais na cesta`;
+}
+
+export const enderecoTexto = (e) => e ? [[e.street, e.number].filter(Boolean).join(", "), e.complement, e.neighborhood || e.district, e.city, e.reference].filter(Boolean).join(". ") : "";
+const enderecoLinhas = (e) => `${E([e.street, e.number].filter(Boolean).join(", "))}<br>${E([e.neighborhood || e.district, e.city].filter(Boolean).join(", "))}`;
+
+// Destaques escolhidos no Admin. O que já vem na cesta não aparece; primeiro o que esta cesta não tem.
+export function sugestoes(S) {
+  const cesta = S.cesta, lista = (S.vitrine?.destaques || []).map((id) => S.produtos.get(id)).filter(Boolean);
+  if (!cesta) return { falta: [], leve: S.verMais ? lista : lista.slice(0, SUGESTOES), resta: S.verMais ? 0 : Math.max(0, lista.length - SUGESTOES) };
+  const vem = new Set(cesta.posicoes.flatMap((p) => [...p.vem, ...p.tem]).map((o) => o.id));
+  const vazias = new Set(cesta.posicoes.filter((p) => !p.vem.length).map((p) => p.modelo));
+  const uteis = lista.filter((p) => !vem.has(p.id));
+  const semNaCesta = uteis.filter((p) => vazias.has(p.id)), resto = uteis.filter((p) => !vazias.has(p.id));
+  if (S.verMais) return { falta: semNaCesta, leve: resto, resta: 0 };
+  return { falta: semNaCesta.slice(0, SUGESTOES), leve: resto.slice(0, Math.max(0, SUGESTOES - semNaCesta.length)), resta: Math.max(0, uteis.length - SUGESTOES) };
+}
+
+function tipos(S) {
+  const v = S.vitrine, itens = [];
+  if (v?.ofertas.length) itens.push(["ofertas", "Ofertas de hoje", S.produtos.get(v.ofertas[0]), "ofe"]);
+  // Sem cesta, a pessoa monta tudo: precisa ver também arroz, feijão e o resto do mercado.
+  if (!S.cesta) {
+    itens.push(["mais-vendidos", "Mais vendidos", null, "so"]);
+    (S.categorias || []).forEach((c) => itens.push(["categoria:" + c.chave, c.titulo, null, "so"]));
+  } else v?.andares.forEach((a) => itens.push(["andar:" + a.chave, a.titulo, S.produtos.get(a.secoes[0].ids[0]), ""]));
+  return itens.map(([id, titulo, p, classe]) => `<button type="button" class="${classe}" data-a="tipo" data-v="${E(id)}">${p ? foto(p, 76) : ""}<b>${E(titulo)}</b></button>`).join("");
+}
+
+export function resultadoBusca(S) {
+  if (S.busca.trim().length < 2) return "";
+  if (!S.achados) return espera("Procurando…");
+  if (S.achados.falhou) return `<p class="erro">Não deu para procurar agora. Confira a internet e tente de novo.</p>`;
+  if (!S.achados.lista.length) return `<p class="aviso">Não achamos “${E(S.busca.trim())}”. Tente outro nome ou toque em Ajuda.</p>`;
+  return `<p class="conta">${S.achados.mais ? `Mostrando os ${S.achados.lista.length} primeiros` : plural(S.achados.lista.length, "produto", "produtos")}</p>${linhas(S, S.achados.lista)}`;
+}
+
+function linhasDaCesta(S, c) {
+  const muda = S.mudando, marca = new Map();
+  mudancas(c.posicoes).forEach((m) => marca.set(m.pos + "|" + m.id, m));
+  return c.posicoes.flatMap((p) => {
+    const ids = p.tem.map((o) => ({ ...o }));
+    p.vem.forEach((o) => { if (!ids.some((t) => t.id === o.id) && marca.get(p.pos + "|" + o.id)?.tipo === "tirou") ids.push({ id: o.id, q: 0, vinha: o.q }); });
+    return ids.map((o) => {
+      const m = marca.get(p.pos + "|" + o.id), produto = S.produtos.get(o.id), fora = !o.q;
+      const aviso = !m ? "" : m.tipo === "tirou" ? "Você tirou" : m.tipo === "trocou" ? "Você trocou" : m.tipo === "colocou" ? "Você colocou" : `Vinham ${m.qAntes}`;
+      const dentro = `${foto(produto)}<span class="t"><span><b>${fora ? o.vinha : o.q}</b> ${E(produto?.nome || "Produto")}</span>${aviso ? `<em>${aviso}</em>` : ""}</span>`;
+      return muda
+        ? `<button type="button" class="lin ${fora ? "fora" : ""}" data-a="item" data-v="${p.pos}|${o.id}">${dentro}<span class="m">Mudar</span></button>`
+        : `<div class="lin ${fora ? "fora" : ""}">${dentro}</div>`;
+    });
+  }).join("");
+}
+
+export function cartaoCesta(chave, nome, preco, conta) {
+  const valor = typeof preco === "number" ? `<span class="big">${R(preco)}</span>` : `<span class="big carregando">${preco === null ? "Veja o preço" : "Carregando…"}</span>`;
+  return `<button class="cesta" type="button" data-a="abrir" data-v="${chave}"><img src="assets/cestas/cesta-${chave}.webp" alt="" width="400" height="400" decoding="async"><span><b>${nome}</b>${valor}${chave === "pequena" ? "<em>A mais pedida</em>" : ""}<u>Ver ${conta ? `os ${conta} produtos` : "os produtos"}</u></span></button>`;
+}
+
+export const TELAS = {
+  inicio(S) {
+    const tem = S.cesta || S.extras.size;
+    return [`<div class="topo">${h1("Qual cesta básica você quer?")}<p>Entrega grátis em Cuiabá e Várzea Grande. Você não paga nada agora.</p></div>
+${tem ? `<section class="seu" aria-label="Seu pedido"><p><b>Você já começou um pedido</b><span>${[S.cesta ? S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto a mais", "produtos a mais") : ""].filter(Boolean).join(" e ")}: <b class="nq">${R(total(S))}</b></span></p><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar o pedido</button><button type="button" class="link" data-a="esvaziar">Esvaziar</button></section>` : ""}
+${!tem && S.ultimo ? `<button class="rep" type="button" data-a="repetir"><b>Já comprou aqui?</b>Repetir o meu último pedido</button>` : ""}
+<div class="cestas">${CESTAS.map(([chave, nome]) => cartaoCesta(chave, nome, S.precos ? S.precos[chave] ?? null : undefined, S.contas[chave])).join("")}</div>
+<button type="button" class="mais" data-a="avulso">Quero só alguns produtos</button>
+<section id="my-orders" class="meus" hidden></section>`, ""];
+  },
+
+  cesta(S) {
+    const c = S.vendo;
+    if (!c) return [`${h1(nomeCesta(S.chaveVendo))}${S.falhouCesta ? '<p class="erro" role="alert">Não deu para abrir esta cesta agora.</p>' : espera("Carregando os produtos…")}`, S.falhouCesta ? botao("Tentar de novo", "tentar") : ""];
+    const mudou = mudancas(c.posicoes).length, vazia = !c.posicoes.some((p) => p.tem.length);
+    const troca = S.cesta && S.chave !== S.chaveVendo && !S.mudando;
+    const rodape = (rotulo, acao, mais = "") => linhaTotal(total(S, c)) + botao(rotulo, acao, vazia || !c.aVenda ? "disabled" : "") + mais;
+    return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : `Vêm ${unidades(c)} produtos. Confira a lista:`}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${c.aVenda ? "" : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
+${erroSolto(S)}<div class="grade">${linhasDaCesta(S, c)}</div>${vazia ? '<p class="erro">Você tirou todos os produtos. Deixe pelo menos um.</p>' : ""}
+${S.mudando ? '<button type="button" class="mais" data-a="outros">Colocar outro produto</button>' + (mudou ? '<button type="button" class="mais fraco" data-a="original">Deixar a cesta como ela vem</button>' : "") : ""}`,
+      S.mudando ? rodape("Pronto", "fimmudar") : rodape(S.repetindo ? "Pedir igual" : mudou ? "Continuar" : "Quero esta cesta", "quero", segundo(mudou ? "Mudar mais algum produto" : "Quero trocar algum produto", "mudar"))];
+  },
+
+  produto(S) {
+    const c = S.vendo, pos = c.posicoes.find((p) => p.pos === S.item.pos), id = S.item.id, produto = S.produtos.get(id);
+    const q = pos.tem.find((o) => o.id === id)?.q || 0, vinha = pos.vem.find((o) => o.id === id), ops = S.opcoes.get(pos.pos);
+    const mudou = mudancas([pos]).length > 0, base = produto?.preco || 0;
+    const preco = (o) => {
+      const dif = Math.max(1, q) * (o.preco - base);
+      return dif ? `${R(Math.abs(dif))} a ${dif > 0 ? "mais" : "menos"}` : "Mesmo preço";
+    };
+    const lista = ops?.lista.map((o) => S.produtos.get(o)).filter(Boolean) || [];
+    const opcoes = S.mistura
+      ? `<h2>Escolha quantos de cada</h2>${lista.map((o) => { const n = pos.tem.find((t) => t.id === o.id)?.q || 0; return `<div class="lin">${foto(o)}<span class="t">${E(o.nome)}<small><b>${R(o.preco)}</b> cada</small></span><span class="qt"><button type="button" data-a="menosmix" data-v="${o.id}" aria-label="Diminuir ${E(o.nome)}" ${n ? "" : "disabled"}>−</button><b aria-live="polite">${n}</b><button type="button" data-a="maismix" data-v="${o.id}" aria-label="Aumentar ${E(o.nome)}">+</button></span></div>`; }).join("")}`
+      : `<h2>Ou troque por outro</h2>${lista.map((o) => `<button type="button" class="op ${o.id === id ? "on" : ""}" data-a="trocar" data-v="${o.id}" aria-pressed="${o.id === id}">${foto(o)}<span class="t">${E(o.nome)}<small>${o.id === id ? "É o que está na cesta" : preco(o)}</small></span></button>`).join("")}`;
+    return [`<div class="pf">${foto(produto, 112)}${h1(E(produto?.nome || "Produto"))}</div>${erroSolto(S)}
+${S.mistura ? "" : `<h2>Quantos você quer?</h2><div class="qt gr"><button type="button" data-a="menos" aria-label="Diminuir" ${q < 1 ? "disabled" : ""}>−</button><b aria-live="polite">${q}</b><button type="button" data-a="mais" aria-label="Aumentar">+</button></div>
+${q ? '<button type="button" class="op meio" data-a="tirar">Não quero este produto</button>' : `<p class="erro">${vinha ? "Este produto vai sair da cesta." : "Este produto não está na cesta."}</p>`}`}
+${mudou ? '<button type="button" class="op meio" data-a="volta">Deixar como vem na cesta</button>' : ""}
+${!ops || ops.carregando && !lista.length ? espera("Carregando as opções de troca…") : ops.falhou && !lista.length ? '<p class="aviso">Não deu para carregar as trocas.</p><button type="button" class="mais" data-a="opcoes">Tentar de novo</button>' : lista.length > 1 && (q || S.mistura) ? opcoes + (ops.proxima != null ? `<button type="button" class="mais" data-a="opcoes" ${ops.carregando ? "disabled" : ""}>${ops.carregando ? "Carregando…" : "Ver mais opções"}</button>` : "") + (S.mistura ? "" : '<button type="button" class="link" data-a="misturar">Quero levar de mais de um tipo</button>') : ""}`,
+      linhaTotal(total(S, c)) + botao("Pronto", "fimitem")];
+  },
+
+  produtos(S) {
+    const { falta: semNaCesta, leve, resta } = sugestoes(S), n = contaExtras(S.extras), minimo = falta(S);
+    const ja = (S.jaTem || []).map((id) => S.extras.get(id) || S.produtos.get(id)).filter(Boolean), escondidos = new Set(ja.map((p) => p.id));
+    const parte = (titulo, lista) => { const l = lista.filter((p) => !escondidos.has(p.id)); return l.length ? `<h2>${titulo}</h2>${linhas(S, l)}` : ""; };
+    const procurando = S.busca.trim().length > 1;
+    return [`${h1(S.cesta ? "Quer levar mais alguma coisa?" : "Quais produtos você quer?")}${S.cesta ? "" : `<p>O pedido mínimo é ${R(MINIMO_CENTAVOS)}. A entrega é grátis.</p>`}${erroSolto(S)}
+<label for="busca">Procurar um produto</label><div class="bus"><input id="busca" type="text" inputmode="search" enterkeyhint="search" value="${E(S.busca)}" autocomplete="off" placeholder="Ex.: maionese"><button type="button" data-a="limpa" id="limpa" ${S.busca ? "" : "hidden"}>Limpar</button></div>
+<div id="res" aria-live="polite">${resultadoBusca(S)}</div><div id="resto" ${procurando ? "hidden" : ""}>${ja.length ? `<h2>Você já colocou</h2>${linhas(S, ja)}` : ""}
+${!S.vitrine ? S.falhouVitrine ? '<p class="aviso">Não deu para carregar as sugestões. Você pode procurar pelo nome ou continuar.</p><button type="button" class="mais" data-a="vitrine">Tentar de novo</button>' : espera("Carregando sugestões…") : `${parte("Esta cesta não vem com", semNaCesta)}${parte(S.cesta ? "Leve também" : "Os mais procurados", leve)}${resta ? `<button type="button" class="mais" data-a="vermais">Ver mais ${plural(resta, "sugestão", "sugestões")}</button>` : ""}`}
+<h2>${semNaCesta.length + leve.length ? "Ou escolha" : "Escolha"} pelo tipo</h2><div class="tip">${tipos(S)}</div></div>`,
+      `${n ? `<p class="nx">Você colocou ${plural(n, S.cesta ? "produto a mais" : "produto", S.cesta ? "produtos a mais" : "produtos")}</p>` : ""}${linhaTotal(total(S))}${minimo && total(S) ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo</p>` : ""}${botao(n || !S.cesta ? "Continuar" : "Não, continuar", "fimprodutos", 'id="checkout-continuar"')}`];
+  },
+
+  tipo(S) {
+    const t = S.tipo, n = contaExtras(S.extras);
+    return [`${h1(E(t.titulo))}${t.secoes.length > 6 ? `<label for="secao">Escolha uma parte</label><select id="secao">${t.secoes.map((s, k) => `<option value="${k}" ${k === t.secao ? "selected" : ""}>${E(s.titulo)}</option>`).join("")}</select>` : t.secoes.length > 1 ? `<div class="chips" role="group" aria-label="Escolha uma parte">${t.secoes.map((s, k) => `<button type="button" data-a="secao" data-v="${k}" aria-pressed="${k === t.secao}">${E(s.titulo)}</button>`).join("")}</div>` : ""}
+${t.lista.length ? linhas(S, t.lista) : t.carregando ? espera("Carregando os produtos…") : t.falhou ? '<p class="erro">Não deu para carregar os produtos.</p>' : '<p class="aviso">Nenhum produto aqui agora.</p>'}
+${t.falhou || t.proxima != null ? `<button type="button" class="mais" data-a="maistipo" ${t.carregando ? "disabled" : ""}>${t.carregando ? "Carregando…" : t.falhou ? "Tentar de novo" : "Ver mais produtos"}</button>` : ""}`,
+      `${n ? `<p class="nx">Você colocou ${plural(n, S.cesta ? "produto a mais" : "produto", S.cesta ? "produtos a mais" : "produtos")}</p>` : ""}${linhaTotal(total(S))}${botao("Pronto", "fimtipo")}`];
+  },
+
+  telefone(S) {
+    return [`<div id="customer-card">${passo(S, "telefone")}${h1("Qual é o seu WhatsApp?")}<p>Vamos mandar a confirmação do pedido para ele.</p>${campo(S, "tel", "Número com DDD", 'type="tel" inputmode="tel" autocomplete="tel-national" placeholder="65 9…" maxlength="22"')}${erroSolto(S)}</div>`,
+      linhaTotal(total(S)) + botao(S.ocupado ? "Procurando seu cadastro…" : "Continuar", "fimtelefone", S.ocupado ? "disabled" : "")];
+  },
+
+  documento(S) {
+    const incompleto = S.pedeDocumento === "falta";
+    return [`<div id="customer-document-verification">${passo(S, "documento")}${h1(incompleto ? "Falta o seu CPF ou CNPJ" : "Confirme que é você")}<p>${incompleto ? "Precisamos dele para emitir a nota fiscal. É só desta vez." : "Para proteger o seu endereço, escreva os 4 últimos números do CPF ou CNPJ do cadastro."}</p>${campo(S, "doc", incompleto ? "CPF ou CNPJ" : "4 últimos números", 'inputmode="numeric" autocomplete="off" maxlength="18"')}${erroSolto(S)}</div>`,
+      linhaTotal(total(S)) + botao(S.ocupado ? "Conferindo…" : "Continuar", "fimdocumento", S.ocupado ? "disabled" : "")];
+  },
+
+  nome(S) {
+    return [`<div id="customer-registration">${passo(S, "nome")}${h1("Qual é o seu nome?")}${campo(S, "nome", "Nome e sobrenome", 'autocomplete="name" maxlength="120"')}${campo(S, "cpf", "CPF ou CNPJ", 'inputmode="numeric" autocomplete="off" maxlength="18"', "Precisamos dele para emitir a nota fiscal.")}
+<label for="mes">Mês do seu aniversário (se quiser)</label><select id="mes"><option value="">Escolha o mês (tem desconto)</option>${MESES.map((m, k) => `<option value="${k + 1}" ${Number(S.form.mes) === k + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>
+<label class="marca"><input type="checkbox" id="ofertas-zap" ${S.form.ofertas ? "checked" : ""}><span>Aceito receber ofertas e novidades da Dona Antônia pelo WhatsApp no número informado. Posso cancelar quando quiser.</span></label>${erroSolto(S)}</div>`, linhaTotal(total(S)) + botao("Continuar", "fimnome")];
+  },
+
+  endereco(S) {
+    const lista = S.cli?.addresses || [];
+    if (lista.length && !S.outro) {
+      const unico = lista.length === 1, a = S.endereco || lista[0];
+      return [`<div class="customer-address-book">${passo(S, "endereco")}${h1(unico ? "Entregar no endereço de sempre?" : "Em qual endereço vamos entregar?")}
+${unico ? `<p class="casa">${enderecoLinhas(a)}</p>` : lista.map((e) => `<button type="button" class="op ${S.endereco?.id === e.id ? "on" : ""}" data-a="casa" data-v="${E(e.id)}" aria-pressed="${S.endereco?.id === e.id}"><span class="t">${enderecoLinhas(e)}</span></button>`).join("")}${S.cli.masked ? '<p class="soft">Uma parte fica escondida para proteger você.</p>' : ""}${erroSolto(S)}</div>`,
+        unico ? linhaTotal(total(S)) + botao("Sim, entregar aqui", "enderecosim") + segundo("Não, é outro endereço", "outroendereco") : linhaTotal(total(S)) + segundo("É outro endereço", "outroendereco")];
+    }
+    return [`<div id="customer-registration">${passo(S, "endereco")}${h1("Qual é o endereço da entrega?")}
+${campo(S, "cep", "CEP (se souber)", 'inputmode="numeric" autocomplete="postal-code" maxlength="9"', S.dicaCep || "Com o CEP, a rua já aparece escrita.")}
+${campo(S, "rua", "Rua ou avenida", 'autocomplete="address-line1" maxlength="180"')}${campo(S, "num", "Número da casa", 'autocomplete="off" maxlength="40"', "Se não tiver, escreva S/N.")}${campo(S, "bairro", "Bairro", 'autocomplete="address-level3" maxlength="120"')}
+<fieldset><legend>Cidade</legend>${["Cuiabá", "Várzea Grande"].map((c) => `<button type="button" class="op ${S.form.cidade === c ? "on" : ""}" data-a="cidade" data-v="${c}" aria-pressed="${S.form.cidade === c}"><span class="t">${c}</span></button>`).join("")}</fieldset>${S.erro?.campo === "cidade" ? erro(S) : ""}
+${campo(S, "ref", "Complemento ou ponto de referência (se quiser)", 'autocomplete="off" maxlength="180" placeholder="Ex.: perto da padaria"')}${erroSolto(S)}</div>`,
+      linhaTotal(total(S)) + botao(S.ocupado ? "Salvando…" : "Continuar", "fimendereco", S.ocupado ? "disabled" : "")];
+  },
+
+  dia(S) {
+    const lista = S.dias;
+    return [`${passo(S, "dia")}${h1("Que dia podemos entregar?")}${erroSolto(S)}${!lista ? S.falhouDias ? '<p class="erro">Não deu para carregar os dias de entrega.</p><button type="button" class="mais" data-a="dias">Tentar de novo</button>' : espera("Carregando os dias…") : !lista.length ? '<p class="aviso">Não há dia de entrega disponível agora. Toque em Ajuda para falar com a loja.</p>' : lista.map((d) => { const [grande, pequeno] = nomeDoDia(d); return `<button type="button" class="op ${S.dia === d ? "on" : ""}" data-a="dia" data-v="${d}" aria-pressed="${S.dia === d}"><span class="t"><b>${grande}</b><small>${pequeno}</small></span></button>`; }).join("")}<p class="soft">Avisamos no WhatsApp quando sair para entrega.</p>`,
+      S.dia ? linhaTotal(total(S)) + botao("Continuar", "fimdia") : ""];
+  },
+
+  pagamento(S) {
+    return [`${passo(S, "pagamento")}${h1("Como você quer pagar?")}<p>Você não paga nada agora.</p>${PAGAMENTOS.map(([valor, nome, dica]) => `<button type="button" class="op ${S.pag === valor ? "on" : ""}" data-a="pag" data-v="${valor}" aria-pressed="${S.pag === valor}"><span class="t"><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}</span></button>`).join("")}${erroSolto(S)}`,
+      S.pag ? linhaTotal(total(S)) + botao("Continuar", "fimpagamento") : ""];
+  },
+
+  conferir(S) {
+    const extras = [...S.extras.values()], m = S.cesta ? mudancas(S.cesta.posicoes) : [], minimo = falta(S);
+    const bloco = (titulo, valor, alvo) => `<div class="bl"><div><b>${titulo}</b><small>${valor}</small></div><button type="button" data-a="editar" data-v="${alvo}" aria-label="Mudar ${titulo}">Mudar</button></div>`;
+    const conflito = S.conflitos.length ? `<div class="conf">${S.conflitos.map((c) => `<div class="bl"><div><b>${E(c.name || "Produto")}</b><small>${Number(c.available) > 0 ? `Você pediu ${Number(c.requested)}. Temos só ${Math.trunc(Number(c.available))}.` : "Acabou agora há pouco."}</small></div>${S.extras.has(String(c.id)) ? `<button type="button" data-a="tiraconflito" data-v="${E(c.id)}">Tirar</button>` : ""}</div>`).join("")}</div>` : "";
+    const envia = S.edicao ? "Salvar alterações" : "Fazer o pedido";
+    return [`${h1(S.edicao ? "Salvar o pedido assim?" : "Está tudo certo?")}${erroSolto(S)}${conflito}
+${S.cesta ? bloco(`${S.cesta.titulo}: ${R(S.cesta.total)}`, m.length ? m.map((x) => fraseMudanca(S, x)).join("<br>") : "Do jeito que ela vem", "cesta") : ""}
+${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaExtras(S.extras))}` : "Produtos a mais", extras.length ? extras.map((e) => `${e.q} ${E(e.nome)}`).join("<br>") : "Nenhum", "produtos")}
+<div class="customer-address-book">${bloco("Entregar em", E(enderecoTexto(S.endereco)), "endereco")}</div>${bloco("Dia da entrega", S.dia ? nomeDoDia(S.dia).join(", ") : "", "dia")}${bloco("Pagamento", nomePagamento(S.pag), "pagamento")}
+<div id="customer-card">${bloco("Seu WhatsApp", `${telefoneBonito(S.fone)}${S.cli?.display_name ? "<br>" + E(S.cli.display_name) : ""}`, "telefone")}</div>
+<p class="gratis">Entrega: <b>grátis</b></p>${S.falhas > 0 ? '<button type="button" class="mais" data-a="zap">Mandar o pedido pelo WhatsApp</button>' : ""}`,
+      linhaTotal(total(S)) + (minimo ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo de ${R(MINIMO_CENTAVOS)}</p>` : "") + botao(S.enviando ? "Enviando o pedido…" : envia, "fazer", `id="confirm-order" ${S.enviando || minimo ? "disabled" : ""}`)];
+  },
+
+  pronto(S) {
+    const f = S.feito;
+    return [`<div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 10 18 20 6.5"/></svg></div>${h1(f.editado ? "Pedido alterado!" : "Pedido feito!")}
+<p class="recibo">${f.codigo ? `Número do pedido: <b>${E(f.codigo)}</b><br>` : ""}Entrega: <b>${E(f.dia)}</b><br>Pagamento: <b>${E(f.pag)}</b><br>Total: <b class="nq">${R(f.total)}</b></p>
+<p>A confirmação chega no seu WhatsApp em alguns minutos.</p>${f.link ? `<a class="mais" href="${E(f.link)}">Acompanhar o meu pedido</a>` : ""}<button type="button" class="mais fraco" data-a="zap">Falar com a loja no WhatsApp</button>`, botao("Voltar para o início", "inicio")];
+  },
+
+  ajuda(S) {
+    return [`${h1("Quer ajuda para pedir?")}<p>Uma pessoa da Dona Antônia continua o pedido com você pelo WhatsApp.</p>${S.cesta || S.extras.size ? "<p><b>O que você já escolheu vai escrito na mensagem.</b> Você não perde nada.</p>" : ""}<p>O número da loja é <b class="nq">(65) 99815-0975</b>.</p><h2>Mais de 10 cestas?</h2><p>Para empresas e doações, fale com a gente e combinamos o seu pedido.</p>`, botao("Abrir o WhatsApp", "zap") + segundo("Voltar para a loja", "tras")];
+  }
+};
+export const LARGAS = new Set(["inicio", "cesta", "produtos", "tipo"]);

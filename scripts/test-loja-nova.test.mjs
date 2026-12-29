@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+import * as C from "../site/loja/carrinho.mjs";
+
+const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+const dados = () => ({
+  basket: { id: "cesta-1", name: "Cesta Mini", display_price_cents: 18500, stock_quantity: 5, composition_number: 2 },
+  items: [
+    { position_id: "p-arroz", product_id: "arroz", label: "Arroz", quantity: 1, price_cents: 2500, name: "Arroz", selected_options: [{ product_id: "arroz", quantity: 2, price_cents: 2500, name: "Arroz" }] },
+    { position_id: "p-sal", product_id: "sal", label: "Sal", quantity: 1, price_cents: 300, name: "Sal" },
+  ],
+});
+const nova = () => { const produtos = new Map(); const cesta = C.lerCesta(dados(), produtos); produtos.set("arroz2", { id: "arroz2", preco: 2700 }); return { cesta, produtos }; };
+
+test("a cesta sem mudança mostra o valor do cadastro e manda todas as posições", () => {
+  const { cesta, produtos } = nova();
+  assert.equal(C.estimativa(cesta, produtos), 18500);
+  assert.equal(C.unidades(cesta), 3);
+  assert.deepEqual(C.mudancas(cesta.posicoes), []);
+  const [item, extra] = C.itensDoPedido(cesta, new Map([["ovo", { id: "ovo", q: 2, preco: 950 }]]));
+  assert.equal(item.type, "basket_mold");
+  assert.equal(item.composition_number, 2);
+  assert.deepEqual(item.components[0], { position_id: "p-arroz", product_id: "arroz", quantity: 2, options: [{ product_id: "arroz", quantity: 2 }] });
+  assert.deepEqual(extra, { type: "product", id: "ovo", qty: 2 });
+});
+
+test("trocar, tirar e aumentar mudam o valor só pela diferença", () => {
+  const { cesta, produtos } = nova();
+  const com = (posicoes) => ({ ...cesta, posicoes });
+  const trocou = C.mudar(cesta.posicoes, "p-arroz", "arroz2", 2, "arroz");
+  assert.equal(C.estimativa(com(trocou), produtos), 18500 + 400);
+  assert.equal(C.mudancas(trocou)[0].tipo, "trocou");
+  const tirou = C.mudar(cesta.posicoes, "p-sal", "sal", 0);
+  assert.equal(C.estimativa(com(tirou), produtos), 18200);
+  assert.equal(C.mudancas(tirou)[0].tipo, "tirou");
+  assert.deepEqual(C.posicoesParaServidor(tirou)[1], { position_id: "p-sal", product_id: "sal", quantity: 0, options: [] });
+  assert.equal(C.mudancas(C.mudar(cesta.posicoes, "p-sal", "sal", 3))[0].tipo, "quantidade");
+  assert.equal(cesta.posicoes[1].tem[0].q, 1, "a cesta original não muda");
+});
+
+test("o carrinho guardado volta igual, vence em sete dias e não tem dado pessoal", () => {
+  const { cesta } = nova();
+  cesta.posicoes = C.mudar(cesta.posicoes, "p-sal", "sal", 2);
+  const guardado = C.paraGuardar("mini", cesta, new Map([["ovo", { id: "ovo", nome: "Ovo", foto: "", preco: 950, estoque: 9, q: 1 }]]));
+  const volta = C.lerGuardado(JSON.stringify(guardado));
+  assert.equal(volta.tamanho, "mini");
+  assert.equal(volta.extras.get("ovo").q, 1);
+  assert.deepEqual(C.diferentesDoGuardado(nova().cesta, volta.itens).map((i) => i.pos), ["p-sal"]);
+  assert.equal(C.lerGuardado(JSON.stringify(guardado), Date.now() + 8 * 86400000), null);
+  assert.equal(C.lerGuardado("{quebrado"), null);
+  assert.doesNotMatch(JSON.stringify(guardado), /phone|document|address|customer/);
+});
+
+test("telefone, documento e dia do jeito que a pessoa escreve", () => {
+  assert.equal(C.telefone("(65) 99999-8888"), "+5565999998888");
+  assert.equal(C.telefone("99998888"), "+5565999998888");
+  assert.equal(C.telefone("123"), "");
+  assert.equal(C.documentoValido("529.982.247-25"), true);
+  assert.equal(C.documentoValido("11.222.333/0001-81"), true);
+  assert.equal(C.documentoValido("111.111.111-11"), false);
+  const agora = new Date("2026-12-29T12:00:00Z");
+  assert.equal(C.nomeDoDia("2026-12-29", agora)[0], "Hoje");
+  assert.equal(C.nomeDoDia("2026-12-30", agora)[0], "Amanhã");
+  assert.equal(C.nomeDoDia("2026-12-31", agora)[0], "Quinta-feira");
+});
+
+test("a página pública usa a loja nova, com uma versão só dos arquivos", () => {
+  const html = read("site/index.html");
+  const versoes = new Set();
+  for (const arquivo of ["site/index.html", ...readdirSync(new URL("../site/loja/", import.meta.url)).filter((n) => n.endsWith(".mjs")).map((n) => "site/loja/" + n)]) {
+    for (const m of read(arquivo).matchAll(/(?:loja\/|"\.\/)(\w+\.(?:mjs|css))\?v=(\d+)/g)) {
+      assert.ok(existsSync(new URL("../site/loja/" + m[1], import.meta.url)), m[1]);
+      versoes.add(m[2]);
+    }
+    assert.doesNotMatch(read(arquivo), /from "\.\/\w+\.mjs"/, "import sem versão em " + arquivo);
+  }
+  assert.equal(versoes.size, 1);
+  for (const nome of ["maintenance.js", "track.js", "my-orders.js", "order-edit.js"]) assert.ok(html.includes(nome), nome);
+});
+
+test("a loja nova mantém as funções da anterior", () => {
+  const loja = read("site/loja/loja.mjs") + read("site/loja/telas.mjs");
+  for (const parte of ["basket_mold_quote", "submit_order", "customer_register", "customer_address_add", "resolve_identity_code", "catalog_code", "birthday_month", "checkout_price_changed", "marketing", "viacep"]) assert.ok(loja.includes(parte), parte);
+  // Formas de pagamento aceitas pelo servidor.
+  for (const valor of ["PIX", "Dinheiro", "Cartão de crédito", "Cartão alimentação/refeição"]) assert.ok(loja.includes(`"${valor}"`), valor);
+  // A versão anterior continua no ar, fora do Google, para voltar se precisar.
+  assert.match(read("site/loja-classica.html"), /<meta name="robots" content="noindex">/);
+});
