@@ -9,7 +9,7 @@ const edge = read("supabase/functions/site-admin-v1/index.ts");
 const TELAS = ["overview", "reports", "orders", "quotes", "delivery", "alerts", "invoices", "purchase-xml", "quick-balance", "customers", "postsale", "receipts", "cards", "baskets", "extra-sections", "builder-categories", "products", "whatsapp", "instagram"];
 
 test("nenhuma tela do Admin se perdeu na nova organização", () => {
-  for (const tela of [...TELAS, "featured", "settings"]) {
+  for (const tela of [...TELAS, "featured", "shared-baskets", "settings"]) {
     assert.equal(html.split(`data-view="${tela}"`).length, 2, "um botão para " + tela);
     assert.equal(html.split(`data-panel="${tela}"`).length, 2, "um painel para " + tela);
   }
