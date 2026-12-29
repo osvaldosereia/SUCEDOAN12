@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=5";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=6";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=5";
-import { fazImagem, mensagem } from "./partilha.mjs?v=5";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=5";
+} from "./carrinho.mjs?v=6";
+import { fazImagem, mensagem } from "./partilha.mjs?v=6";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=6";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -151,7 +151,7 @@ function abreFicha(v) {
   $("ficha").showModal();
   $("ficha-rolar").scrollTop = 0;
   $("ficha-nome").focus({ preventScroll: true });
-  if (S.detalhes.has(id)) return;
+  if (pos || S.detalhes.has(id)) return;
   pedir("product", { params: { product_id: id } }).then((d) => S.detalhes.set(id, d.product), (e) => { if (codigoDoErro(e)) S.detalhes.set(id, null); return true; })
     .then((falhou) => { if (S.ficha?.id !== id) return; $("ficha-texto").innerHTML = falhou === true ? FICHA.texto({ ...S, detalhes: new Map([[id, null]]) }) : FICHA.texto(S); });
 }
