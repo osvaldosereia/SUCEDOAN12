@@ -1,11 +1,11 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais } from "./api.mjs?v=3";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=4";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=3";
-import { CESTAS, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=3";
+} from "./carrinho.mjs?v=4";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=4";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -22,7 +22,7 @@ const S = {
   vitrine: null, categorias: null, falhouVitrine: false, verMais: false, jaTem: [], tipo: null, busca: "", achados: null,
   form: {}, fone: "", cli: null, novo: false, nomeOk: false, pedeDocumento: "", docOk: false, doc4: "", endereco: null, outro: false, dicaCep: "",
   dias: null, falhouDias: false, dia: "", pag: "", voltar: false, erro: null, conflitos: [], ajuste: 0, falhas: 0,
-  ocupado: false, enviando: false, feito: null, edicao: null, ultimo: null
+  ocupado: false, enviando: false, feito: null, edicao: null, ultimo: null, ficha: null, detalhes: new Map()
 };
 
 /* ---------- navegação ---------- */
@@ -82,6 +82,7 @@ function pinta() {
   $("tela").innerHTML = corpo;
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
   if (tela === "inicio") window.DonaMyOrders?.render();
+  pintaFicha();
 }
 function ver() {
   let [tela, arg] = rota();
@@ -116,6 +117,42 @@ function falha(texto, campo) {
   if (alvo) alvo.focus({ preventScroll: true });
   document.querySelector(".erro")?.scrollIntoView({ block: "center" });
 }
+
+/* ---------- tela do produto ---------- */
+function pintaFicha() {
+  if (!S.ficha) return;
+  const caixa = $("ficha-acoes"), foco = caixa.contains(document.activeElement) ? document.activeElement.dataset.a : "";
+  caixa.innerHTML = FICHA.acoes(S);
+  if (foco) (caixa.querySelector(`[data-a="${foco}"]:not(:disabled)`) || caixa.querySelector(".pri")).focus({ preventScroll: true });
+}
+function abreFicha(v) {
+  const [pos, id] = v.includes("|") ? v.split("|") : ["", v], produto = S.produtos.get(id) || S.extras.get(id);
+  if (!produto || S.ficha) return;
+  S.produtos.set(id, produto);
+  S.erro = null;
+  S.ficha = { id, pos, v };
+  // A seta de voltar do celular fecha a tela do produto em vez de sair da lista.
+  history.pushState({ n: Number(history.state?.n || 0) + 1, ficha: true }, "");
+  $("ficha-foto").innerHTML = produto.foto ? `<img src="${texto(produto.foto)}" alt="Foto de ${texto(produto.nome)}">` : "";
+  $("ficha-foto").hidden = !produto.foto;
+  $("ficha-texto").innerHTML = FICHA.texto(S);
+  $("ficha-acoes").innerHTML = "";
+  pintaFicha();
+  $("ficha").showModal();
+  $("ficha-rolar").scrollTop = 0;
+  $("ficha-nome").focus({ preventScroll: true });
+  if (S.detalhes.has(id)) return;
+  pedir("product", { params: { product_id: id } }).then((d) => S.detalhes.set(id, d.product), (e) => { if (codigoDoErro(e)) S.detalhes.set(id, null); return true; })
+    .then((falhou) => { if (S.ficha?.id !== id) return; $("ficha-texto").innerHTML = falhou === true ? FICHA.texto({ ...S, detalhes: new Map([[id, null]]) }) : FICHA.texto(S); });
+}
+function fechaFicha() {
+  const { v } = S.ficha;
+  S.ficha = null;
+  $("ficha").close();
+  if (naTela("cesta")) pinta();
+  document.querySelector(`[data-a="ficha"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true });
+}
+
 const naTela = (...nomes) => nomes.includes(rota()[0]);
 
 /* ---------- carrinho ---------- */
@@ -198,6 +235,7 @@ function mudaExtra(id, passo) {
   if (foco) document.querySelector(`[data-product-row="${CSS.escape(id)}"] [data-a="${passo < 0 && q ? "menos1" : "mais1"}"]:not(:disabled)`)?.focus({ preventScroll: true });
   const pe = TELAS[rota()[0]](S)[1];
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
+  pintaFicha();
 }
 
 // Produtos avulsos guardados há dias: confere preço e estoque de cada um antes de mostrar o total.
@@ -540,7 +578,7 @@ const A = {
   inicio: () => ir("inicio"),
   tras: () => {
     const [tela] = rota();
-    if (tela === "cesta" && S.mudando && !S.voltar) { S.mudando = false; return ver(); }
+    if (tela === "cesta" && S.mudando) { S.mudando = false; return ver(); }
     if (tela === "produto" && S.mistura) { S.mistura = false; return ver(); }
     if (tela === "endereco" && S.outro && S.cli?.addresses.length) { S.outro = false; S.erro = null; return ver(); }
     S.voltar = false;
@@ -585,6 +623,18 @@ const A = {
   },
   menos: () => mudaItem(Math.max(0, qItem() - 1)), mais: () => mudaItem(qItem() + 1), tirar: () => mudaItem(0),
   trocar: (v) => { if (v === S.item.id) return; const de = S.item.id, q = qItem(de) || 1; S.item = { ...S.item, id: v }; mudaItem(q, v, de); },
+  ficha: (v) => {
+    const [pos, id] = v.split("|");
+    if (id) Object.assign(S, { item: { pos, id }, mistura: false });
+    abreFicha(v);
+  },
+  fechaficha: () => history.back(),
+  trocaficha: () => {
+    const { pos, id } = S.ficha;
+    fechaFicha();
+    Object.assign(S, { item: { pos, id }, mistura: S.vendo.posicoes.find((p) => p.pos === pos).tem.length > 1 });
+    ir("produto", true);
+  },
   menosmix: (v) => mudaItem(Math.max(0, qItem(v) - 1), v), maismix: (v) => mudaItem(qItem(v) + 1, v), misturar: () => { S.mistura = true; pinta(); },
   volta: () => {
     const p = S.vendo.posicoes.find((x) => x.pos === S.item.pos);
@@ -661,7 +711,7 @@ const A = {
   pag: (v) => { S.pag = v; segue(); }, fimpagamento: segue,
   editar: (v) => {
     S.voltar = true; S.conflitos = [];
-    if (v === "cesta") { S.mudando = true; return ir("cesta/" + S.chave); }
+    if (v === "cesta") { S.mudando = false; return ir("cesta/" + S.chave); }
     if (v === "endereco") S.outro = !S.cli.addresses.length;
     ir(v);
   },
@@ -709,7 +759,10 @@ document.addEventListener("keydown", (e) => {
   $("pe").querySelector(".pri")?.click();
 });
 document.addEventListener("change", (e) => { if (e.target.id === "secao") { A.secao(e.target.value); $("secao")?.focus({ preventScroll: true }); } });
-addEventListener("popstate", () => { S.erro = null; history.replaceState({ ...history.state, volta: true }, ""); ver(); });
+$("ficha").addEventListener("cancel", (e) => { e.preventDefault(); A.fechaficha(); });
+// Tocar fora da tela do produto também fecha.
+$("ficha").addEventListener("click", (e) => { if (e.target === $("ficha")) A.fechaficha(); });
+addEventListener("popstate", () => { S.erro = null; if (S.ficha) return fechaFicha(); history.replaceState({ ...history.state, volta: true }, ""); ver(); });
 
 function comeca() {
   history.scrollRestoration = "manual";

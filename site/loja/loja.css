@@ -68,6 +68,26 @@ s { color: var(--soft); }
 .lin.fora .t > span { color: var(--soft); text-decoration: line-through; }
 .lin.fora .im { opacity: .35; }
 
+.lin .ver { display: flex; flex: 1; align-items: center; gap: 12px; min-height: 58px; padding: 0; border: 0; background: none; text-align: left; }
+.lupa { position: relative; flex: none; }
+.lupa::after { content: ""; position: absolute; right: -5px; bottom: -4px; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237e3029' stroke-width='3' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='m15 15 5 5'/%3E%3C/svg%3E") center/14px no-repeat; }
+
+#ficha { width: 100%; max-width: 100%; max-height: 94vh; max-height: 94dvh; margin: auto 0 0; padding: 0; border: 0; border-radius: 22px 22px 0 0; background: #fff; color: inherit; overflow: hidden; }
+#ficha[open] { display: flex; flex-direction: column; }
+#ficha::backdrop { background: rgb(43 28 24 / .55); }
+html:has(#ficha[open]) { overflow: hidden; }
+#ficha-fecha { position: absolute; top: 10px; right: 10px; z-index: 1; min-height: 46px; padding: 0 14px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; }
+#ficha-rolar { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 12px; }
+#ficha-foto img { display: block; width: 100%; height: min(40vh, 380px); object-fit: contain; }
+#ficha-foto[hidden] + #ficha-texto { padding-top: 48px; }
+#ficha-nome { margin: 12px 0 6px; font-size: 1.35rem; }
+#ficha-nome:focus { outline: 0; }
+#ficha-texto .big { margin: 0 0 8px; }
+#ficha-texto .big s { font-size: 1rem; font-weight: 400; }
+.desc { white-space: pre-line; overflow-wrap: anywhere; }
+#ficha-acoes { flex: none; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 2px solid var(--line); }
+.quantos { margin: 0; font-weight: 700; text-align: center; }
+
 .qt { display: flex; align-items: center; flex: none; }
 .qt button { width: 48px; height: 48px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-size: 1.5rem; font-weight: 700; line-height: 1; }
 .qt button:disabled { border-color: var(--line); color: #a3938d; }
@@ -80,6 +100,7 @@ s { color: var(--soft); }
 .op { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin: 0 0 10px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 14px; background: #fff; text-align: left; }
 .op .t { flex: 1; line-height: 1.28; }
 .op .t b { font-size: 1.1rem; }
+.op .t small b { font-size: 1.05rem; color: var(--w); }
 .op.on { border-color: var(--ok); background: var(--okt); }
 .op.on::after { content: "Escolhido"; flex: none; font-weight: 700; color: var(--ok); }
 .op.meio { justify-content: center; font-weight: 700; }
@@ -169,10 +190,20 @@ body:not([data-tela="inicio"]) .rodape { display: none; }
   .capa { display: grid; grid-template-columns: 300px 1fr; column-gap: 28px; align-content: start; margin-bottom: 14px; }
   .capa .foto { grid-row: 1 / 9; width: 300px; height: 220px; margin: 0; border-radius: 16px; }
   .tip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #ficha { width: min(920px, calc(100vw - 48px)); max-height: 88vh; margin: auto; border-radius: 20px; }
+  #ficha[open] { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  #ficha-rolar { display: contents; }
+  #ficha-foto { grid-row: 1 / 3; display: grid; place-items: center; padding: 24px; border-right: 1px solid var(--line); }
+  #ficha-foto img { height: min(62vh, 440px); }
+  #ficha-texto, #ficha-foto[hidden] + #ficha-texto { padding: 64px 24px 16px; overflow-y: auto; }
+  #ficha-foto[hidden] ~ #ficha-texto { grid-column: 1 / -1; }
+  #ficha-acoes { padding: 14px 24px 20px; }
   .larga .mais, .larga .seu, .larga .rep { max-width: 620px; margin-inline: auto; }
   .seu { display: block; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  #ficha[open] { animation: sobe .24s ease-out; }
+  @keyframes sobe { from { transform: translateY(60%); opacity: .4; } }
   .viva main > * { animation: chega .18s ease-out; }
   @keyframes chega { from { opacity: .3; } }
 }

@@ -33,16 +33,16 @@
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2" crossorigin>
   <link rel="preload" as="image" href="assets/cestas/cesta-economica.webp" fetchpriority="high">
   <link rel="preconnect" href="https://ssbesxgaijknwsjbsbcz.supabase.co" crossorigin>
-  <link rel="modulepreload" href="loja/api.mjs?v=3">
-  <link rel="modulepreload" href="loja/carrinho.mjs?v=3">
-  <link rel="modulepreload" href="loja/telas.mjs?v=3">
-  <link rel="stylesheet" href="loja/loja.css?v=3">
+  <link rel="modulepreload" href="loja/api.mjs?v=4">
+  <link rel="modulepreload" href="loja/carrinho.mjs?v=4">
+  <link rel="modulepreload" href="loja/telas.mjs?v=4">
+  <link rel="stylesheet" href="loja/loja.css?v=4">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
   <script src="storefront/track.js?v=3" defer></script>
-  <script type="module" src="loja/loja.mjs?v=3"></script>
+  <script type="module" src="loja/loja.mjs?v=4"></script>
 </head>
 <body class="larga" data-tela="inicio">
   <div id="storefront-maintenance-screen" class="storefront-maintenance-screen" role="status" aria-live="polite" hidden>
@@ -71,6 +71,11 @@
   </main>
   <noscript><p class="rodape">Para pedir pelo site, ligue o JavaScript do navegador. Se preferir, peça pelo WhatsApp: (65) 99815-0975.</p></noscript>
   <div id="pe"></div>
+  <dialog id="ficha" aria-labelledby="ficha-nome">
+    <button type="button" id="ficha-fecha" data-a="fechaficha">Fechar</button>
+    <div id="ficha-rolar"><div id="ficha-foto"></div><div id="ficha-texto"></div></div>
+    <div id="ficha-acoes"></div>
+  </dialog>
   <footer class="rodape">
     <p><b>Aceitamos:</b> Pix, dinheiro, débito, crédito em até 3 vezes sem juros e vale-alimentação (Alelo, Sodexo, Pluxee, Caju, Flash, iFood, Atacadão e Assaí).</p>
     <p><b>Mais de 10 cestas?</b> <a href="https://wa.me/5565998150975?text=Ol%C3%A1!%20Quero%20combinar%20um%20pedido%20com%20mais%20de%2010%20cestas." target="_blank" rel="noopener">Combine pelo WhatsApp</a></p>

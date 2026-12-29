@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import * as C from "../site/loja/carrinho.mjs";
+import { descricao } from "../site/loja/telas.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const dados = () => ({
@@ -87,4 +88,18 @@ test("a loja nova mantém as funções da anterior", () => {
   for (const valor of ["PIX", "Dinheiro", "Cartão de crédito", "Cartão alimentação/refeição"]) assert.ok(loja.includes(`"${valor}"`), valor);
   // A versão anterior continua no ar, fora do Google, para voltar se precisar.
   assert.match(read("site/loja-classica.html"), /<meta name="robots" content="noindex">/);
+});
+
+test("tela do produto: descrição limpa, sem código de barras nem texto só em maiúsculas", () => {
+  assert.equal(descricao({ description: "Erva Doce 10g, marca Itapero, EAN 7895639000100. Sem glúten." }), "Erva Doce 10g, marca Itapero. Sem glúten.");
+  assert.equal(descricao({ description: "LIMP PERF LIMP UP CONC 120ML LAVANDA FAB" }), "");
+  assert.equal(descricao({ description: "Arroz 5 kg" }, "Arroz 5 kg"), "");
+  assert.equal(descricao(null), "");
+});
+
+test("troca mostra o preço de cada produto e a conferência leva para Ver produtos", () => {
+  const telas = read("site/loja/telas.mjs");
+  assert.doesNotMatch(telas, /"mais" : "menos"/);
+  assert.equal(telas.split('"Ver produtos")').length, 3);
+  assert.match(read("site/index.html"), /<dialog id="ficha"/);
 });
