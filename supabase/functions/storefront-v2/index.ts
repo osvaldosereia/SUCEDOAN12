@@ -554,7 +554,22 @@ async function shareBasket(req:Request,payload:any){
     p_components:components,p_price_cents:quote.total_cents,p_valid_on:origin.data?.valid_on||null
   });
   if(created.error)throw created.error;
-  return {ok:true,code:created.data.code,valid_on:created.data.valid_on,total_cents:quote.total_cents};
+  return {ok:true,code:created.data.code,valid_on:created.data.valid_on,total_cents:quote.total_cents,remind_on:remindOn(String(created.data.valid_on))};
+}
+// Lembrete para quem compartilhou: 2 dias depois, sem passar do último dia do preço. No próprio dia não faz sentido.
+const REMINDER_CONSENT="Quero que a Dona Antônia me mande uma mensagem no WhatsApp para lembrar desta cesta antes de o preço vencer.";
+function remindOn(validOn:string){
+  const day=(ahead:number)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Cuiaba"}).format(new Date(Date.now()+ahead*86400000));
+  return validOn<=day(0)?null:validOn<day(2)?validOn:day(2);
+}
+async function remindSharedBasket(req:Request,payload:any){
+  if(!(await shareAllowed(req,"shared_basket_remind",6)))return {error:"rate_limited",status:429};
+  const code=shareCode(payload?.code),ph=phone(payload?.phone);
+  if(!code)return {error:"shared_basket_not_found",status:404};
+  if(!ph)return {error:"invalid_phone",status:400};
+  const r=await db.rpc("shared_basket_remind_v1",{p_code:code,p_phone:ph,p_consent_text:REMINDER_CONSENT});
+  if(r.error)throw r.error;
+  return r.data?.ok===true?{ok:true,send_on:r.data.send_on}:{error:r.data?.error||"shared_basket_not_found",status:409};
 }
 async function sharedBasket(req:Request,raw:any,editing:boolean){
   if(!(await shareAllowed(req,"shared_basket_open",40)))return {error:"rate_limited",status:429};
@@ -1820,6 +1835,7 @@ Deno.serve(async(req:Request)=>{
     }
     if(req.method==="POST"&&action==="customer_register"){const r=await registerCustomer(req,body);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
 
+    if(req.method==="POST"&&action==="shared_basket_remind"){const r:any=await remindSharedBasket(req,body);return json(req,r.error?{ok:false,...r}:r,r.error?r.status:200,{"Cache-Control":"no-store"})}
     if(req.method==="POST"&&action==="share_basket"){const r:any=await shareBasket(req,body);return json(req,r.error?{ok:false,...r}:r,r.error?r.status:200,{"Cache-Control":"no-store"})}
     if(req.method==="POST"&&action==="basket_mold_quote"){const r=await moldQuote(body);return r.error?json(req,{ok:false,...r},r.status||400,{"Cache-Control":"no-store"}):json(req,r,200,{"Cache-Control":"no-store"})}
 

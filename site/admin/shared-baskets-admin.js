@@ -40,11 +40,20 @@
       <ul class="sb-products">${detail.products.map((product) => `<li>${product.image_url ? `<img src="${esc(product.image_url)}" alt="" loading="lazy">` : ""}<span><strong>${esc(product.quantity)}x</strong> ${esc(product.name)}</span></li>`).join("")}</ul>`;
   }
 
+  // O número de quem pediu o lembrete não vem para a tela; ele aparece na conversa do WhatsApp depois do envio.
+  const NOT_SENT = { already_ordered: "a pessoa já fez o pedido", opt_out: "a pessoa não quer receber promoções", expired: "o prazo da cesta terminou", basket_unavailable: "a cesta está inativa" };
+  function reminderText(reminder) {
+    if (reminder.status === "accepted") return "Lembrete enviado no WhatsApp";
+    if (reminder.status === "pending" || reminder.status === "sending") return `Lembrete marcado para ${day(reminder.send_on)}`;
+    return `Lembrete não enviado: ${NOT_SENT[reminder.last_error] || "o WhatsApp não aceitou"}`;
+  }
+
   function cardHtml(basket) {
     const { code, orders } = basket, open = state.open.has(code);
     return `<article class="sb-card ${basket.expired ? "is-expired" : ""}">
       <div class="sb-top"><strong class="sb-code">${esc(code)}</strong><span>${esc(NAMES[basket.size_key] || "Cesta")} · ${esc(money(basket.price_cents))}<small class="${basket.expired ? "is-over" : "is-valid"}">${basket.expired ? "Venceu em" : "Vale até"} ${esc(day(basket.valid_on))}</small></span></div>
       <p class="sb-uses">Compartilhada ${times(Number(basket.share_count), "vez", "vezes")} · aberta ${times(Number(basket.open_count), "vez", "vezes")}</p>
+      ${(basket.reminders || []).map((reminder) => `<p class="sb-uses">${esc(reminderText(reminder))}</p>`).join("")}
       ${orders.length ? `<div class="sb-orders"><strong>Gerou ${times(orders.length, "pedido", "pedidos")}: ${esc(money(orders.reduce((sum, order) => sum + Number(order.total) * 100, 0)))}</strong>${orders.map((order) => `<button type="button" class="button button-outline" data-sb-order="${esc(order.id)}" aria-label="Abrir o pedido ${esc(order.number)}">${esc(order.number)}</button>`).join("")}</div>` : '<p class="sb-uses">Nenhum pedido ainda.</p>'}
       <div class="sb-actions">${basket.expired ? "" : `<a class="button button-primary" href="../#codigo/${encodeURIComponent(code)}" target="_blank" rel="noopener" aria-label="Fazer pedido com o código ${esc(code)}">Fazer pedido</a>`}<button type="button" class="button button-outline" data-sb-products="${esc(code)}" aria-expanded="${open}">${open ? "Fechar produtos" : "Ver produtos"}</button></div>
       ${open ? productsHtml(code) : ""}</article>`;

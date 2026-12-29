@@ -133,6 +133,8 @@ select { font-size: 16px; }
 .mais { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; margin: 14px 0 0; padding: 8px 14px; border: 2px solid var(--w); border-radius: 12px; background: #fff; color: var(--w); font-weight: 700; text-align: center; text-decoration: none; }
 .manda { gap: 10px; min-height: 50px; margin: 10px 0 4px; }
 .manda svg { flex: none; }
+.lembrete { margin: 18px 0 4px; padding: 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--tint); }
+.lembrete h2 { margin: 0 0 4px; }
 .previa { display: block; width: 100%; max-width: 460px; margin: 12px auto 0; border: 1px solid var(--line); border-radius: 12px; }
 a.sec { display: grid; place-items: center; text-decoration: none; }
 .cod { margin-top: 22px; padding: 14px; border: 2px solid var(--line); border-radius: 16px; }

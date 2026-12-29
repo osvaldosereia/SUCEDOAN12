@@ -7048,7 +7048,7 @@ const SHARED_LIMIT = 100;
 const sharedCode = (value: unknown) => clean(value, 12).toUpperCase().replace(/[^A-Z0-9]/g, "");
 async function sharedBasketsList() {
   const listed = await db.from("shared_baskets_v1")
-    .select("code,size_key,price_cents,valid_on,share_count,open_count,created_at")
+    .select("code,size_key,price_cents,valid_on,share_count,open_count,created_at,reminders:shared_basket_reminders_v1(status,send_on,last_error)")
     .eq("retired", false).order("created_at", { ascending: false }).limit(SHARED_LIMIT);
   if (listed.error) throw listed.error;
   const rows: any[] = listed.data || [];

@@ -130,10 +130,11 @@ function normalizeButtons(rawButtons){
       const normalizedPublicOrderLink = url.hostname==='donaantonia.com.br'&&['/p/','/acompanhar/'].includes(url.pathname)&&
         url.searchParams.size===1&&url.searchParams.has('k')&&!url.hash&&
         /^https:\/\/donaantonia\.com\.br\/(p|acompanhar)\/\?k=\{\{1\}\}$/.test(urlRaw);
-      if(!publicOrderLink&&!legacyCapabilityLink&&!normalizedPublicOrderLink)throw fail('meta_template_buttons_invalid');
+      const sharedBasketLink = urlRaw==='https://donaantonia.com.br/site/?cesta={{1}}';
+      if(!sharedBasketLink&&!publicOrderLink&&!legacyCapabilityLink&&!normalizedPublicOrderLink)throw fail('meta_template_buttons_invalid');
       const examples=raw?.example;
       const publicTokenLink = publicOrderLink || normalizedPublicOrderLink;
-      const examplePattern = publicTokenLink ? /^[a-f0-9]{16}$/ : /^[a-f0-9]{64}$/;
+      const examplePattern = sharedBasketLink ? /^[A-Z]{2}[0-9]{2}$/ : publicTokenLink ? /^[a-f0-9]{16}$/ : /^[a-f0-9]{64}$/;
       if(!Array.isArray(examples)||examples.length!==1||!examplePattern.test(String(examples[0]||'')))
         throw fail('meta_template_examples_required');
       return {type,text,url:urlRaw,example:examples};

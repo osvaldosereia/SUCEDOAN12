@@ -1,7 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=6";
-import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=6";
-import { dataBr } from "./partilha.mjs?v=6";
+import { texto as E, reais as R } from "./api.mjs?v=7";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=7";
+import { dataBr } from "./partilha.mjs?v=7";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -40,6 +40,11 @@ const espera = (t) => `<p class="espera" role="status">${t}</p>`;
 const campo = (S, id, rotulo, atributos = "", dica = "") =>
   `<label for="${id}">${rotulo}</label><input id="${id}" value="${E(S.form[id] || "")}" ${S.erro && S.erro.campo === id ? 'aria-invalid="true"' : ""} ${atributos}>${dica ? `<p class="dica" id="${id}-dica">${dica}</p>` : ""}${S.erro && S.erro.campo === id ? erro(S) : ""}`;
 const erroSolto = (S) => S.erro && !S.erro.campo ? erro(S) : "";
+
+// Lembrete de quem compartilhou. Depois de mandar a cesta, sobe para o começo da tela.
+const lembrete = (S, p) => !p.lembra ? "" : p.lembrado ? `<p class="aviso" role="status">Pronto. No dia ${dataBr(p.lembrado)} mandamos o lembrete no seu WhatsApp.</p>`
+  : `<section class="lembrete" aria-label="Lembrete"><h2>Quer um lembrete desta cesta?</h2><p>No dia ${dataBr(p.lembra)} mandamos uma mensagem no seu WhatsApp, antes de o preço vencer.</p>
+${campo(S, "lembrar", "Seu WhatsApp com DDD (se quiser)", 'type="tel" inputmode="tel" autocomplete="tel-national" placeholder="65 99999-9999" maxlength="20"')}<button type="button" class="sec" data-a="lembrar"${p.lembrando ? " disabled" : ""}>${p.lembrando ? "Marcando…" : "Quero o lembrete"}</button></section>`;
 
 // O ajuste só existe quando o servidor avisou, no envio, que o total é outro; some na próxima mudança do pedido.
 export const vezes = (S, cesta = S.cesta) => cesta && cesta === S.cesta ? S.vezes : 1;
@@ -189,8 +194,8 @@ ${S.mudando ? '<button type="button" class="mais" data-a="outros">Colocar outro 
     const p = S.partilha;
     if (p.falhou) return [`${h1("Compartilhar esta cesta")}<p class="erro" role="alert">Não deu para preparar a imagem agora. Confira a internet e tente de novo.</p>`, botao("Tentar de novo", "compartilhar")];
     if (!p.url) return [`${h1("Compartilhar esta cesta")}${espera("Preparando a imagem…")}`, ""];
-    return [`${h1("Compartilhar esta cesta")}<p>Quem receber pode pedir com o código <b class="nq">${p.codigo}</b> até <b class="nq">${dataBr(p.vale)}</b>, por <b class="nq">${R(p.centavos)}</b>.</p>${p.direto ? "" : '<p class="aviso">A mensagem vai com o link e o código. Para mandar a imagem também, toque em “Salvar a imagem” e coloque na conversa.</p>'}
-<img class="previa" src="${p.url}" alt="Imagem da ${E(p.titulo)} com os produtos, o preço e o código ${p.codigo}">`,
+    return [`${h1("Compartilhar esta cesta")}<p>Quem receber pode pedir com o código <b class="nq">${p.codigo}</b> até <b class="nq">${dataBr(p.vale)}</b>, por <b class="nq">${R(p.centavos)}</b>.</p>${p.direto ? "" : '<p class="aviso">A mensagem vai com o link e o código. Para mandar a imagem também, toque em “Salvar a imagem” e coloque na conversa.</p>'}${p.mandou ? lembrete(S, p) : ""}
+<img class="previa" src="${p.url}" alt="Imagem da ${E(p.titulo)} com os produtos, o preço e o código ${p.codigo}">${p.mandou ? "" : lembrete(S, p)}`,
       botao("Mandar no WhatsApp", "manda") + `<a class="sec" href="${p.url}" download="dona-antonia-${p.codigo}.jpg">Salvar a imagem</a>`];
   },
 

@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=6";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=7";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=6";
-import { fazImagem, mensagem } from "./partilha.mjs?v=6";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=6";
+} from "./carrinho.mjs?v=7";
+import { fazImagem, mensagem } from "./partilha.mjs?v=7";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=7";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -244,7 +244,7 @@ function preparaPartilha() {
   const p = S.partilha = { titulo: cesta.titulo };
   (async () => {
     const r = await pedir("share_basket", { leitura: true, corpo: { basket_id: cesta.id, composition_number: cesta.composicao, items: posicoesParaServidor(cesta.posicoes), ...(cesta.codigo ? { share_code: cesta.codigo } : {}) } });
-    Object.assign(p, { codigo: r.code, vale: r.valid_on, centavos: r.total_cents });
+    Object.assign(p, { codigo: r.code, vale: r.valid_on, centavos: r.total_cents, lembra: r.remind_on || "" });
     p.arquivo = await fazImagem({ ...p, produtos });
     p.url = URL.createObjectURL(p.arquivo);
     try { p.direto = matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files: [p.arquivo] })); } catch (_) { p.direto = false; }
@@ -253,12 +253,25 @@ function preparaPartilha() {
 async function manda() {
   const p = S.partilha, texto = mensagem(p.titulo, p.centavos, p.codigo, p.vale);
   window.DonaTrack?.event("page_view", { section: "compartilhou-cesta" });
+  const mandou = () => { p.mandou = true; if (S.partilha === p && naTela("compartilhar")) { pinta(); scrollTo(0, 0); } };
   if (p.direto) {
-    try { return await navigator.share({ files: [p.arquivo], text: texto }); }
+    try { await navigator.share({ files: [p.arquivo], text: texto }); return mandou(); }
     catch (e) { if (e?.name === "AbortError") return; p.direto = false; pinta(); }
   }
   const link = "https://wa.me/?text=" + encodeURIComponent(texto);
-  if (!window.open(link, "_blank")) location.href = link;
+  if (!window.open(link, "_blank")) location.href = link; else mandou();
+}
+async function lembrar() {
+  const p = S.partilha, fone = telefone(S.form.lembrar);
+  if (p.lembrando) return;
+  if (!fone) return falha("Falta o número. Escreva o seu WhatsApp com DDD.", "lembrar");
+  S.erro = null; p.lembrando = true; pinta();
+  let aviso = "";
+  try { p.lembrado = (await pedir("shared_basket_remind", { leitura: true, corpo: { code: p.codigo, phone: fone } })).send_on; }
+  catch (e) { aviso = codigoDoErro(e) === "rate_limited" ? LIMITE : codigoDoErro(e) === "invalid_phone" ? "Confira o número. Escreva o DDD e o WhatsApp." : "Não deu para marcar o lembrete agora. Confira a internet e tente de novo."; }
+  p.lembrando = false;
+  if (S.partilha !== p || !naTela("compartilhar")) return;
+  if (aviso) falha(aviso, "lembrar"); else pinta();
 }
 
 // Toque numa troca: o valor muda na hora e o servidor confere logo em seguida. Se ele não aceitar, a cesta volta como estava.
@@ -755,7 +768,7 @@ const A = {
 
   abrecodigo: () => { const v = String(S.form.codigo || "").trim(); if (!codigoDaCesta(v)) return falha("O código tem 2 letras e 2 números, como AB27. Confira na imagem.", "codigo"); abreCodigo.ultimo = ""; ir("codigo/" + codigoDaCesta(v)); },
   compartilhar: () => { preparaPartilha(); naTela("compartilhar") ? pinta() : ir("compartilhar"); },
-  manda,
+  manda, lembrar,
   menoscesta: () => mudaVezes(-1), maiscesta: () => mudaVezes(1),
 
   mais1: (v) => mudaExtra(v, 1), menos1: (v) => mudaExtra(v, -1),
@@ -870,6 +883,7 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (e.target.id === "busca") return e.target.blur();
   if (e.target.id === "codigo") return A.abrecodigo();
+  if (e.target.id === "lembrar") return lembrar();
   $("pe").querySelector(".pri")?.click();
 });
 document.addEventListener("change", (e) => { if (e.target.id === "secao") { A.secao(e.target.value); $("secao")?.focus({ preventScroll: true }); } });
@@ -881,6 +895,9 @@ addEventListener("popstate", () => { S.erro = null; if (S.ficha) return fechaFic
 function comeca() {
   history.scrollRestoration = "manual";
   document.body.classList.add("viva");
+  // Botão do lembrete no WhatsApp: /site/?cesta=AB27 abre a cesta do código.
+  const doLembrete = codigoDaCesta(new URL(location.href).searchParams.get("cesta") || "");
+  if (doLembrete) history.replaceState(history.state, "", location.pathname + "#codigo/" + doLembrete);
   S.edicao = window.DonaOrderEdit?.read() || null;
   if (S.edicao?.phone) S.form.tel = digitos(S.edicao.phone).replace(/^55(?=\d{10,11}$)/, "");
   S.ultimo = lerGuardado(memoria.ler(CHAVE_ULTIMO), Date.now(), UM_ANO);
