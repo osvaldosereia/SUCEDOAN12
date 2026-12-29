@@ -68,3 +68,26 @@ test("Admin: tela dos códigos lista, mostra os pedidos e abre a loja no código
   assert.match(lista, /cancelled/);
   assert.doesNotMatch(lista, /phone|customer/);
 });
+
+test("Lembrete: modelo aceito pelo validador da Meta, com o código no botão", async () => {
+  const { validateTemplateDraft } = await import("../supabase/functions/_shared/whatsapp-meta-templates-v1.mjs");
+  const { buildReminderTemplate, buildReminderComponents } = await import("../supabase/functions/_shared/shared-basket-reminder-v1.mjs");
+  const modelo = validateTemplateDraft(buildReminderTemplate());
+  assert.equal(modelo.category, "MARKETING");
+  assert.match(modelo.components[1].text, /SAIR/);
+  const partes = buildReminderComponents({ code: "AB27", size_key: "media", price_cents: 35490, valid_on: "2026-12-31" });
+  assert.deepEqual(partes[0].parameters.map((p) => p.text), ["Cesta Média", "AB27", "R$ 354,90", "31/12/2026"]);
+  assert.equal(partes[1].parameters[0].text, "AB27");
+  assert.equal(buildReminderComponents({ code: "AB27", size_key: "media", price_cents: 0, valid_on: "2026-12-31" }), null);
+});
+
+test("Lembrete: só para quem pediu, e não sai para quem já comprou ou pediu para sair", () => {
+  const banco = read("supabase/migrations/20261231090000_lembrete_cesta_compartilhada_v1.sql");
+  assert.match(banco, /shared_basket_reminders_v1 enable row level security/);
+  assert.doesNotMatch(banco, /grant[^;]*to (anon|authenticated)/i);
+  for (const regra of [/already_ordered/, /opt_out/, /interval '30 days'/, /skip locked/]) assert.match(banco, regra);
+  assert.match(store, /shareAllowed\(req,"shared_basket_remind",6\)/);
+  // O telefone não vai para a lista do Admin.
+  assert.match(admin, /shared_basket_reminders_v1\(status,send_on,last_error\)/);
+  assert.match(read("site/loja/loja.mjs"), /searchParams\.get\("cesta"\)/);
+});
