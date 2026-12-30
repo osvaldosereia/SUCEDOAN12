@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AFTER_HOURS_MESSAGE, AFTER_HOURS_PRICE_MESSAGE, afterHoursMessageFor, cuiabaClock, isHumanTeamOpen } from "../supabase/functions/_shared/ana-hours-v1.mjs";
+import { AFTER_HOURS_MESSAGE, AFTER_HOURS_PRICE_MESSAGE, CLOSED_DATES, afterHoursMessageFor, cuiabaClock, isHumanTeamOpen } from "../supabase/functions/_shared/ana-hours-v1.mjs";
 
 // Cuiabá é UTC-4 o ano todo (sem horário de verão).
 const at = (iso) => new Date(iso);
@@ -60,4 +60,21 @@ test("08/12 (feriado, loja fechada) e a data nao aparece no checkout do site", a
   assert.equal(isHumanTeamOpen(new Date("2026-12-08T14:00:00Z")), false); // terca 10:00 em Cuiaba
   const site = readFileSync(new URL("../supabase/functions/storefront-v2/index.ts", import.meta.url), "utf8");
   assert.match(site, /const fixed=new Set\(\[[^\]]*"12-08"/);
+});
+
+test("Ano Novo 2027: abre em 31/12, fecha de 01 a 03/01 e volta na segunda", () => {
+  assert.equal(isHumanTeamOpen(at("2026-12-31T14:00:00Z")), true);   // quinta 10:00
+  assert.equal(isHumanTeamOpen(at("2027-01-01T14:00:00Z")), false);  // sexta
+  assert.equal(isHumanTeamOpen(at("2027-01-02T14:00:00Z")), false);  // sábado 10:00
+  assert.equal(isHumanTeamOpen(at("2027-01-03T14:00:00Z")), false);  // domingo
+  assert.equal(isHumanTeamOpen(at("2027-01-04T14:00:00Z")), true);   // segunda
+  assert.equal(isHumanTeamOpen(at("2027-01-09T14:00:00Z")), true);   // sábado seguinte normal
+});
+
+test("os dias avulsos fechados são os mesmos no checkout do site", () => {
+  const site = readFileSync(new URL("../supabase/functions/storefront-v2/index.ts", import.meta.url), "utf8");
+  const list = site.match(/const CLOSED_DATES=new Set\((\[[^\]]*\])\)/);
+  assert.ok(list);
+  assert.deepEqual(JSON.parse(list[1]), CLOSED_DATES);
+  assert.match(site, /CLOSED_DATES\.has\(iso\(d\)\)/);
 });

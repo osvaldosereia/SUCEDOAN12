@@ -30,10 +30,12 @@ function easterSunday(year) {
   const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
   return Date.UTC(year, month - 1, day);
 }
+// Dias avulsos em que a loja não abre (AAAA-MM-DD). Manter igual a CLOSED_DATES em storefront-v2/index.ts.
+export const CLOSED_DATES = ['2027-01-02'];
 export function isBusinessHoliday(year, month, day) {
   const fixed = ['01-01', '04-08', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-08', '12-25'];
   const key = String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
-  if (fixed.includes(key)) return true;
+  if (fixed.includes(key) || CLOSED_DATES.includes(year + '-' + key)) return true;
   const easter = easterSunday(year), date = Date.UTC(year, month - 1, day), dayMs = 86400000;
   return [-48, -47, -2, 60].some((offset) => easter + offset * dayMs === date);
 }

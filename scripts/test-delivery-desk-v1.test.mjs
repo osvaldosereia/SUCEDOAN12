@@ -45,6 +45,8 @@ test("entregar no dia seguinte: pula domingo e feriado e parte de hoje ou da dat
   assert.equal(nextDeliveryDate("2026-12-07"), "2026-12-09");          // segunda -> quarta (08/12 a loja fecha)
   assert.equal(nextDeliveryDate("2026-12-05"), "2026-12-07");          // sábado -> segunda (pula domingo)
   assert.equal(nextDeliveryDate("2026-12-24"), "2026-12-26");          // véspera de Natal -> sábado (pula 25/12)
+  assert.equal(nextDeliveryDate("2026-12-30"), "2026-12-31");          // 31/12 a loja abre
+  assert.equal(nextDeliveryDate("2026-12-31"), "2027-01-04");          // fechada de 01 a 03/01 -> segunda
   assert.equal(nextDayFor("2026-12-01", "2026-12-04"), "2026-12-05");  // data antiga: parte de hoje
   assert.equal(nextDayFor("2026-12-04", "2026-12-04"), "2026-12-05");  // marcada para hoje
   assert.equal(nextDayFor("2026-12-10", "2026-12-04"), "2026-12-11");  // marcada para depois: dia seguinte a ela
