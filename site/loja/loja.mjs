@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=8";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=9";
 import {
-  CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, diferentesDoGuardado, documentoValido, estimativa,
+  CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, contaExtras, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=8";
-import { fazImagem, mensagem } from "./partilha.mjs?v=8";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=8";
+} from "./carrinho.mjs?v=9";
+import { fazImagem, mensagem } from "./partilha.mjs?v=9";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=9";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -84,7 +84,10 @@ function pinta() {
   const [tela] = rota(), [corpo, pe] = TELAS[tela](S);
   $("tela").innerHTML = corpo;
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
-  if (tela === "inicio") window.DonaMyOrders?.render();
+  if (tela === "pedidos") { window.DonaMyOrders?.render(); $("my-orders").querySelector("details")?.setAttribute("open", ""); }
+  const n = (S.cesta ? S.vezes : 0) + contaExtras(S.extras);
+  $("barra-conta").textContent = n || ""; $("barra-conta").hidden = !n;
+  document.querySelectorAll("#barra [data-tela]").forEach((b) => b.dataset.tela === tela ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   pintaFicha();
 }
 function ver() {
@@ -114,7 +117,7 @@ function ver() {
   pinta();
   const nome = tela + (arg ? "/" + arg : "");
   if (nome !== atual) {
-    // Com pedido começado, o início abre no alto: é lá que estão "Continuar o pedido" e "Adicionar mais produtos".
+    // Com pedido começado, o início abre no alto: é lá que estão "Continuar" e "+ Produtos".
     const y = history.state?.volta === true && !(tela === "inicio" && (S.cesta || S.extras.size)) ? rolagem[nome] || 0 : 0;
     scrollTo(0, y);
     if (atual) $("h")?.focus({ preventScroll: true });
@@ -404,6 +407,13 @@ function limpaCarrinho() {
 }
 
 /* ---------- vitrine, busca e tipos ---------- */
+// Quem já está escrevendo na busca não perde o teclado: só a parte de baixo da tela é refeita.
+function pintaProdutos() {
+  if (document.activeElement?.id !== "busca") return pinta();
+  const nova = document.createElement("div");
+  nova.innerHTML = TELAS.produtos(S)[0];
+  $("resto").replaceWith(nova.querySelector("#resto"));
+}
 function carregaVitrine() {
   if (S.vitrine || carregaVitrine.indo) return;
   carregaVitrine.indo = true;
@@ -417,14 +427,14 @@ function carregaVitrine() {
     };
   }).catch(() => { S.falhouVitrine = true; }).finally(() => {
     carregaVitrine.indo = false;
-    if (naTela("tipo")) { S.tipo = null; ver(); } else if (naTela("produtos") && document.activeElement?.id !== "busca") pinta();
+    if (naTela("tipo")) { S.tipo = null; ver(); } else if (naTela("produtos")) pintaProdutos();
   });
 }
 function carregaCategorias() {
   if (S.categorias || carregaCategorias.indo) return;
   carregaCategorias.indo = true;
   pedir("builder_categories").then((d) => { S.categorias = (d.categories || []).map((c) => ({ chave: String(c.category_key), titulo: String(c.label) })); })
-    .catch(() => {}).finally(() => { carregaCategorias.indo = false; if (naTela("produtos") && document.activeElement?.id !== "busca") pinta(); if (naTela("tipo") && S.tipo && !S.tipo.titulo) { S.tipo = null; ver(); } });
+    .catch(() => {}).finally(() => { carregaCategorias.indo = false; if (naTela("produtos")) pintaProdutos(); if (naTela("tipo") && S.tipo && !S.tipo.titulo) { S.tipo = null; ver(); } });
 }
 function abreTipo(id) {
   if (S.tipo?.id === id) return;
@@ -718,6 +728,9 @@ const A = {
     segue();
   },
   esvaziar: () => { if (window.confirm("Tirar tudo do pedido e começar de novo?")) { limpaCarrinho(); ver(); } },
+  procurar: () => { A.avulso(); $("busca").focus(); },
+  codigo: () => ir("codigo"),
+  pedidos: () => ir("pedidos"),
   avulso: () => { S.voltar = false; ir("produtos"); },
   repetir: async () => {
     if (S.ocupado) return;
@@ -858,7 +871,7 @@ function pintaCartao(chave) {
   const preco = S.precos?.[chave], valor = cartao.querySelector(".big");
   valor.innerHTML = precoCesta(typeof preco === "number" ? preco : S.precos ? null : undefined);
   valor.classList.toggle("carregando", typeof preco !== "number");
-  if (S.contas[chave]) cartao.querySelector("u").textContent = "Ver os " + S.contas[chave] + " produtos";
+  if (S.contas[chave]) cartao.querySelector("u").textContent = contaCesta(S.contas[chave]);
 }
 async function vitrineInicial() {
   try {

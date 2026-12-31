@@ -33,16 +33,16 @@
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2" crossorigin>
   <link rel="preload" as="image" href="assets/cestas/cesta-economica.webp" fetchpriority="high">
   <link rel="preconnect" href="https://ssbesxgaijknwsjbsbcz.supabase.co" crossorigin>
-  <link rel="modulepreload" href="loja/api.mjs?v=8">
-  <link rel="modulepreload" href="loja/carrinho.mjs?v=8">
-  <link rel="modulepreload" href="loja/telas.mjs?v=8">
-  <link rel="stylesheet" href="loja/loja.css?v=8">
+  <link rel="modulepreload" href="loja/api.mjs?v=9">
+  <link rel="modulepreload" href="loja/carrinho.mjs?v=9">
+  <link rel="modulepreload" href="loja/telas.mjs?v=9">
+  <link rel="stylesheet" href="loja/loja.css?v=9">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
   <script src="storefront/track.js?v=3" defer></script>
-  <script type="module" src="loja/loja.mjs?v=8"></script>
+  <script type="module" src="loja/loja.mjs?v=9"></script>
 </head>
 <body class="larga" data-tela="inicio">
   <div id="storefront-maintenance-screen" class="storefront-maintenance-screen" role="status" aria-live="polite" hidden>
@@ -60,16 +60,15 @@
     <button type="button" id="ver-informacoes" data-a="informacoes">Informações</button>
     <button type="button" id="pedir-ajuda" data-a="ajuda">Ajuda</button>
   </div></header>
-  <main id="tela">
-    <div class="topo"><h1 id="h" tabindex="-1">Qual cesta básica você quer?</h1><p>Entrega grátis em Cuiabá e Várzea Grande. Você não paga nada agora.</p></div>
-    <button class="rep" type="button" data-a="avulso"><b>Montar minha própria compra</b>Escolha produto por produto, sem cesta pronta</button>
-    <div class="cestas">
-        <button class="cesta" type="button" data-a="abrir" data-v="economica"><img src="assets/cestas/cesta-economica.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Econômica</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>
-        <button class="cesta" type="button" data-a="abrir" data-v="mini"><img src="assets/cestas/cesta-mini.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Mini</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>
-        <button class="cesta" type="button" data-a="abrir" data-v="pequena"><img src="assets/cestas/cesta-pequena.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Pequena</b><span class="big carregando">Carregando…</span><em>A mais pedida</em><u>Ver os produtos</u></span></button>
-        <button class="cesta" type="button" data-a="abrir" data-v="media"><img src="assets/cestas/cesta-media.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Média</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>
-        <button class="cesta" type="button" data-a="abrir" data-v="grande"><img src="assets/cestas/cesta-grande.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Grande</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>
-    </div>
+  <main id="tela"><h1 id="h" class="oculto" tabindex="-1">Cestas básicas Dona Antônia</h1>
+<button type="button" class="procura" data-a="procurar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></svg>Procurar um produto</button>
+<p class="frete"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>Entrega grátis em Cuiabá e Várzea Grande</p>
+<button type="button" class="monta" data-a="avulso"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h3l2.5 12h11L21 7H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg><b>Montar minha compra</b><span aria-hidden="true">›</span></button>
+
+<div class="atalhos"><button type="button" data-a="tipo" data-v="ofertas"><i><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.5"/></svg></i>Ofertas</button><button type="button" data-a="tipo" data-v="mais-vendidos"><i><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2l-5.6 3 1.1-6.2L3 9.600l6.200-.9z"/></svg></i>Mais vendidos</button><button type="button" data-a="tipo" data-v="categoria:mercearia"><i><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/></svg></i>Mercearia</button><button type="button" data-a="tipo" data-v="categoria:limpeza_lavanderia"><i><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h6l2 4v8H7v-8zM10 9V4h5l3 2M10 6h4"/></svg></i>Limpeza</button><button type="button" data-a="tipo" data-v="categoria:higiene_beleza"><i><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s7 7 7 11.5a7 7 0 0 1-14 0C5 10 12 3 12 3z"/></svg></i>Higiene</button></div>
+<h2>Cestas</h2>
+<div class="cestas"><button class="cesta" type="button" data-a="abrir" data-v="economica"><img src="assets/cestas/cesta-economica.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Econômica</b><span class="big carregando">Carregando…</span><u>Ver produtos</u></span></button><button class="cesta" type="button" data-a="abrir" data-v="mini"><img src="assets/cestas/cesta-mini.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Mini</b><span class="big carregando">Carregando…</span><u>Ver produtos</u></span></button><button class="cesta" type="button" data-a="abrir" data-v="pequena"><img src="assets/cestas/cesta-pequena.webp" alt="" width="400" height="400" decoding="async"><em>Mais pedida</em><span><b>Cesta Pequena</b><span class="big carregando">Carregando…</span><u>Ver produtos</u></span></button><button class="cesta" type="button" data-a="abrir" data-v="media"><img src="assets/cestas/cesta-media.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Média</b><span class="big carregando">Carregando…</span><u>Ver produtos</u></span></button><button class="cesta" type="button" data-a="abrir" data-v="grande"><img src="assets/cestas/cesta-grande.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Grande</b><span class="big carregando">Carregando…</span><u>Ver produtos</u></span></button></div>
+<button type="button" class="link" data-a="codigo">Tenho o código de uma cesta</button>
   </main>
   <noscript><p class="rodape">Para pedir pelo site, ligue o JavaScript do navegador. Se preferir, peça pelo WhatsApp: (65) 99815-0975.</p></noscript>
   <div id="pe"></div>
@@ -79,9 +78,13 @@
     <div id="ficha-acoes"></div>
   </dialog>
   <footer class="rodape">
-    <p><b>Aceitamos:</b> Pix, dinheiro, débito, crédito em até 3 vezes sem juros e vale-alimentação (Alelo, Sodexo, Pluxee, Caju, Flash, iFood, Atacadão e Assaí).</p>
-    <p><b>Mais de 10 cestas?</b> <a href="https://wa.me/5565998150975?text=Ol%C3%A1!%20Quero%20combinar%20um%20pedido%20com%20mais%20de%2010%20cestas." target="_blank" rel="noopener">Combine pelo WhatsApp</a></p>
-    <p>WhatsApp da loja: <a href="https://wa.me/5565998150975" target="_blank" rel="noopener">(65) 99815-0975</a> · <a href="privacidade.html">Privacidade</a></p>
+    <p>Pix, dinheiro, cartão em até 3x sem juros e vale-alimentação · <a href="privacidade.html">Privacidade</a></p>
   </footer>
+  <nav id="barra" aria-label="Menu"><div>
+    <button type="button" data-a="inicio" data-tela="inicio" aria-current="page"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Início</button>
+    <button type="button" data-a="avulso" data-tela="produtos"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Produtos</button>
+    <button type="button" data-a="pedidos" data-tela="pedidos"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/></svg>Pedidos<span id="barra-conta" hidden></span></button>
+    <button type="button" data-a="ajuda" data-tela="ajuda"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.3-1 .8-1 1.700M12 17h.01"/></svg>Ajuda</button>
+  </div></nav>
 </body>
 </html>
