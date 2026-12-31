@@ -106,7 +106,7 @@ test("troca mostra o preço de cada produto e a conferência leva para Ver produ
 
 test("Informações e Ajuda ficam no topo e dizem o que a loja confirma", () => {
   const pagina = read("site/index.html");
-  assert.match(pagina, /id="ver-informacoes"[^>]*>Informações<\/button>\s*<button[^>]*id="pedir-ajuda"/);
+  assert.match(pagina, /id="ver-informacoes"[^>]*aria-label="Informações da loja"[\s\S]*?<\/button>\s*<button[^>]*id="pedir-ajuda"/);
   const vazio = { cesta: null, extras: new Map(), vezes: 1 };
   const informacoes = telas.informacoes(vazio)[0], ajuda = telas.ajuda(vazio)[0];
   for (const parte of ["51.385.335/0001-06", "Várzea Grande", "8h às 18h", "R$\u00a075,00", "99815-0975", "instagram.com/super.cestas.dona.antonia", "privacidade.html"]) assert.ok(informacoes.includes(parte), parte);

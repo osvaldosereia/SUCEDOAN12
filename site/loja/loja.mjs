@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=9";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=10";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, contaExtras, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=9";
-import { fazImagem, mensagem } from "./partilha.mjs?v=9";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=9";
+} from "./carrinho.mjs?v=10";
+import { fazImagem, mensagem } from "./partilha.mjs?v=10";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=10";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -84,6 +84,7 @@ function pinta() {
   const [tela] = rota(), [corpo, pe] = TELAS[tela](S);
   $("tela").innerHTML = corpo;
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
+  if (tela === "tipo") mostraParte();
   if (tela === "pedidos") { window.DonaMyOrders?.render(); $("my-orders").querySelector("details")?.setAttribute("open", ""); }
   const n = (S.cesta ? S.vezes : 0) + contaExtras(S.extras);
   $("barra-conta").textContent = n || ""; $("barra-conta").hidden = !n;
@@ -461,6 +462,12 @@ function abreTipo(id) {
   }
   if (t.secoes.length) maisDoTipo(); else if (S.falhouVitrine) t.falhou = true; else if (S.vitrine) t.titulo ||= "Produtos"; else t.carregando = true;
 }
+// A faixa de partes rola para o lado: a escolhida fica sempre à vista.
+function mostraParte() {
+  const b = document.querySelector('.chips [aria-pressed="true"]');
+  if (b) b.parentElement.scrollLeft = b.offsetLeft - (b.parentElement.clientWidth - b.offsetWidth) / 2;
+  return b;
+}
 function maisDoTipo() {
   const t = S.tipo, s = t.secoes[t.secao], inicio = t.lista.length;
   if (!s) { S.tipo = null; S.falhouVitrine = false; return ver(); }
@@ -794,7 +801,7 @@ const A = {
   limpa: () => { S.busca = ""; $("busca").value = ""; procura(); $("busca").focus(); },
   vermais: () => { S.verMais = true; pinta(); }, vitrine: () => { carregaVitrine(); pinta(); },
   tipo: (v) => ir(v.replace(":", "/")),
-  secao: (v) => { Object.assign(S.tipo, { secao: Number(v), lista: [], proxima: null, falhou: false }); maisDoTipo(); pinta(); document.querySelector('.chips [aria-pressed="true"]')?.focus({ preventScroll: true }); },
+  secao: (v) => { Object.assign(S.tipo, { secao: Number(v), lista: [], proxima: null, falhou: false }); maisDoTipo(); pinta(); mostraParte()?.focus({ preventScroll: true }); },
   maistipo: () => { maisDoTipo(); if (naTela("tipo")) pinta(); },
   fimtipo: () => Number(history.state?.n || 0) > 0 ? history.back() : ir("produtos"),
   fimprodutos: () => {
@@ -905,7 +912,6 @@ document.addEventListener("keydown", (e) => {
   if (e.target.id === "lembrar") return lembrar();
   $("pe").querySelector(".pri")?.click();
 });
-document.addEventListener("change", (e) => { if (e.target.id === "secao") { A.secao(e.target.value); $("secao")?.focus({ preventScroll: true }); } });
 $("ficha").addEventListener("cancel", (e) => { e.preventDefault(); A.fechaficha(); });
 // Tocar fora da tela do produto também fecha.
 $("ficha").addEventListener("click", (e) => { if (e.target === $("ficha")) A.fechaficha(); });

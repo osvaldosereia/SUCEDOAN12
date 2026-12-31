@@ -1,7 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=9";
-import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=9";
-import { dataBr } from "./partilha.mjs?v=9";
+import { texto as E, reais as R } from "./api.mjs?v=10";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=10";
+import { dataBr } from "./partilha.mjs?v=10";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -67,7 +67,7 @@ const precoLinha = (p) => `${p.antes > p.preco ? `<s>${R(p.antes)}</s> ` : ""}<b
 // A lupa avisa que tocar na foto abre a tela do produto.
 const fotoVer = (p, lado = 68) => `<span class="lupa">${foto(p, lado)}</span>`;
 export const linhaProduto = (S, p) => `<div class="lin" data-product-row="${p.id}"><button type="button" class="ver" data-a="ficha" data-v="${p.id}" aria-haspopup="dialog">${fotoVer(p)}<span class="t">${E(p.nome)}<small>${precoLinha(p)}</small></span></button><span class="ac">${acaoExtra(S, p)}</span></div>`;
-const linhas = (S, lista) => `<div class="grade">${lista.map((p) => linhaProduto(S, p)).join("")}</div>`;
+const linhas = (S, lista) => `<div class="cartoes">${lista.map((p) => linhaProduto(S, p)).join("")}</div>`;
 
 const PERGUNTAS = ["telefone", "documento", "nome", "endereco", "dia", "pagamento"];
 export function perguntas(S) {
@@ -101,7 +101,7 @@ export function sugestoes(S) {
   return { falta: semNaCesta.slice(0, SUGESTOES), leve: resto.slice(0, Math.max(0, SUGESTOES - semNaCesta.length)), resta: Math.max(0, uteis.length - SUGESTOES) };
 }
 
-const botoesTipo = (itens) => itens.map(([id, titulo, p, classe]) => `<button type="button" class="${classe}" data-a="tipo" data-v="${E(id)}">${p ? foto(p, 76) : ""}<b>${E(titulo)}</b></button>`).join("");
+const botoesTipo = (itens) => itens.map(([id, titulo, p, classe]) => `<button type="button" class="${classe}" data-a="tipo" data-v="${E(id)}">${p ? foto(p, 76) : `<i>${icone(DESENHO_TIPO[id] || "mercearia", 28)}</i>`}<b>${E(titulo)}</b></button>`).join("");
 function tipos(S) {
   const v = S.vitrine, itens = [];
   if (v?.ofertas.length) itens.push(["ofertas", "Ofertas de hoje", S.produtos.get(v.ofertas[0]), "ofe"]);
@@ -167,8 +167,17 @@ const DESENHOS = {
   estrela: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2l-5.6 3 1.1-6.2L3 9.600l6.200-.9z"/>',
   mercearia: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
   limpeza: '<path d="M9 9h6l2 4v8H7v-8zM10 9V4h5l3 2M10 6h4"/>',
+  casa: '<path d="m3 11 9-8 9 8M5 9.5V21h14V9.5"/>',
+  dia: '<path d="M4 6h16v15H4zM4 11h16M8 3v5M16 3v5"/>',
+  local: '<path d="M12 21s7-6.5 7-11.5a7 7 0 0 0-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  pix: '<path d="m12 3 9 9-9 9-9-9zM8 8l4 4 4-4M8 16l4-4 4 4"/>',
+  cartao: '<path d="M3 5h18v14H3zM3 10h18M7 15h4"/>',
+  vale: '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 1-4 5-4 9h4"/>',
+  dinheiro: '<path d="M2 6h20v12H2z"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
   higiene: '<path d="M12 3s7 7 7 11.5a7 7 0 0 1-14 0C5 10 12 3 12 3z"/>'
 };
+const DESENHO_TIPO = { ofertas: "oferta", "mais-vendidos": "estrela", "categoria:mercearia": "mercearia", "categoria:limpeza_lavanderia": "limpeza", "categoria:higiene_beleza": "higiene", "categoria:casa_pet": "casa" };
+const DESENHO_PAGAMENTO = { "PIX": "pix", "Cartão de crédito": "cartao", "Cartão alimentação/refeição": "vale", "Dinheiro": "dinheiro" };
 const icone = (nome, lado = 24) => `<svg viewBox="0 0 24 24" width="${lado}" height="${lado}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DESENHOS[nome]}</svg>`;
 const ATALHOS = [["ofertas", "Ofertas", "oferta"], ["mais-vendidos", "Mais vendidos", "estrela"], ["categoria:mercearia", "Mercearia", "mercearia"], ["categoria:limpeza_lavanderia", "Limpeza", "limpeza"], ["categoria:higiene_beleza", "Higiene", "higiene"]];
 const seuPedido = (S) => `<section class="seu" aria-label="Seu pedido"><p><b>${[S.cesta ? (S.vezes > 1 ? S.vezes + " × " : "") + S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto", "produtos") : ""].filter(Boolean).join(" + ")}</b><b class="big">${R(total(S))}</b></p><div><button type="button" class="sec" data-a="avulso">+ Produtos</button><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar</button></div></section>`;
@@ -205,7 +214,7 @@ ${!tem && S.ultimo ? `<button class="repete" type="button" data-a="repetir">${ic
     const mudou = mudancas(c.posicoes).length, vazia = !c.posicoes.some((p) => p.tem.length);
     const troca = S.cesta && S.chave !== S.chaveVendo && !S.mudando;
     const rodape = (rotulo, acao, mais = "") => linhaTotal(total(S, c)) + botao(rotulo, acao, vazia || !c.aVenda ? "disabled" : "") + mais;
-    return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : `Vêm ${unidades(c)} produtos. Confira a lista:`}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${doCodigo(c)}${c.aVenda ? vazia ? "" : `<button type="button" class="mais manda" data-a="compartilhar">${ICONE_MANDAR}Compartilhar esta cesta</button>` : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
+    return [`${S.mudando ? h1("Toque no que você quer mudar") : `<div class="capa"><img class="foto" src="assets/cestas/cesta-${S.chaveVendo}.webp" alt="Foto da ${c.titulo}" width="400" height="400">${h1(S.repetindo ? "Seu último pedido" : c.titulo)}<p>${S.repetindo ? c.titulo + ". " : ""}${mudou ? "Confira a lista:" : unidades(c) + " produtos"}</p>${troca ? `<p class="aviso">Ela entra no lugar da ${S.cesta.titulo}.</p>` : ""}${doCodigo(c)}${c.aVenda ? vazia ? "" : `<button type="button" class="mais manda" data-a="compartilhar">${ICONE_MANDAR}Compartilhar</button>` : '<p class="erro">Esta cesta não está disponível agora. Escolha outra ou toque em Ajuda.</p>'}</div>`}
 ${erroSolto(S)}${listaDaCesta(S, c)}${vazia ? '<p class="erro">Você tirou todos os produtos. Deixe pelo menos um.</p>' : ""}
 ${S.mudando ? '<button type="button" class="mais" data-a="outros">Colocar outro produto</button>' + (mudou ? '<button type="button" class="mais fraco" data-a="original">Deixar a cesta como ela vem</button>' : "") : ""}`,
       S.mudando ? rodape("Pronto", "fimmudar") : rodape(S.voltar ? "Voltar para o pedido" : S.repetindo ? "Pedir igual" : mudou || c.codigo ? "Continuar" : "Quero esta cesta", "quero", segundo(mudou ? "Mudar mais algum produto" : "Quero trocar algum produto", "mudar"))];
@@ -247,17 +256,17 @@ ${!ops || ops.carregando && !lista.length ? espera("Carregando as opções de tr
     const ja = (S.jaTem || []).map((id) => S.extras.get(id) || S.produtos.get(id)).filter(Boolean), escondidos = new Set(ja.map((p) => p.id));
     const parte = (titulo, lista) => { const l = lista.filter((p) => !escondidos.has(p.id)); return l.length ? `<h2>${titulo}</h2>${linhas(S, l)}` : ""; };
     const procurando = S.busca.trim().length > 1;
-    return [`${h1(S.cesta ? "Quer levar mais alguma coisa?" : "Quais produtos você quer?")}${S.cesta ? "" : `<p>O pedido mínimo é ${R(MINIMO_CENTAVOS)}. A entrega é grátis.</p>`}${erroSolto(S)}
-<label for="busca">Procurar um produto</label><div class="bus"><input id="busca" type="text" inputmode="search" enterkeyhint="search" value="${E(S.busca)}" autocomplete="off" placeholder="Ex.: maionese"><button type="button" data-a="limpa" id="limpa" ${S.busca ? "" : "hidden"}>Limpar</button></div>
+    return [`${h1(S.cesta ? "Quer levar mais?" : "Produtos")}${S.cesta ? "" : `<p class="soft">Pedido mínimo: ${R(MINIMO_CENTAVOS)}</p>`}${erroSolto(S)}
+<label for="busca" class="oculto">Procurar um produto</label><div class="bus">${icone("lupa")}<input id="busca" type="text" inputmode="search" enterkeyhint="search" value="${E(S.busca)}" autocomplete="off" placeholder="Procurar um produto"><button type="button" data-a="limpa" id="limpa" ${S.busca ? "" : "hidden"}>Limpar</button></div>
 <div id="res" aria-live="polite">${resultadoBusca(S)}</div><div id="resto" ${procurando ? "hidden" : ""}>${ja.length ? `<h2>Você já colocou</h2>${linhas(S, ja)}` : ""}
-${!S.vitrine ? S.falhouVitrine ? '<p class="aviso">Não deu para carregar as sugestões. Você pode procurar pelo nome ou continuar.</p><button type="button" class="mais" data-a="vitrine">Tentar de novo</button>' : espera("Carregando sugestões…") : `${parte("Esta cesta não vem com", semNaCesta)}${parte(S.cesta ? "Leve também" : "Os mais procurados", leve)}${resta ? `<button type="button" class="mais" data-a="vermais">Ver mais ${plural(resta, "sugestão", "sugestões")}</button>` : ""}`}
-<h2>${semNaCesta.length + leve.length ? "Ou escolha" : "Escolha"} pelo tipo</h2>${tipos(S)}</div>`,
+${S.cesta ? "" : tipos(S)}${!S.vitrine ? S.falhouVitrine ? '<p class="aviso">Não deu para carregar as sugestões. Você pode procurar pelo nome ou continuar.</p><button type="button" class="mais" data-a="vitrine">Tentar de novo</button>' : espera("Carregando sugestões…") : `${parte("Esta cesta não vem com", semNaCesta)}${parte(S.cesta ? "Leve também" : "Os mais procurados", leve)}${resta ? `<button type="button" class="mais" data-a="vermais">Ver mais ${plural(resta, "sugestão", "sugestões")}</button>` : ""}`}
+${S.cesta ? "<h2>Mais produtos</h2>" + tipos(S) : ""}</div>`,
       `${n ? `<p class="nx">Você colocou ${plural(n, S.cesta ? "produto a mais" : "produto", S.cesta ? "produtos a mais" : "produtos")}</p>` : ""}${linhaTotal(total(S))}${minimo && total(S) ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo</p>` : ""}${botao(n || !S.cesta ? "Continuar" : "Não, continuar", "fimprodutos", 'id="checkout-continuar"')}`];
   },
 
   tipo(S) {
     const t = S.tipo, n = contaExtras(S.extras);
-    return [`${h1(E(t.titulo))}${t.secoes.length > 6 ? `<label for="secao">Escolha uma parte</label><select id="secao">${t.secoes.map((s, k) => `<option value="${k}" ${k === t.secao ? "selected" : ""}>${E(s.titulo)}</option>`).join("")}</select>` : t.secoes.length > 1 ? `<div class="chips" role="group" aria-label="Escolha uma parte">${t.secoes.map((s, k) => `<button type="button" data-a="secao" data-v="${k}" aria-pressed="${k === t.secao}">${E(s.titulo)}</button>`).join("")}</div>` : ""}
+    return [`${h1(E(t.titulo))}${t.secoes.length > 1 ? `<div class="chips" role="group" aria-label="Escolha uma parte">${t.secoes.map((s, k) => `<button type="button" data-a="secao" data-v="${k}" aria-pressed="${k === t.secao}">${E(s.titulo)}</button>`).join("")}</div>` : ""}
 ${t.lista.length ? linhas(S, t.lista) : t.carregando ? espera("Carregando os produtos…") : t.falhou ? '<p class="erro">Não deu para carregar os produtos.</p>' : '<p class="aviso">Nenhum produto aqui agora.</p>'}
 ${t.falhou || t.proxima != null ? `<button type="button" class="mais" data-a="maistipo" ${t.carregando ? "disabled" : ""}>${t.carregando ? "Carregando…" : t.falhou ? "Tentar de novo" : "Ver mais produtos"}</button>` : ""}`,
       `${n ? `<p class="nx">Você colocou ${plural(n, S.cesta ? "produto a mais" : "produto", S.cesta ? "produtos a mais" : "produtos")}</p>` : ""}${linhaTotal(total(S))}${botao("Pronto", "fimtipo")}`];
@@ -285,7 +294,7 @@ ${t.falhou || t.proxima != null ? `<button type="button" class="mais" data-a="ma
     if (lista.length && !S.outro) {
       const unico = lista.length === 1, a = S.endereco || lista[0];
       return [`<div class="customer-address-book">${passo(S, "endereco")}${h1(unico ? "Entregar no endereço de sempre?" : "Em qual endereço vamos entregar?")}
-${unico ? `<p class="casa">${enderecoLinhas(a)}</p>` : lista.map((e) => `<button type="button" class="op ${S.endereco?.id === e.id ? "on" : ""}" data-a="casa" data-v="${E(e.id)}" aria-pressed="${S.endereco?.id === e.id}"><span class="t">${enderecoLinhas(e)}</span></button>`).join("")}${S.cli.masked ? '<p class="soft">Uma parte fica escondida para proteger você.</p>' : ""}${erroSolto(S)}</div>`,
+${unico ? `<p class="casa">${enderecoLinhas(a)}</p>` : lista.map((e) => `<button type="button" class="op ${S.endereco?.id === e.id ? "on" : ""}" data-a="casa" data-v="${E(e.id)}" aria-pressed="${S.endereco?.id === e.id}"><i>${icone("local")}</i><span class="t">${enderecoLinhas(e)}</span></button>`).join("")}${S.cli.masked ? '<p class="soft">Uma parte fica escondida para proteger você.</p>' : ""}${erroSolto(S)}</div>`,
         unico ? linhaTotal(total(S)) + botao("Sim, entregar aqui", "enderecosim") + segundo("Não, é outro endereço", "outroendereco") : linhaTotal(total(S)) + segundo("É outro endereço", "outroendereco")];
     }
     return [`<div id="customer-registration">${passo(S, "endereco")}${h1("Qual é o endereço da entrega?")}
@@ -298,12 +307,12 @@ ${campo(S, "ref", "Complemento ou ponto de referência (se quiser)", 'autocomple
 
   dia(S) {
     const lista = S.dias;
-    return [`${passo(S, "dia")}${h1("Que dia podemos entregar?")}${erroSolto(S)}${!lista ? S.falhouDias ? '<p class="erro">Não deu para carregar os dias de entrega.</p><button type="button" class="mais" data-a="dias">Tentar de novo</button>' : espera("Carregando os dias…") : !lista.length ? '<p class="aviso">Não há dia de entrega disponível agora. Toque em Ajuda para falar com a loja.</p>' : lista.map((d) => { const [grande, pequeno] = nomeDoDia(d); return `<button type="button" class="op ${S.dia === d ? "on" : ""}" data-a="dia" data-v="${d}" aria-pressed="${S.dia === d}"><span class="t"><b>${grande}</b><small>${pequeno}</small></span></button>`; }).join("")}<p class="soft">Avisamos no WhatsApp quando sair para entrega.</p>`,
+    return [`${passo(S, "dia")}${h1("Que dia podemos entregar?")}${erroSolto(S)}${!lista ? S.falhouDias ? '<p class="erro">Não deu para carregar os dias de entrega.</p><button type="button" class="mais" data-a="dias">Tentar de novo</button>' : espera("Carregando os dias…") : !lista.length ? '<p class="aviso">Não há dia de entrega disponível agora. Toque em Ajuda para falar com a loja.</p>' : lista.map((d) => { const [grande, pequeno] = nomeDoDia(d); return `<button type="button" class="op ${S.dia === d ? "on" : ""}" data-a="dia" data-v="${d}" aria-pressed="${S.dia === d}"><i>${icone("dia")}</i><span class="t"><b>${grande}</b><small>${pequeno}</small></span></button>`; }).join("")}<p class="soft">Avisamos no WhatsApp quando sair para entrega.</p>`,
       S.dia ? linhaTotal(total(S)) + botao("Continuar", "fimdia") : ""];
   },
 
   pagamento(S) {
-    return [`${passo(S, "pagamento")}${h1("Como você quer pagar?")}<p>Você não paga nada agora.</p>${PAGAMENTOS.map(([valor, nome, dica]) => `<button type="button" class="op ${S.pag === valor ? "on" : ""}" data-a="pag" data-v="${valor}" aria-pressed="${S.pag === valor}"><span class="t"><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}</span></button>`).join("")}${erroSolto(S)}`,
+    return [`${passo(S, "pagamento")}${h1("Como você quer pagar?")}<p>Você não paga nada agora.</p>${PAGAMENTOS.map(([valor, nome, dica]) => `<button type="button" class="op ${S.pag === valor ? "on" : ""}" data-a="pag" data-v="${valor}" aria-pressed="${S.pag === valor}"><i>${icone(DESENHO_PAGAMENTO[valor])}</i><span class="t"><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}</span></button>`).join("")}${erroSolto(S)}`,
       S.pag ? linhaTotal(total(S)) + botao("Continuar", "fimpagamento") : ""];
   },
 
@@ -323,15 +332,15 @@ ${bloco(extras.length ? `${S.cesta ? "Produtos a mais" : "Produtos"}: ${R(somaEx
 
   pronto(S) {
     const f = S.feito;
-    return [`<div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 10 18 20 6.5"/></svg></div>${h1(f.editado ? "Pedido alterado!" : "Pedido feito!")}
+    return [`<div class="feito"><div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 10 18 20 6.5"/></svg></div>${h1(f.editado ? "Pedido alterado!" : "Pedido feito!")}
 <p class="recibo">${f.codigo ? `Número do pedido: <b>${E(f.codigo)}</b><br>` : ""}${f.cestas ? `<b>${E(f.cestas)}</b><br>` : ""}Entrega: <b>${E(f.dia)}</b><br>Pagamento: <b>${E(f.pag)}</b><br>Total: <b class="nq">${R(f.total)}</b></p>
-<p>A confirmação chega no seu WhatsApp em alguns minutos.</p>${f.link ? `<a class="mais" href="${E(f.link)}">Acompanhar o meu pedido</a>` : ""}<button type="button" class="mais fraco" data-a="zap">Falar com a loja no WhatsApp</button>`, botao("Voltar para o início", "inicio")];
+<p>A confirmação chega no seu WhatsApp em alguns minutos.</p></div>${f.link ? `<a class="mais" href="${E(f.link)}">Acompanhar o meu pedido</a>` : ""}<button type="button" class="mais fraco" data-a="zap">Falar com a loja no WhatsApp</button>`, botao("Voltar para o início", "inicio")];
   },
 
   // Dúvidas abertas uma por vez: a tela fica curta e a pessoa acha rápido o que procura.
   ajuda(S) {
     const tem = S.cesta || S.extras.size;
-    return [`${h1("Como podemos ajudar?")}<p>Toque na sua dúvida para ver a resposta.</p>
+    return [`${h1("Como podemos ajudar?")}
 <div class="duvidas">${DUVIDAS.map(([p, r]) => `<details name="duvida"><summary>${p}</summary><div>${r}</div></details>`).join("")}</div>
 <div class="gente"><h2>Prefere falar com uma pessoa?</h2><p>A equipe da Dona Antônia continua o pedido com você pelo WhatsApp <b class="nq">(65) 99815-0975</b>.</p>${tem ? "<p><b>O que você já escolheu vai escrito na mensagem.</b> Você não perde nada.</p>" : ""}<p class="soft">Atendemos ${HORARIO.join("; ")}.</p></div>`,
       botao("Falar no WhatsApp", "zap")];
