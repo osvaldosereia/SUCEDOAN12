@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=7";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=8";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=7";
-import { fazImagem, mensagem } from "./partilha.mjs?v=7";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=7";
+} from "./carrinho.mjs?v=8";
+import { fazImagem, mensagem } from "./partilha.mjs?v=8";
+import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=8";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -103,7 +103,7 @@ function ver() {
   if (tela === "tipo") abreTipo(arg);
   if (tela === "codigo" && arg) abreCodigo(arg);
   if (["cesta", "produtos", "tipo"].includes(tela)) carregaVitrine();
-  if (tela === "produtos" && !S.cesta) carregaCategorias();
+  if (tela === "produtos") carregaCategorias();
   if (tela === "produto") carregaOpcoes();
   if (tela === "telefone") usaCodigoDoLink();
   if (tela === "dia" || tela === "conferir") carregaDias();
@@ -114,7 +114,8 @@ function ver() {
   pinta();
   const nome = tela + (arg ? "/" + arg : "");
   if (nome !== atual) {
-    const y = history.state?.volta === true ? rolagem[nome] || 0 : 0;
+    // Com pedido começado, o início abre no alto: é lá que estão "Continuar o pedido" e "Adicionar mais produtos".
+    const y = history.state?.volta === true && !(tela === "inicio" && (S.cesta || S.extras.size)) ? rolagem[nome] || 0 : 0;
     scrollTo(0, y);
     if (atual) $("h")?.focus({ preventScroll: true });
     atual = nome;
@@ -710,9 +711,14 @@ const A = {
   // Cesta de um código que a pessoa só olhou não toma o lugar da cesta normal.
   abrir: (v) => { if (S.vendo?.codigo && S.vendo !== S.cesta) S.chaveVendo = ""; Object.assign(S, { mudando: false, repetindo: false, voltar: false }); ir("cesta/" + v); },
   tentar: () => { S.chaveVendo = ""; ver(); },
-  continuar: () => proxima() === "conferir" ? ir("conferir") : S.cesta ? A.abrir(S.chave) : ir("produtos"),
+  // O que já foi escolhido não é perguntado de novo. Só volta quando a cesta não pode ir assim ou falta para o mínimo.
+  continuar: () => {
+    if (S.cesta && (!S.cesta.aVenda || !S.cesta.posicoes.some((p) => p.tem.length))) return A.abrir(S.chave);
+    if (falta(S)) { S.voltar = false; return ir("produtos"); }
+    segue();
+  },
   esvaziar: () => { if (window.confirm("Tirar tudo do pedido e começar de novo?")) { limpaCarrinho(); ver(); } },
-  avulso: () => ir("produtos"),
+  avulso: () => { S.voltar = false; ir("produtos"); },
   repetir: async () => {
     if (S.ocupado) return;
     S.ocupado = true;

@@ -128,3 +128,20 @@ test("lista da cesta: separada por tipo, com a quantidade escrita e sem descriç
   assert.doesNotMatch(FICHA.texto(S), /Arroz branco/);
   assert.match(FICHA.texto({ ...S, ficha: { id: "arroz", pos: "" } }), /Arroz branco/);
 });
+
+test("dá para montar a compra sem cesta e adicionar produtos a um pedido começado", () => {
+  const { cesta, produtos } = nova();
+  const vazio = { produtos, cesta: null, extras: new Map(), form: {}, contas: {}, vezes: 1, ajuste: 0, busca: "" };
+  const comCesta = { ...vazio, cesta: { ...cesta, titulo: "Cesta Mini" } };
+  const inicio = telas.inicio(vazio)[0];
+  assert.ok(inicio.indexOf("Montar minha própria compra") > 0 && inicio.indexOf("Montar minha própria compra") < inicio.indexOf('class="cestas"'), "antes das cestas");
+  assert.match(read("site/index.html"), /Montar minha própria compra[\s\S]*class="cestas"/);
+  assert.match(telas.inicio(comCesta)[0], /data-a="avulso">Adicionar mais produtos/);
+  assert.doesNotMatch(telas.inicio(comCesta)[0], /Montar minha própria compra/);
+  const categorias = [{ chave: "mercearia", titulo: "Mercearia" }];
+  for (const S of [vazio, comCesta]) {
+    const html = telas.produtos({ ...S, categorias, vitrine: { ofertas: [], destaques: [], andares: [] } })[0];
+    assert.match(html, /categoria:mercearia/);
+    assert.match(html, /data-v="mais-vendidos"/);
+  }
+});

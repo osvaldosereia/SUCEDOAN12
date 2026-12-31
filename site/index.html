@@ -33,16 +33,16 @@
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2" crossorigin>
   <link rel="preload" as="image" href="assets/cestas/cesta-economica.webp" fetchpriority="high">
   <link rel="preconnect" href="https://ssbesxgaijknwsjbsbcz.supabase.co" crossorigin>
-  <link rel="modulepreload" href="loja/api.mjs?v=7">
-  <link rel="modulepreload" href="loja/carrinho.mjs?v=7">
-  <link rel="modulepreload" href="loja/telas.mjs?v=7">
-  <link rel="stylesheet" href="loja/loja.css?v=7">
+  <link rel="modulepreload" href="loja/api.mjs?v=8">
+  <link rel="modulepreload" href="loja/carrinho.mjs?v=8">
+  <link rel="modulepreload" href="loja/telas.mjs?v=8">
+  <link rel="stylesheet" href="loja/loja.css?v=8">
   <script src="config.js?v=2" defer></script>
   <script src="maintenance.js?v=1" defer onerror="document.documentElement.classList.remove('storefront-maintenance-checking')"></script>
   <script src="storefront/my-orders.js?v=1" defer></script>
   <script src="storefront/order-edit.js?v=1" defer></script>
   <script src="storefront/track.js?v=3" defer></script>
-  <script type="module" src="loja/loja.mjs?v=7"></script>
+  <script type="module" src="loja/loja.mjs?v=8"></script>
 </head>
 <body class="larga" data-tela="inicio">
   <div id="storefront-maintenance-screen" class="storefront-maintenance-screen" role="status" aria-live="polite" hidden>
@@ -62,6 +62,7 @@
   </div></header>
   <main id="tela">
     <div class="topo"><h1 id="h" tabindex="-1">Qual cesta básica você quer?</h1><p>Entrega grátis em Cuiabá e Várzea Grande. Você não paga nada agora.</p></div>
+    <button class="rep" type="button" data-a="avulso"><b>Montar minha própria compra</b>Escolha produto por produto, sem cesta pronta</button>
     <div class="cestas">
         <button class="cesta" type="button" data-a="abrir" data-v="economica"><img src="assets/cestas/cesta-economica.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Econômica</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>
         <button class="cesta" type="button" data-a="abrir" data-v="mini"><img src="assets/cestas/cesta-mini.webp" alt="" width="400" height="400" decoding="async"><span><b>Cesta Mini</b><span class="big carregando">Carregando…</span><u>Ver os produtos</u></span></button>

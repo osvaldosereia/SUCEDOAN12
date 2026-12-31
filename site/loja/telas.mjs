@@ -1,7 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=7";
-import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=7";
-import { dataBr } from "./partilha.mjs?v=7";
+import { texto as E, reais as R } from "./api.mjs?v=8";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=8";
+import { dataBr } from "./partilha.mjs?v=8";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -15,6 +15,8 @@ export const PAGAMENTOS = [
 const HORARIO = ["segunda a sexta, das 8h às 18h", "sábado, das 8h às 12h"];
 const DUVIDAS = [
   ["Como faço o pedido?", "<ol><li>Escolha a cesta e toque em <b>Quero esta cesta</b>.</li><li>Se quiser, leve mais algum produto.</li><li>Coloque o seu WhatsApp e o endereço.</li><li>Escolha o dia da entrega e como vai pagar.</li><li>Confira tudo e toque em <b>Fazer o pedido</b>.</li></ol>"],
+  ["Posso comprar sem cesta?", "<p>Pode. No início do site, toque em <b>Montar minha própria compra</b> e escolha os produtos. O pedido mínimo é " + R(MINIMO_CENTAVOS) + ".</p>"],
+  ["Como coloco mais produtos no pedido?", "<p>No início do site, toque em <b>Adicionar mais produtos</b>. O que você já escolheu continua no pedido.</p>"],
   ["Posso trocar produtos da cesta?", "<p>Pode. Abra a cesta e toque em <b>Quero trocar algum produto</b>. Dá para trocar, tirar ou mudar a quantidade. O valor novo aparece na hora.</p>"],
   ["Quero mais de uma cesta igual", "<p>Na última tela, em <b>Quantas cestas iguais?</b>, toque no <b>+</b>. Vai até 10 cestas. Para mais, fale com a gente no WhatsApp.</p>"],
   ["Recebi uma cesta com código", "<p>No início do site, embaixo das cestas, digite o código que está na imagem, com 2 letras e 2 números. A cesta abre com os mesmos produtos e o mesmo preço, até o dia escrito na imagem.</p>"],
@@ -99,15 +101,15 @@ export function sugestoes(S) {
   return { falta: semNaCesta.slice(0, SUGESTOES), leve: resto.slice(0, Math.max(0, SUGESTOES - semNaCesta.length)), resta: Math.max(0, uteis.length - SUGESTOES) };
 }
 
+const botoesTipo = (itens) => itens.map(([id, titulo, p, classe]) => `<button type="button" class="${classe}" data-a="tipo" data-v="${E(id)}">${p ? foto(p, 76) : ""}<b>${E(titulo)}</b></button>`).join("");
 function tipos(S) {
   const v = S.vitrine, itens = [];
   if (v?.ofertas.length) itens.push(["ofertas", "Ofertas de hoje", S.produtos.get(v.ofertas[0]), "ofe"]);
-  // Sem cesta, a pessoa monta tudo: precisa ver também arroz, feijão e o resto do mercado.
-  if (!S.cesta) {
-    itens.push(["mais-vendidos", "Mais vendidos", null, "so"]);
-    (S.categorias || []).forEach((c) => itens.push(["categoria:" + c.chave, c.titulo, null, "so"]));
-  } else v?.andares.forEach((a) => itens.push(["andar:" + a.chave, a.titulo, S.produtos.get(a.secoes[0].ids[0]), ""]));
-  return itens.map(([id, titulo, p, classe]) => `<button type="button" class="${classe}" data-a="tipo" data-v="${E(id)}">${p ? foto(p, 76) : ""}<b>${E(titulo)}</b></button>`).join("");
+  // O mercado inteiro (arroz, feijão…) aparece com ou sem cesta. Com cesta, os andares de complementos vêm antes.
+  const mercado = [["mais-vendidos", "Mais vendidos", null, "so"], ...(S.categorias || []).map((c) => ["categoria:" + c.chave, c.titulo, null, "so"])];
+  if (!S.cesta) return `<div class="tip">${botoesTipo(itens.concat(mercado))}</div>`;
+  v?.andares.forEach((a) => itens.push(["andar:" + a.chave, a.titulo, S.produtos.get(a.secoes[0].ids[0]), ""]));
+  return `${itens.length ? `<div class="tip">${botoesTipo(itens)}</div>` : ""}<h2>Todos os produtos</h2><div class="tip">${botoesTipo(mercado)}</div>`;
 }
 
 export function resultadoBusca(S) {
@@ -164,10 +166,10 @@ export const TELAS = {
   inicio(S) {
     const tem = S.cesta || S.extras.size;
     return [`<div class="topo">${h1("Qual cesta básica você quer?")}<p>Entrega grátis em Cuiabá e Várzea Grande. Você não paga nada agora.</p></div>
-${tem ? `<section class="seu" aria-label="Seu pedido"><p><b>Você já começou um pedido</b><span>${[S.cesta ? (S.vezes > 1 ? S.vezes + " × " : "") + S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto a mais", "produtos a mais") : ""].filter(Boolean).join(" e ")}: <b class="nq">${R(total(S))}</b></span></p><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar o pedido</button><button type="button" class="link" data-a="esvaziar">Esvaziar</button></section>` : ""}
+${tem ? `<section class="seu" aria-label="Seu pedido"><p><b>Você já começou um pedido</b><span>${[S.cesta ? (S.vezes > 1 ? S.vezes + " × " : "") + S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto a mais", "produtos a mais") : ""].filter(Boolean).join(" e ")}: <b class="nq">${R(total(S))}</b></span></p><button type="button" class="pri" data-a="continuar" id="sidebar-checkout">Continuar o pedido</button><button type="button" class="sec" data-a="avulso">Adicionar mais produtos</button><button type="button" class="link" data-a="esvaziar">Esvaziar</button></section>` : ""}
 ${!tem && S.ultimo ? `<button class="rep" type="button" data-a="repetir"><b>Já comprou aqui?</b>Repetir o meu último pedido</button>` : ""}
+${tem ? "" : `<button class="rep" type="button" data-a="avulso"><b>Montar minha própria compra</b>Escolha produto por produto, sem cesta pronta</button>`}
 <div class="cestas">${CESTAS.map(([chave, nome]) => cartaoCesta(chave, nome, S.precos ? S.precos[chave] ?? null : undefined, S.contas[chave])).join("")}</div>
-<button type="button" class="mais" data-a="avulso">Quero só alguns produtos</button>
 <section class="cod"><h2>Recebeu uma cesta com código?</h2>${campoCodigo(S)}</section>
 <section id="my-orders" class="meus" hidden></section>`, ""];
   },
@@ -224,7 +226,7 @@ ${!ops || ops.carregando && !lista.length ? espera("Carregando as opções de tr
 <label for="busca">Procurar um produto</label><div class="bus"><input id="busca" type="text" inputmode="search" enterkeyhint="search" value="${E(S.busca)}" autocomplete="off" placeholder="Ex.: maionese"><button type="button" data-a="limpa" id="limpa" ${S.busca ? "" : "hidden"}>Limpar</button></div>
 <div id="res" aria-live="polite">${resultadoBusca(S)}</div><div id="resto" ${procurando ? "hidden" : ""}>${ja.length ? `<h2>Você já colocou</h2>${linhas(S, ja)}` : ""}
 ${!S.vitrine ? S.falhouVitrine ? '<p class="aviso">Não deu para carregar as sugestões. Você pode procurar pelo nome ou continuar.</p><button type="button" class="mais" data-a="vitrine">Tentar de novo</button>' : espera("Carregando sugestões…") : `${parte("Esta cesta não vem com", semNaCesta)}${parte(S.cesta ? "Leve também" : "Os mais procurados", leve)}${resta ? `<button type="button" class="mais" data-a="vermais">Ver mais ${plural(resta, "sugestão", "sugestões")}</button>` : ""}`}
-<h2>${semNaCesta.length + leve.length ? "Ou escolha" : "Escolha"} pelo tipo</h2><div class="tip">${tipos(S)}</div></div>`,
+<h2>${semNaCesta.length + leve.length ? "Ou escolha" : "Escolha"} pelo tipo</h2>${tipos(S)}</div>`,
       `${n ? `<p class="nx">Você colocou ${plural(n, S.cesta ? "produto a mais" : "produto", S.cesta ? "produtos a mais" : "produtos")}</p>` : ""}${linhaTotal(total(S))}${minimo && total(S) ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo</p>` : ""}${botao(n || !S.cesta ? "Continuar" : "Não, continuar", "fimprodutos", 'id="checkout-continuar"')}`];
   },
 
