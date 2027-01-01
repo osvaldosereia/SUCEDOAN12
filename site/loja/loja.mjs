@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=11";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=12";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, contaExtras, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=11";
-import { fazImagem, mensagem } from "./partilha.mjs?v=11";
-import { CESTAS, COM_BARRA, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=11";
+} from "./carrinho.mjs?v=12";
+import { fazImagem, mensagem } from "./partilha.mjs?v=12";
+import { CESTAS, COM_BARRA, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=12";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {

@@ -157,6 +157,10 @@ test("a aba Pedido mostra cada produto e a quantidade, e o fim do pedido cabe nu
   assert.match(corpo, /<b aria-live="polite">3<\/b>/);
   assert.match(corpo, /<b>2×<\/b> Arroz/);
   assert.match(pe, /data-a="continuar"/);
+  const pouco = telas.pedidos({ ...S, cesta: null, chave: "" })[1];
+  assert.match(pouco, /Faltam R\$\s46,50/);
+  assert.match(pouco, /data-a="avulso"/);
+  assert.doesNotMatch(pouco, /disabled/);
   const fim = telas.conferir({ ...S, fone: "+5565999998888", dias: ["2027-01-04"], dia: "2027-01-04", pag: "PIX", endereco: { street: "Rua A", number: "1", city: "Cuiabá" } })[0];
   for (const parte of ['data-a="dia"', 'data-a="pag"', "Rua A", 'data-v="pedidos"']) assert.ok(fim.includes(parte), parte);
   for (const tela of ["dia", "pagamento", "informacoes"]) assert.equal(telas[tela], undefined, tela);

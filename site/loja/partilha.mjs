@@ -1,6 +1,6 @@
 // Imagem da cesta para mandar no WhatsApp: nome, preço com validade, produtos com foto e o código.
 // JPG de propósito: WebP pode virar figurinha no WhatsApp. A altura fica perto de 1600 porque o WhatsApp encolhe imagens mais compridas.
-import { reais } from "./api.mjs?v=11";
+import { reais } from "./api.mjs?v=12";
 
 const LARGURA = 1200, TOPO = 166, RODAPE = 148, LETRA = '"Atkinson Hyperlegible", Verdana, sans-serif';
 const COR = { vinho: "#7e3029", tinta: "#2b1c18", claro: "#fbf3ee", verde: "#176c3f" };

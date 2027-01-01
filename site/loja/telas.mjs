@@ -1,7 +1,7 @@
 // O desenho de cada tela da loja. Aqui não tem regra nem envio: só recebe o estado (S) e devolve o HTML.
-import { texto as E, reais as R } from "./api.mjs?v=11";
-import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=11";
-import { dataBr } from "./partilha.mjs?v=11";
+import { texto as E, reais as R } from "./api.mjs?v=12";
+import { MAXIMO_DE_CESTAS, MINIMO_CENTAVOS, contaExtras, mudancas, nomeDoDia, somaExtras, unidades } from "./carrinho.mjs?v=12";
+import { dataBr } from "./partilha.mjs?v=12";
 
 export const CESTAS = [["economica", "Cesta Econômica"], ["mini", "Cesta Mini"], ["pequena", "Cesta Pequena"], ["media", "Cesta Média"], ["grande", "Cesta Grande"]];
 export const nomeCesta = (chave) => (CESTAS.find(([c]) => c === chave) || ["", "Cesta"])[1];
@@ -187,7 +187,10 @@ const DESENHO_PAGAMENTO = { "PIX": "pix", "Cartão de crédito": "cartao", "Cart
 const icone = (nome, lado = 24) => `<svg viewBox="0 0 24 24" width="${lado}" height="${lado}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DESENHOS[nome]}</svg>`;
 const ATALHOS = [["ofertas", "Ofertas", "oferta"], ["mais-vendidos", "Mais vendidos", "estrela"], ["categoria:mercearia", "Mercearia", "mercearia"], ["categoria:limpeza_lavanderia", "Limpeza", "limpeza"], ["categoria:higiene_beleza", "Higiene", "higiene"]];
 // O pedido anda junto com a pessoa: no início e nos produtos, esta barra mostra quanto já tem e leva para o Pedido.
-const barraPedido = (S) => S.cesta || S.extras.size ? linhaTotal(total(S), plural(S.vezes * (S.cesta ? 1 : 0) + contaExtras(S.extras), "item", "itens")) + botao("Ver pedido", "pedidos", 'id="sidebar-checkout"') : "";
+const faltam = (S) => { const f = falta(S); return f ? `<p class="fal">Faltam ${R(f)} para o pedido mínimo</p>` : ""; };
+// Botão principal do pedido: nunca fica travado. Abaixo do mínimo, ele leva para escolher mais produtos.
+const avanca = (S, rotulo, acao, mais = "") => faltam(S) + linhaTotal(total(S)) + (falta(S) ? botao("Adicionar produtos", "avulso") : botao(rotulo, acao, mais));
+const barraPedido = (S) => S.cesta || S.extras.size ? faltam(S) + linhaTotal(total(S), plural(S.vezes * (S.cesta ? 1 : 0) + contaExtras(S.extras), "item", "itens")) + botao("Ver pedido", "pedidos", 'id="sidebar-checkout"') : "";
 
 const doCodigo = (c) => c.codigo ? `<div class="aviso"><b>Cesta do código ${c.codigo}</b><br>Preço válido até ${dataBr(c.vale)}.${c.trocas.map((t) => `<br>${E(t.from)} acabou. No lugar vai ${E(t.to)}, pelo mesmo preço.`).join("")}${c.saiu.map((t) => `<br>${E(t.name)} acabou e saiu da cesta. O valor já foi descontado.`).join("")}</div>` : "";
 const ICONE_MANDAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v8h14v-8"/></svg>';
@@ -209,7 +212,7 @@ ${!tem && S.ultimo ? `<button class="repete" type="button" data-a="repetir">${ic
 
   // Aba Pedido: tudo o que foi escolhido, para conferir e mudar ali mesmo, e os pedidos já feitos neste aparelho.
   pedidos(S) {
-    const c = S.cesta, extras = [...S.extras.values()], minimo = falta(S), feitos = '<section id="my-orders" class="meus" hidden></section>';
+    const c = S.cesta, extras = [...S.extras.values()], feitos = '<section id="my-orders" class="meus" hidden></section>';
     if (S.montando) return [`${h1("Seu pedido")}${espera("Carregando o seu pedido…")}`, ""];
     if (!c && !extras.length) return [`${h1("Seu pedido")}<p class="soft">Nenhum produto ainda.</p><button type="button" class="pri" data-a="inicio">Ver as cestas</button><button type="button" class="sec" data-a="avulso">Montar minha compra</button>
 ${S.ultimo ? `<button class="repete" type="button" data-a="repetir">${icone("repetir")}<b>Repetir meu último pedido</b></button>` : ""}${feitos}`, ""];
@@ -224,7 +227,7 @@ ${extras.length ? `${c ? `<h2>Produtos a mais</h2>${S.vezes > 1 ? '<p class="sof
 <button type="button" class="mais" data-a="avulso">+ Adicionar produtos</button>
 ${mais.length ? `<h2>Leve também</h2><div class="faixa">${linhas(S, mais)}</div>` : ""}
 <button type="button" class="link" data-a="esvaziar">Esvaziar o pedido</button>${feitos}`,
-      `${minimo ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo</p>` : ""}${linhaTotal(total(S))}${botao("Continuar", "continuar", `id="checkout-continuar" ${minimo ? "disabled" : ""}`)}`];
+      avanca(S, "Continuar", "continuar", 'id="checkout-continuar"')];
   },
 
   cesta(S) {
@@ -324,7 +327,7 @@ ${campo(S, "ref", "Complemento ou ponto de referência (se quiser)", 'autocomple
 
   // Última tela: entrega, dia, pagamento e total juntos. O dia e o pagamento são escolhidos aqui mesmo.
   conferir(S) {
-    const minimo = falta(S), curto = (d) => { const [a, b] = nomeDoDia(d); return [a.replace("-feira", ""), b.replace(/^.*, /, "").replace(/ de (\p{L}{3})\p{L}*$/u, " de $1")]; };
+    const curto = (d) => { const [a, b] = nomeDoDia(d); return [a.replace("-feira", ""), b.replace(/^.*, /, "").replace(/ de (\p{L}{3})\p{L}*$/u, " de $1")]; };
     const bloco = (desenho, titulo, valor, alvo, acao = "Mudar") => `<div class="bl"><i>${icone(desenho)}</i><div><b>${titulo}</b><small>${valor}</small></div><button type="button" data-a="editar" data-v="${alvo}" aria-label="${acao}: ${titulo}">${acao}</button></div>`;
     const conflito = S.conflitos.length ? `<div class="conf">${S.conflitos.map((c) => `<div class="bl"><div><b>${E(c.name || "Produto")}</b><small>${Number(c.available) > 0 ? `Você pediu ${Number(c.requested)}. Temos só ${Math.trunc(Number(c.available))}.` : "Acabou agora há pouco."}</small></div>${S.extras.has(String(c.id)) ? `<button type="button" data-a="tiraconflito" data-v="${E(c.id)}">Tirar</button>` : ""}</div>`).join("")}</div>` : "";
     const dias = !S.dias ? S.falhouDias ? '<p class="erro">Não deu para carregar os dias de entrega.</p><button type="button" class="mais" data-a="dias">Tentar de novo</button>' : espera("Carregando os dias…")
@@ -338,7 +341,7 @@ ${campo(S, "ref", "Complemento ou ponto de referência (se quiser)", 'autocomple
 <h2>Resumo</h2>
 ${bloco("compra", [S.cesta ? (S.vezes > 1 ? S.vezes + " × " : "") + S.cesta.titulo : "", S.extras.size ? plural(contaExtras(S.extras), "produto", "produtos") : ""].filter(Boolean).join(" + "), `${R(total(S))} · Entrega grátis`, "pedidos", "Ver")}
 <div id="customer-card">${bloco("pessoa", "Seu WhatsApp", `${telefoneBonito(S.fone)}${S.cli?.display_name ? "<br>" + E(S.cli.display_name) : ""}`, "telefone")}</div>${S.falhas > 0 ? '<button type="button" class="mais" data-a="zap">Mandar o pedido pelo WhatsApp</button>' : ""}`,
-      `${minimo ? `<p class="fal">Faltam ${R(minimo)} para o pedido mínimo de ${R(MINIMO_CENTAVOS)}</p>` : ""}${linhaTotal(total(S))}${botao(S.enviando ? "Enviando o pedido…" : S.edicao ? "Salvar alterações" : "Fazer o pedido", "fazer", `id="confirm-order" ${S.enviando || minimo ? "disabled" : ""}`)}`];
+      avanca(S, S.enviando ? "Enviando o pedido…" : S.edicao ? "Salvar alterações" : "Fazer o pedido", "fazer", `id="confirm-order" ${S.enviando ? "disabled" : ""}`)];
   },
 
   pronto(S) {
