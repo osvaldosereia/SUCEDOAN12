@@ -1,12 +1,12 @@
 // Loja da Dona Antônia: uma pergunta por tela, letra fácil de ler e preço sempre à vista.
 // Aqui ficam o estado, os toques e as conversas com o servidor. O desenho está em telas.mjs e as contas em carrinho.mjs.
-import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=10";
+import { digitos, linkWhatsapp, pedir, reais, texto } from "./api.mjs?v=11";
 import {
   CHAVE_CARRINHO, CHAVE_ULTIMO, MAXIMO_DE_CESTAS, MAXIMO_POR_PRODUTO, MINIMO_CENTAVOS, codigoDaCesta, contaExtras, diferentesDoGuardado, documentoValido, estimativa,
   itensDoPedido, lerCesta, lerGuardado, mudancas, mudar, nomeDoDia, paraGuardar, posicoesParaServidor, produtoDe, telefone, unidades
-} from "./carrinho.mjs?v=10";
-import { fazImagem, mensagem } from "./partilha.mjs?v=10";
-import { CESTAS, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=10";
+} from "./carrinho.mjs?v=11";
+import { fazImagem, mensagem } from "./partilha.mjs?v=11";
+import { CESTAS, COM_BARRA, FICHA, LARGAS, TELAS, acaoExtra, contaCesta, enderecoTexto, falta, fraseMudanca, nomeCesta, nomePagamento, resultadoBusca, total, precoCesta } from "./telas.mjs?v=11";
 
 const $ = (id) => document.getElementById(id);
 const memoria = {
@@ -19,10 +19,10 @@ const codigoDoErro = (e) => e && e.dados && e.dados.error ? String(e.dados.error
 
 const S = {
   produtos: new Map(), extras: new Map(), opcoes: new Map(), cestas: {}, precos: null, contas: {},
-  chave: "", cesta: null, chaveVendo: "", vendo: null, falhouCesta: false, mudando: false, repetindo: false, item: null, mistura: false,
-  vitrine: null, categorias: null, falhouVitrine: false, verMais: false, jaTem: [], tipo: null, busca: "", achados: null,
+  chave: "", cesta: null, chaveVendo: "", vendo: null, falhouCesta: false, cestaAberta: false, montando: false, item: null, mistura: false,
+  vitrine: null, categorias: null, falhouVitrine: false, verMais: false, tipo: null, busca: "", achados: null,
   form: {}, fone: "", cli: null, novo: false, nomeOk: false, pedeDocumento: "", docOk: false, doc4: "", endereco: null, outro: false, dicaCep: "",
-  dias: null, falhouDias: false, dia: "", pag: "", voltar: false, erro: null, conflitos: [], ajuste: 0, falhas: 0,
+  dias: null, falhouDias: false, dia: "", pag: "", erro: null, conflitos: [], ajuste: 0, falhas: 0,
   ocupado: false, enviando: false, feito: null, edicao: null, ultimo: null, ficha: null, detalhes: new Map(), vezes: 1, partilha: null
 };
 
@@ -36,6 +36,9 @@ function rota() {
   h = h.toLowerCase().replace("mais_vendidos", "mais-vendidos");
   if (h.startsWith("cesta/")) return ["cesta", h.slice(6)];
   if (h.startsWith("codigo/")) return ["codigo", h.slice(7)];
+  if (h === "dia" || h === "pagamento") return ["conferir"];
+  if (h === "informacoes") return ["ajuda"];
+  if (h === "pedido") return ["pedidos"];
   if (h === "monte-sua-cesta") return ["produtos"];
   if (h === "categoria/mais-vendidos") return ["tipo", "mais-vendidos"];
   if (h === "ofertas" || h === "mais-vendidos") return ["tipo", h];
@@ -48,11 +51,9 @@ function proxima() {
   if (S.pedeDocumento && !S.docOk) return "documento";
   if (S.novo && !S.cli && !S.nomeOk) return "nome";
   if (!S.endereco) return "endereco";
-  if (!S.dia) return "dia";
-  if (!S.pag) return "pagamento";
   return "conferir";
 }
-const ORDEM = ["telefone", "documento", "nome", "endereco", "dia", "pagamento", "conferir"];
+const ORDEM = ["telefone", "documento", "nome", "endereco", "conferir"];
 
 // Se a pessoa chega numa tela que ainda não pode abrir (recarregou a página, usou um link), vai para a certa.
 function permitida(tela) {
@@ -78,16 +79,28 @@ function ir(alvo, troca) {
   S.erro = null;
   ver();
 }
-const segue = () => { S.voltar = false; ir(proxima()); };
+const segue = () => ir(proxima());
 
+function conta() {
+  const n = (S.cesta ? S.vezes : 0) + contaExtras(S.extras);
+  $("barra-conta").textContent = n || ""; $("barra-conta").hidden = !n;
+}
+// Refaz a tela sem sair do lugar: a rolagem e o botão tocado continuam onde estavam.
+function repinta() {
+  const y = scrollY, b = document.activeElement?.closest?.("#tela [data-a]"), faixa = document.querySelector(".faixa")?.scrollLeft;
+  pinta();
+  scrollTo(0, y);
+  if (faixa) document.querySelector(".faixa")?.scrollTo(faixa, 0);
+  if (b) [...document.querySelectorAll(`#tela [data-a="${b.dataset.a}"]`)].find((x) => x.dataset.v === b.dataset.v && !x.disabled)?.focus({ preventScroll: true });
+}
 function pinta() {
+  $("tela").classList.remove("entra");
   const [tela] = rota(), [corpo, pe] = TELAS[tela](S);
   $("tela").innerHTML = corpo;
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
   if (tela === "tipo") mostraParte();
   if (tela === "pedidos") { window.DonaMyOrders?.render(); $("my-orders").querySelector("details")?.setAttribute("open", ""); }
-  const n = (S.cesta ? S.vezes : 0) + contaExtras(S.extras);
-  $("barra-conta").textContent = n || ""; $("barra-conta").hidden = !n;
+  conta();
   document.querySelectorAll("#barra [data-tela]").forEach((b) => b.dataset.tela === tela ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   pintaFicha();
 }
@@ -103,21 +116,23 @@ function ver() {
   if (certa !== tela) { endereca(certa, true); [tela, arg] = rota(); }
   if (restaurando && ORDEM.includes(tela)) { endereca("inicio", true); tela = "inicio"; }
   if (tela === "cesta") abreCesta(CESTAS.some(([c]) => c === arg) ? arg : "economica");
-  if (tela === "produtos" && atual !== "produtos" && !atual.startsWith("tipo")) { S.jaTem = [...S.extras.keys()]; S.busca = ""; S.achados = null; S.verMais = false; }
+  if (tela === "produtos" && atual !== "produtos" && !atual.startsWith("tipo")) { S.busca = ""; S.achados = null; S.verMais = false; }
   if (tela === "tipo") abreTipo(arg);
   if (tela === "codigo" && arg) abreCodigo(arg);
-  if (["cesta", "produtos", "tipo"].includes(tela)) carregaVitrine();
+  if (["cesta", "produtos", "tipo", "pedidos"].includes(tela)) carregaVitrine();
   if (tela === "produtos") carregaCategorias();
   if (tela === "produto") carregaOpcoes();
   if (tela === "telefone") usaCodigoDoLink();
-  if (tela === "dia" || tela === "conferir") carregaDias();
+  if (tela === "conferir") carregaDias();
   const casa = tela === "inicio" || tela === "pronto";
   document.body.dataset.tela = tela;
   document.body.classList.toggle("larga", LARGAS.has(tela));
-  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = tela === "ajuda"; $("ver-informacoes").hidden = tela === "informacoes";
+  $("voltar").hidden = casa; $("marca").hidden = !casa; $("pedir-ajuda").hidden = COM_BARRA.has(tela);
+  document.body.classList.toggle("com-barra", COM_BARRA.has(tela));
   pinta();
   const nome = tela + (arg ? "/" + arg : "");
   if (nome !== atual) {
+    $("tela").classList.add("entra");
     // Com pedido começado, o início abre no alto: é lá que estão "Continuar" e "+ Produtos".
     const y = history.state?.volta === true && !(tela === "inicio" && (S.cesta || S.extras.size)) ? rolagem[nome] || 0 : 0;
     scrollTo(0, y);
@@ -220,7 +235,7 @@ async function abreCodigo(valor) {
     try {
       const cesta = await buscaCodigo(codigo);
       S.ocupado = false; S.form.codigo = ""; abreCodigo.ultimo = "";
-      Object.assign(S, { chaveVendo: cesta.chave, vendo: cesta, falhouCesta: false, mudando: false, repetindo: false, voltar: false });
+      Object.assign(S, { chaveVendo: cesta.chave, vendo: cesta, falhouCesta: false });
       window.DonaTrack?.event("page_view", { section: "cesta-compartilhada" });
       if (naTela("codigo")) { ir("cesta/" + cesta.chave, true); history.replaceState({ ...history.state, codigo }, ""); }
       return;
@@ -314,20 +329,27 @@ async function confere(cesta) {
       salva();
     } // sem internet: fica o valor calculado aqui e o servidor confere de novo antes de enviar o pedido
   }
-  if (naTela("cesta", "produto", "conferir")) pinta();
+  if (naTela("cesta", "produto", "conferir", "pedidos")) repinta();
 }
 
 // A cesta que está na tela passa a ser a do pedido. Cesta nova sempre começa com 1.
 function poe() {
   if (S.cesta !== S.vendo) S.vezes = 1;
-  Object.assign(S, { chave: S.chaveVendo, cesta: S.vendo, mudando: false });
+  Object.assign(S, { chave: S.chaveVendo, cesta: S.vendo });
   salva();
 }
+function tiraCesta() {
+  if (!window.confirm("Tirar a " + S.cesta.titulo + " do pedido?")) return;
+  zera(S.cesta);
+  if (S.vendo === S.cesta) Object.assign(S, { vendo: null, chaveVendo: "" });
+  Object.assign(S, { chave: "", cesta: null, vezes: 1, cestaAberta: false, erro: null });
+  salva(); repinta();
+}
 function mudaVezes(passo) {
+  if (S.vezes + passo < 1) return tiraCesta();
   S.vezes = Math.max(1, Math.min(MAXIMO_DE_CESTAS, S.vezes + passo));
   S.erro = null;
-  salva(); pinta();
-  (document.querySelector(`[data-a="${passo < 0 ? "menoscesta" : "maiscesta"}"]:not(:disabled)`) || document.querySelector(".quantas button:not(:disabled)"))?.focus({ preventScroll: true });
+  salva(); repinta();
 }
 function mudaExtra(id, passo) {
   const produto = S.extras.get(id) || S.produtos.get(id);
@@ -336,11 +358,13 @@ function mudaExtra(id, passo) {
   if (q) S.extras.set(id, { ...produto, q }); else S.extras.delete(id);
   S.erro = null;
   salva();
+  if (naTela("pedidos")) { repinta(); return pintaFicha(); }
   const foco = document.activeElement?.closest?.("[data-product-row]")?.dataset.productRow === id;
   document.querySelectorAll(`[data-product-row="${CSS.escape(id)}"] .ac`).forEach((e) => { e.innerHTML = acaoExtra(S, produto); });
   if (foco) document.querySelector(`[data-product-row="${CSS.escape(id)}"] [data-a="${passo < 0 && q ? "menos1" : "mais1"}"]:not(:disabled)`)?.focus({ preventScroll: true });
   const pe = TELAS[rota()[0]](S)[1];
   $("pe").innerHTML = pe ? `<div>${pe}</div>` : "";
+  conta();
   pintaFicha();
 }
 
@@ -403,7 +427,7 @@ function limpaCarrinho() {
   Object.values(S.cestas).forEach(zera);
   if (S.vendo?.codigo) Object.assign(S, { vendo: null, chaveVendo: "" });
   S.extras.clear();
-  Object.assign(S, { chave: "", cesta: null, vezes: 1, repetindo: false, mudando: false, voltar: false, conflitos: [], falhas: 0, jaTem: [] });
+  Object.assign(S, { chave: "", cesta: null, vezes: 1, cestaAberta: false, conflitos: [], falhas: 0 });
   salva();
 }
 
@@ -428,7 +452,7 @@ function carregaVitrine() {
     };
   }).catch(() => { S.falhouVitrine = true; }).finally(() => {
     carregaVitrine.indo = false;
-    if (naTela("tipo")) { S.tipo = null; ver(); } else if (naTela("produtos")) pintaProdutos();
+    if (naTela("tipo")) { S.tipo = null; ver(); } else if (naTela("produtos")) pintaProdutos(); else if (naTela("pedidos")) repinta();
   });
 }
 function carregaCategorias() {
@@ -565,7 +589,8 @@ const enderecoBom = (a) => a && a.id && a.street && a.number && (a.neighborhood 
 function recebeCliente(cliente, idEndereco) {
   const lista = (cliente.addresses || []).filter(enderecoBom);
   S.cli = { ...cliente, addresses: lista };
-  S.endereco = idEndereco ? lista.find((a) => String(a.id) === String(idEndereco)) || null : null;
+  // Um endereço só já fica escolhido: a pessoa confere na última tela e muda ali se quiser.
+  S.endereco = idEndereco ? lista.find((a) => String(a.id) === String(idEndereco)) || null : lista.length === 1 ? lista[0] : null;
   S.outro = !lista.length;
 }
 async function ocupa(fazer, erro) {
@@ -595,8 +620,8 @@ function carregaDias() {
   return carregaDias.indo = pedir("delivery_options").then((d) => {
     carregaDias.em = Date.now();
     S.dias = (d.options || []).map((o) => String(o.date || "")).filter((o) => /^\d{4}-\d{2}-\d{2}$/.test(o)).slice(0, 10);
-    if (S.dia && !S.dias.includes(S.dia)) { S.dia = ""; if (naTela("conferir")) { ir("dia"); falha("O dia que você tinha escolhido não está mais disponível. Escolha outro."); } }
-  }).catch(() => { S.falhouDias = !S.dias; }).finally(() => { carregaDias.indo = null; if (naTela("dia")) pinta(); });
+    if (S.dia && !S.dias.includes(S.dia)) { S.dia = ""; if (naTela("conferir")) S.erro = { texto: "O dia que você tinha escolhido não está mais disponível. Escolha outro.", campo: "dia" }; }
+  }).catch(() => { S.falhouDias = !S.dias; }).finally(() => { carregaDias.indo = null; if (naTela("conferir")) repinta(); });
 }
 let vezCep = 0;
 async function procuraCep() {
@@ -655,6 +680,8 @@ function mensagemLoja() {
 
 async function envia() {
   if (S.enviando || falta(S)) return;
+  if (!S.dia) return falha("Escolha o dia da entrega.", "dia");
+  if (!S.pag) return falha("Escolha como vai pagar.", "pag");
   Object.assign(S, { enviando: true, erro: null, conflitos: [] });
   pinta();
   const mostra = (texto) => { S.enviando = false; falha(texto); };
@@ -695,8 +722,8 @@ async function envia() {
     if (doCodigo(e) && S.cesta?.codigo) return mostra(await semCodigo());
     if (codigo === "delivery_date_unavailable") {
       Object.assign(S, { enviando: false, dia: "", dias: null });
-      ir("dia");
-      return falha("O dia que você tinha escolhido não está mais disponível. Escolha outro.");
+      carregaDias();
+      return falha("O dia que você tinha escolhido não está mais disponível. Escolha outro.", "dia");
     }
     if (ESTOQUE.includes(codigo)) {
       S.conflitos = dados.stock_conflict_items || dados.adjusted_items || [];
@@ -715,30 +742,28 @@ const A = {
   inicio: () => ir("inicio"),
   tras: () => {
     const [tela] = rota();
-    if (tela === "cesta" && S.mudando) { S.mudando = false; return ver(); }
     if (tela === "produto" && S.mistura) { S.mistura = false; return ver(); }
     if (tela === "endereco" && S.outro && S.cli?.addresses.length) { S.outro = false; S.erro = null; return ver(); }
-    S.voltar = false;
     Number(history.state?.n || 0) > 0 ? history.back() : ir("inicio");
   },
   ajuda: () => ir("ajuda"),
-  informacoes: () => ir("informacoes"),
   zap: () => { const link = linkWhatsapp(mensagemLoja()); if (!window.open(link, "_blank")) location.href = link; },
 
   // Cesta de um código que a pessoa só olhou não toma o lugar da cesta normal.
-  abrir: (v) => { if (S.vendo?.codigo && S.vendo !== S.cesta) S.chaveVendo = ""; Object.assign(S, { mudando: false, repetindo: false, voltar: false }); ir("cesta/" + v); },
+  abrir: (v) => { if (S.vendo?.codigo && S.vendo !== S.cesta) S.chaveVendo = ""; ir("cesta/" + v); },
   tentar: () => { S.chaveVendo = ""; ver(); },
   // O que já foi escolhido não é perguntado de novo. Só volta quando a cesta não pode ir assim ou falta para o mínimo.
   continuar: () => {
     if (S.cesta && (!S.cesta.aVenda || !S.cesta.posicoes.some((p) => p.tem.length))) return A.abrir(S.chave);
-    if (falta(S)) { S.voltar = false; return ir("produtos"); }
+    if (falta(S)) return ir("pedidos");
     segue();
   },
   esvaziar: () => { if (window.confirm("Tirar tudo do pedido e começar de novo?")) { limpaCarrinho(); ver(); } },
   procurar: () => { A.avulso(); $("busca").focus(); },
   codigo: () => ir("codigo"),
   pedidos: () => ir("pedidos"),
-  avulso: () => { S.voltar = false; ir("produtos"); },
+  avulso: () => ir("produtos"),
+  vercesta: () => { S.cestaAberta = !S.cestaAberta; repinta(); },
   repetir: async () => {
     if (S.ocupado) return;
     S.ocupado = true;
@@ -747,27 +772,14 @@ const A = {
     try {
       const aviso = await monta({ ...S.ultimo, vezes: 1, codigo: "" });
       salva();
-      S.repetindo = Boolean(S.cesta);
-      ir(S.cesta ? "cesta/" + S.chave : "produtos");
+      ir("pedidos");
+      pinta();
       if (aviso) falha(aviso);
     } catch (_) { limpaCarrinho(); pinta(); } finally { S.ocupado = false; }
   },
 
-  quero: () => {
-    poe();
-    // Quem veio pelo código já escolheu: vai direto para o telefone.
-    if (S.voltar || S.cesta.codigo) return segue();
-    ir("produtos");
-  },
-  mudar: () => { S.mudando = true; S.erro = null; ver(); scrollTo(0, 0); $("h")?.focus({ preventScroll: true }); },
-  fimmudar: () => { S.mudando = false; if (S.voltar) return segue(); S.erro = null; ver(); scrollTo(0, 0); $("h")?.focus({ preventScroll: true }); },
+  quero: () => { poe(); ir("pedidos"); },
   original: () => mexe(S.vendo.posicoes.map((p) => ({ ...p, tem: p.vem }))),
-  outros: () => { poe(); ir("produtos"); },
-  item: (v) => {
-    const [pos, id] = v.split("|");
-    Object.assign(S, { item: { pos, id }, mistura: S.vendo.posicoes.find((p) => p.pos === pos).tem.length > 1 });
-    ir("produto");
-  },
   menos: () => mudaItem(Math.max(0, qItem() - 1)), mais: () => mudaItem(qItem() + 1), tirar: () => mudaItem(0),
   trocar: (v) => { if (v === S.item.id) return; const de = S.item.id, q = qItem(de) || 1; S.item = { ...S.item, id: v }; mudaItem(q, v, de); },
   ficha: (v) => {
@@ -803,12 +815,6 @@ const A = {
   tipo: (v) => ir(v.replace(":", "/")),
   secao: (v) => { Object.assign(S.tipo, { secao: Number(v), lista: [], proxima: null, falhou: false }); maisDoTipo(); pinta(); mostraParte()?.focus({ preventScroll: true }); },
   maistipo: () => { maisDoTipo(); if (naTela("tipo")) pinta(); },
-  fimtipo: () => Number(history.state?.n || 0) > 0 ? history.back() : ir("produtos"),
-  fimprodutos: () => {
-    if (!S.cesta && !S.extras.size) return falha("Escolha pelo menos um produto.");
-    if (falta(S)) return falha("O pedido mínimo é " + reais(MINIMO_CENTAVOS) + ". Faltam " + reais(falta(S)) + ".");
-    segue();
-  },
 
   fimtelefone: () => {
     const fone = telefone(S.form.tel);
@@ -859,11 +865,11 @@ const A = {
     }, falhaCadastro);
   },
   dias: () => { carregaDias(); pinta(); },
-  dia: (v) => { S.dia = v; segue(); }, fimdia: segue,
-  pag: (v) => { S.pag = v; segue(); }, fimpagamento: segue,
+  dia: (v) => { S.dia = v; if (S.erro?.campo === "dia") S.erro = null; repinta(); },
+  pag: (v) => { S.pag = v; if (S.erro?.campo === "pag") S.erro = null; repinta(); },
   editar: (v) => {
-    S.voltar = true; S.conflitos = [];
-    if (v === "cesta") { Object.assign(S, { mudando: false, chaveVendo: S.chave, vendo: S.cesta }); return ir("cesta/" + S.chave); }
+    S.conflitos = [];
+    if (v === "cesta") { Object.assign(S, { chaveVendo: S.chave, vendo: S.cesta }); return ir("cesta/" + S.chave); }
     if (v === "endereco") S.outro = !S.cli.addresses.length;
     ir(v);
   },
@@ -928,12 +934,13 @@ function comeca() {
   S.ultimo = lerGuardado(memoria.ler(CHAVE_ULTIMO), Date.now(), UM_ANO);
   const guardado = lerGuardado(memoria.ler(CHAVE_CARRINHO));
   if (guardado) {
+    S.montando = true;
     restaurando = monta(guardado).then((aviso) => {
-      restaurando = null;
+      restaurando = null; S.montando = false;
       salva();
-      if (S.edicao && naTela("inicio")) ir(S.cesta ? "cesta/" + S.chave : "produtos", true); else ver();
+      if (S.edicao && naTela("inicio")) ir("pedidos", true); else ver();
       if (aviso) falha(aviso);
-    }, () => { restaurando = null; ver(); });
+    }, () => { restaurando = null; S.montando = false; ver(); });
   }
   ver();
   vitrineInicial();

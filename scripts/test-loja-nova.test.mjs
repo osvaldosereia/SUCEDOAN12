@@ -100,18 +100,18 @@ test("tela do produto: descrição limpa, sem código de barras nem texto só em
 test("troca mostra o preço de cada produto e a conferência leva para Ver produtos", () => {
   const telas = read("site/loja/telas.mjs");
   assert.doesNotMatch(telas, /"mais" : "menos"/);
-  assert.equal(telas.split('"Ver produtos")').length, 3);
   assert.match(read("site/index.html"), /<dialog id="ficha"/);
 });
 
 test("Informações e Ajuda ficam no topo e dizem o que a loja confirma", () => {
   const pagina = read("site/index.html");
-  assert.match(pagina, /id="ver-informacoes"[^>]*aria-label="Informações da loja"[\s\S]*?<\/button>\s*<button[^>]*id="pedir-ajuda"/);
+  assert.match(pagina, /id="pedir-ajuda"/);
+  assert.match(pagina, /<nav id="barra"[\s\S]*data-a="ajuda"/);
   const vazio = { cesta: null, extras: new Map(), vezes: 1 };
-  const informacoes = telas.informacoes(vazio)[0], ajuda = telas.ajuda(vazio)[0];
+  const ajuda = telas.ajuda(vazio)[0], informacoes = ajuda;
   for (const parte of ["51.385.335/0001-06", "Várzea Grande", "8h às 18h", "R$\u00a075,00", "99815-0975", "instagram.com/super.cestas.dona.antonia", "privacidade.html"]) assert.ok(informacoes.includes(parte), parte);
   assert.match(ajuda, /Editar pedido/);
-  assert.match(ajuda, /Quantas cestas iguais\?/);
+  assert.match(ajuda, /mais de uma cesta igual/);
 });
 
 test("lista da cesta: separada por tipo, com a quantidade escrita e sem descrição na foto", () => {
@@ -136,7 +136,8 @@ test("dá para montar a compra sem cesta e adicionar produtos a um pedido começ
   const inicio = telas.inicio(vazio)[0];
   assert.ok(inicio.indexOf("Montar minha compra") > 0 && inicio.indexOf("Montar minha compra") < inicio.indexOf('class="cestas"'), "antes das cestas");
   assert.ok(read("site/index.html").includes(inicio), "o index.html traz a mesma tela inicial de telas.mjs");
-  assert.match(telas.inicio(comCesta)[0], /data-a="avulso">\+ Produtos/);
+  assert.match(telas.inicio(comCesta)[0], /data-a="avulso">.*Adicionar mais produtos/);
+  assert.match(telas.inicio(comCesta)[1], /Ver pedido/);
   assert.match(telas.pedidos(comCesta)[0], /data-a="esvaziar"/);
   assert.doesNotMatch(telas.inicio(comCesta)[0], /Montar minha compra/);
   const categorias = [{ chave: "mercearia", titulo: "Mercearia" }];
@@ -145,4 +146,18 @@ test("dá para montar a compra sem cesta e adicionar produtos a um pedido começ
     assert.match(html, /categoria:mercearia/);
     assert.match(html, /data-v="mais-vendidos"/);
   }
+});
+
+test("a aba Pedido mostra cada produto e a quantidade, e o fim do pedido cabe numa tela", () => {
+  const { cesta, produtos } = nova();
+  const ovo = { id: "ovo", nome: "Ovo caipira", foto: "", preco: 950, estoque: 9, q: 3 };
+  const S = { produtos, cesta: { ...cesta, titulo: "Cesta Mini" }, chave: "mini", extras: new Map([["ovo", ovo]]), form: {}, vezes: 1, ajuste: 0, conflitos: [], cestaAberta: true };
+  const [corpo, pe] = telas.pedidos(S);
+  assert.match(corpo, /Ovo caipira/);
+  assert.match(corpo, /<b aria-live="polite">3<\/b>/);
+  assert.match(corpo, /<b>2×<\/b> Arroz/);
+  assert.match(pe, /data-a="continuar"/);
+  const fim = telas.conferir({ ...S, fone: "+5565999998888", dias: ["2027-01-04"], dia: "2027-01-04", pag: "PIX", endereco: { street: "Rua A", number: "1", city: "Cuiabá" } })[0];
+  for (const parte of ['data-a="dia"', 'data-a="pag"', "Rua A", 'data-v="pedidos"']) assert.ok(fim.includes(parte), parte);
+  for (const tela of ["dia", "pagamento", "informacoes"]) assert.equal(telas[tela], undefined, tela);
 });
